@@ -17,7 +17,6 @@ allow_attacks = True
 sequence_lock = threading.Lock()
 
 
-
 # ============================
 # SECUENCIA CTRL+G ... CTRL+G
 # ============================
@@ -70,7 +69,6 @@ def run_sequence(keys):
         allow_attacks = True
 
 
-
 # ============================
 # TIMERS DEL MODO 1
 # ============================
@@ -96,27 +94,24 @@ def timer_sequence(intervalo, keys):
         time.sleep(0.1)
 
 
+# ============================
+# TIMERS GLOBALES PARA 3 y 4
+# ============================
 
-# ============================
-# TIMERS GLOBALES PARA TECLAS 3 y 4
-# ============================
+def any_mode_active():
+    return ((mode1_running and not mode1_stop) or
+            (mode2_running and not mode2_stop))
+
 
 def key_timer(key, intervalo):
     """
     Presiona la tecla `key` cada `intervalo` segundos
     siempre que haya algún modo activo (modo1 o modo2).
-    Respeta el sequence_lock para no interferir con run_sequence.
     """
-    global mode1_running, mode1_stop, mode2_running, mode2_stop
-
     last_time = time.time()
 
     while True:
-        # ¿Algún modo activo?
-        activo = ((mode1_running and not mode1_stop) or
-                  (mode2_running and not mode2_stop))
-
-        if activo:
+        if any_mode_active():
             now = time.time()
             if now - last_time >= intervalo:
                 with sequence_lock:
@@ -129,7 +124,6 @@ def key_timer(key, intervalo):
             last_time = time.time()
 
         time.sleep(0.1)
-
 
 
 # ============================
@@ -166,7 +160,6 @@ def mode1_attack_loop():
         keyboard.release('space')
 
 
-
 def start_mode1():
     global mode1_running, mode1_stop, allow_attacks, mode2_running
 
@@ -183,6 +176,8 @@ def start_mode1():
     mode1_running = True
     mode1_stop = False
     allow_attacks = True
+
+    print("[MODO 1] Activado")
 
     threading.Thread(target=mode1_attack_loop, daemon=True).start()
 
@@ -208,14 +203,14 @@ def start_mode1():
     ).start()
 
 
-
 def stop_mode1():
     global mode1_running, mode1_stop, allow_attacks
+    if mode1_running or not mode1_stop:
+        print("[MODO 1] Desactivado")
     mode1_stop = True
     mode1_running = False
     allow_attacks = False
     keyboard.release('space')
-
 
 
 # ============================
@@ -240,7 +235,6 @@ def mode2_loop():
         pass
 
 
-
 def start_mode2():
     global mode2_running, mode2_stop, mode1_running
 
@@ -256,15 +250,17 @@ def start_mode2():
     mode2_running = True
     mode2_stop = False
 
-    threading.Thread(target=mode2_loop, daemon=True).start()
+    print("[MODO 2] Activado")
 
+    threading.Thread(target=mode2_loop, daemon=True).start()
 
 
 def stop_mode2():
     global mode2_running, mode2_stop
+    if mode2_running or not mode2_stop:
+        print("[MODO 2] Desactivado")
     mode2_stop = True
     mode2_running = False
-
 
 
 # ============================
@@ -274,12 +270,12 @@ def stop_mode2():
 def stop_all():
     stop_mode1()
     stop_mode2()
+    print("[GLOBAL] Todo detenido (MODO 1 y MODO 2 apagados)")
     keyboard.release('space')
 
 
-
 # ============================
-# HOTKEYS
+# HOTKEYS Y TIMERS
 # ============================
 
 keyboard.add_hotkey('7', start_mode1)   # MODO 1
@@ -287,12 +283,14 @@ keyboard.add_hotkey('9', start_mode2)   # MODO 2
 keyboard.add_hotkey('esc', stop_all)    # STOP TOTAL
 
 # Timers globales para 3 y 4 (activos en ambos modos)
-threading.Thread(target=key_timer, args=('3', 7), daemon=True).start()
-threading.Thread(target=key_timer, args=('4', 15), daemon=True).start()
+threading.Thread(target=key_timer, args=('3', 4), daemon=True).start()    # 3 cada 4s
+threading.Thread(target=key_timer, args=('4', 15), daemon=True).start()   # 4 cada 15s
 
 print("Listo.")
 print("  7 → MODO 1 (space+z + timers + secuencia)")
 print("  9 → MODO 2 (solo Z)")
+print("  3 → se envía cada 4 segundos mientras haya algún modo activo")
+print("  4 → se envía cada 15 segundos mientras haya algún modo activo")
 print(" ESC → Stop total")
 
 keyboard.wait()
