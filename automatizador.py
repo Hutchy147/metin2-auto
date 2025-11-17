@@ -13,12 +13,17 @@ mode1_stop = False
 mode2_running = False
 mode2_stop = False
 
+mode3_running = False
+mode3_stop = False
+
 allow_attacks = True
 sequence_lock = threading.Lock()
 
+shutdown = False  # bandera global para apagar todo
+
 
 # ============================
-# SECUENCIA CTRL+G ... CTRL+G
+# SECUENCIA CTRL+G ... CTRL+G (MODO 1)
 # ============================
 
 def run_sequence(keys):
@@ -27,10 +32,10 @@ def run_sequence(keys):
     y luego Ctrl+G nuevamente.
     Se usa en MODO 1.
     """
-    global allow_attacks, mode1_running, mode1_stop
+    global allow_attacks, mode1_running, mode1_stop, shutdown
 
     with sequence_lock:
-        if not mode1_running or mode1_stop:
+        if shutdown or not mode1_running or mode1_stop:
             return
 
         allow_attacks = False
@@ -40,6 +45,9 @@ def run_sequence(keys):
         time.sleep(0.05)
 
         # --- CTRL+G inicial ---
+        if shutdown or not mode1_running or mode1_stop:
+            allow_attacks = True
+            return
         keyboard.press('ctrl'); keyboard.press('g')
         time.sleep(0.05)
         keyboard.release('g'); keyboard.release('ctrl')
@@ -47,7 +55,7 @@ def run_sequence(keys):
 
         # --- teclas intermedias ---
         for k in keys:
-            if not mode1_running or mode1_stop:
+            if shutdown or not mode1_running or mode1_stop:
                 break
             keyboard.press(k)
             time.sleep(0.05)
@@ -55,14 +63,14 @@ def run_sequence(keys):
             time.sleep(2)
 
         # --- CTRL+G final ---
-        if mode1_running and not mode1_stop:
+        if not shutdown and mode1_running and not mode1_stop:
             keyboard.press('ctrl'); keyboard.press('g')
             time.sleep(0.05)
             keyboard.release('g'); keyboard.release('ctrl')
             time.sleep(2)
 
         # Volver a presionar espacio
-        if mode1_running and not mode1_stop:
+        if not shutdown and mode1_running and not mode1_stop:
             keyboard.press('space')
             time.sleep(0.05)
 
@@ -70,22 +78,22 @@ def run_sequence(keys):
 
 
 # ============================
-# TIMERS DEL MODO 1
+# TIMERS DEL MODO 1 (CTRL+G + 1/2)
 # ============================
 
 def timer_sequence(intervalo, keys):
     """
     Timer que ejecuta run_sequence(keys) cada X segundos.
-    Mantiene su propio ritmo.
+    Mantiene su propio ritmo mientras MODO 1 esté activo.
     """
-    global mode1_running, mode1_stop
+    global mode1_running, mode1_stop, shutdown
 
     start = time.time()
     next_time = start + intervalo
 
-    while mode1_running and not mode1_stop:
+    while not shutdown and mode1_running and not mode1_stop:
         if time.time() >= next_time:
-            if not mode1_running or mode1_stop:
+            if shutdown or not mode1_running or mode1_stop:
                 break
 
             run_sequence(keys)
@@ -95,22 +103,54 @@ def timer_sequence(intervalo, keys):
 
 
 # ============================
-# TIMERS GLOBALES PARA 3 y 4
+# TIMERS SIMPLES PARA MODO 3 (SOLO 1 y 2)
+# ============================
+
+def timer_simple_key_mode3(intervalo, key):
+    """
+    En MODO 3, presiona la tecla `key` cada `intervalo` segundos
+    (sin Ctrl+G, solo la tecla).
+    """
+    global mode3_running, mode3_stop, shutdown
+
+    start = time.time()
+    next_time = start + intervalo
+
+    while not shutdown and mode3_running and not mode3_stop:
+        now = time.time()
+        if now >= next_time:
+            if shutdown or not mode3_running or mode3_stop:
+                break
+
+            with sequence_lock:
+                keyboard.press(key)
+                time.sleep(0.08)
+                keyboard.release(key)
+
+            next_time += intervalo
+
+        time.sleep(0.1)
+
+
+# ============================
+# TIMERS GLOBALES PARA 3 y 4 (SOLO MODO 1)
 # ============================
 
 def any_mode_active():
-    return ((mode1_running and not mode1_stop) or
-            (mode2_running and not mode2_stop))
+    # SOLO MODO 1 activa las teclas 3 y 4
+    return (mode1_running and not mode1_stop)
 
 
 def key_timer(key, intervalo):
     """
     Presiona la tecla `key` cada `intervalo` segundos
-    siempre que haya algún modo activo (modo1 o modo2).
+    siempre que MODO 1 esté activo.
     """
+    global shutdown
+
     last_time = time.time()
 
-    while True:
+    while not shutdown:
         if any_mode_active():
             now = time.time()
             if now - last_time >= intervalo:
@@ -120,23 +160,23 @@ def key_timer(key, intervalo):
                     keyboard.release(key)
                 last_time = now
         else:
-            # Sin modos activos, reseteamos el "cronómetro"
+            # Sin modo 1 activo, reseteamos el "cronómetro"
             last_time = time.time()
 
         time.sleep(0.1)
 
 
 # ============================
-# MODO 1 (ESPACIO + Z + TIMERS)
+# MODO 1 (ESPACIO + Z + CTRL+G + 1/2)
 # ============================
 
 def mode1_attack_loop():
-    global mode1_running, mode1_stop, allow_attacks
+    global mode1_running, mode1_stop, allow_attacks, shutdown
 
     space_down = False
 
     try:
-        while mode1_running and not mode1_stop:
+        while not shutdown and mode1_running and not mode1_stop:
             if allow_attacks:
                 if not space_down:
                     keyboard.press('space')
@@ -161,16 +201,21 @@ def mode1_attack_loop():
 
 
 def start_mode1():
-    global mode1_running, mode1_stop, allow_attacks, mode2_running
+    global mode1_running, mode1_stop, allow_attacks, mode2_running, mode3_running, shutdown
+
+    if shutdown:
+        return
 
     # Si ya está activo → apagar
     if mode1_running:
         stop_mode1()
         return
 
-    # Apagar MODO 2 si está activo
+    # Apagar otros modos si están activos
     if mode2_running:
         stop_mode2()
+    if mode3_running:
+        stop_mode3()
 
     # Activar MODO 1
     mode1_running = True
@@ -218,10 +263,10 @@ def stop_mode1():
 # ============================
 
 def mode2_loop():
-    global mode2_running, mode2_stop
+    global mode2_running, mode2_stop, shutdown
 
     try:
-        while mode2_running and not mode2_stop:
+        while not shutdown and mode2_running and not mode2_stop:
             zps = random.choice([3, 4, 5, 6])
             intervalo = 1 / zps
 
@@ -236,15 +281,20 @@ def mode2_loop():
 
 
 def start_mode2():
-    global mode2_running, mode2_stop, mode1_running
+    global mode2_running, mode2_stop, mode1_running, mode3_running, shutdown
+
+    if shutdown:
+        return
 
     if mode2_running:
         stop_mode2()
         return
 
-    # Si modo1 está activo → apagarlo
+    # Apagar otros modos si están activos
     if mode1_running:
         stop_mode1()
+    if mode3_running:
+        stop_mode3()
 
     # Activar modo2
     mode2_running = True
@@ -264,33 +314,130 @@ def stop_mode2():
 
 
 # ============================
+# MODO 3 (Z COMO MODO 1, + 1/2 SIN CTRL+G NI SPACE)
+# ============================
+
+def mode3_attack_loop():
+    global mode3_running, mode3_stop, shutdown
+
+    try:
+        while not shutdown and mode3_running and not mode3_stop:
+            # misma lógica de Z que en MODO 1 (2–4 zps con random)
+            zps = random.choice([2, 3, 4])
+            intervalo = 1 / zps
+
+            keyboard.press('z')
+            time.sleep(random.uniform(0.03, 0.08))
+            keyboard.release('z')
+
+            time.sleep(intervalo * random.uniform(0.7, 1.3))
+
+    finally:
+        pass
+
+
+def start_mode3():
+    global mode3_running, mode3_stop, mode1_running, mode2_running, shutdown
+
+    if shutdown:
+        return
+
+    if mode3_running:
+        stop_mode3()
+        return
+
+    # Apagar otros modos si están activos
+    if mode1_running:
+        stop_mode1()
+    if mode2_running:
+        stop_mode2()
+
+    # Activar MODO 3
+    mode3_running = True
+    mode3_stop = False
+
+    print("[MODO 3] Activado")
+
+    # Pulsar 1 y 2 al inicio con mismos tiempos entre teclas que en MODO 1
+    with sequence_lock:
+        if not shutdown and mode3_running and not mode3_stop:
+            keyboard.press('1')
+            time.sleep(0.08)
+            keyboard.release('1')
+
+            # delay entre teclas igual que en run_sequence (2 segundos)
+            time.sleep(2)
+
+        if not shutdown and mode3_running and not mode3_stop:
+            keyboard.press('2')
+            time.sleep(0.08)
+            keyboard.release('2')
+
+    # Loop de Z (como MODO 1 pero sin space)
+    threading.Thread(target=mode3_attack_loop, daemon=True).start()
+
+    # Timer 60s → solo tecla 1
+    threading.Thread(
+        target=timer_simple_key_mode3,
+        args=(60, '1'),
+        daemon=True
+    ).start()
+
+    # Timer 111s → solo tecla 2
+    threading.Thread(
+        target=timer_simple_key_mode3,
+        args=(111, '2'),
+        daemon=True
+    ).start()
+
+
+def stop_mode3():
+    global mode3_running, mode3_stop
+    if mode3_running or not mode3_stop:
+        print("[MODO 3] Desactivado")
+    mode3_stop = True
+    mode3_running = False
+
+
+# ============================
 # STOP GLOBAL
 # ============================
 
 def stop_all():
+    global shutdown
+    shutdown = True
     stop_mode1()
     stop_mode2()
-    print("[GLOBAL] Todo detenido (MODO 1 y MODO 2 apagados)")
+    stop_mode3()
+    print("[GLOBAL] Todo detenido (MODO 1, 2 y 3 apagados)")
     keyboard.release('space')
 
 
 # ============================
-# HOTKEYS Y TIMERS
+# HOTKEYS Y LOOP PRINCIPAL
 # ============================
 
 keyboard.add_hotkey('7', start_mode1)   # MODO 1
 keyboard.add_hotkey('9', start_mode2)   # MODO 2
-keyboard.add_hotkey('esc', stop_all)    # STOP TOTAL
+keyboard.add_hotkey('8', start_mode3)   # MODO 3
+keyboard.add_hotkey('0', stop_all)      # STOP TOTAL
 
-# Timers globales para 3 y 4 (activos en ambos modos)
+# Timers globales para 3 y 4 (SOLO MODO 1)
 threading.Thread(target=key_timer, args=('3', 4), daemon=True).start()    # 3 cada 4s
 threading.Thread(target=key_timer, args=('4', 15), daemon=True).start()   # 4 cada 15s
 
 print("Listo.")
-print("  7 → MODO 1 (space+z + timers + secuencia)")
+print("  7 → MODO 1 (space + z + Ctrl+G + 1/2)")
 print("  9 → MODO 2 (solo Z)")
-print("  3 → se envía cada 4 segundos mientras haya algún modo activo")
-print("  4 → se envía cada 15 segundos mientras haya algún modo activo")
-print(" ESC → Stop total")
+print("  8 → MODO 3 (Z como MODO 1, + 1 y 2 al inicio y en los mismos tiempos, sin Ctrl+G ni space)")
+print("  3 → se envía cada 4 segundos SOLO en MODO 1")
+print("  4 → se envía cada 15 segundos SOLO en MODO 1")
+print("  0 → Stop total")
 
-keyboard.wait()
+# Loop principal: mantiene vivo el programa hasta que shutdown sea True
+while not shutdown:
+    time.sleep(0.5)
+
+# Limpieza opcional
+keyboard.clear_all_hotkeys()
+print("Programa finalizado.")
