@@ -14,6 +14,7 @@ stop, así que apagar y prender rápido nunca deja timers viejos vivos.
 Las teclas solo se mandan mientras la ventana del juego tiene el foco.
 """
 import logging
+import os
 import random
 import sys
 import threading
@@ -68,6 +69,8 @@ MODES = {
 
 HOTKEYS = {mode.hotkey: mode_id for mode_id, mode in MODES.items()}
 STOP_HOTKEY = "0"
+# Guarda una muestra de la pantalla del juego (ver core/samples.py).
+SAMPLE_HOTKEY = str(load_config().get("sample_hotkey", "f10")).lower()
 
 
 def game_focused() -> bool:
@@ -199,7 +202,7 @@ BG, CARD, CARD_ON, FG, MUTED = "#16171c", "#23252d", "#1f4d3a", "#e8e8ea", "#8b8
 GREEN, AMBER, RED = "#7fd1a3", "#e0b04f", "#e07a6f"
 
 
-def create_hud(bot: Bot) -> tk.Tk:
+def create_hud(bot: Bot, sample_requested: Optional[threading.Event] = None) -> tk.Tk:
     """Ventana chica, siempre arriba: cada fila dice qué tecla aprieto y qué hace."""
     root = tk.Tk()
     root.title("Auto M2")
@@ -217,7 +220,7 @@ def create_hud(bot: Bot) -> tk.Tk:
     def make_row(key: str, title: str, desc: str, command, key_bg: str) -> tk.Frame:
         row = tk.Frame(root, bg=CARD, cursor="hand2")
         row.pack(fill="x", padx=8, pady=2)
-        badge = tk.Label(row, text=key, width=2, font=("Consolas", 16, "bold"), bg=key_bg, fg=FG)
+        badge = tk.Label(row, text=key, width=3, font=("Consolas", 16, "bold"), bg=key_bg, fg=FG)
         badge.pack(side="left", padx=(6, 8), pady=6, ipadx=4)
         text = tk.Frame(row, bg=CARD)
         text.pack(side="left", fill="x", expand=True, pady=4)
@@ -238,6 +241,31 @@ def create_hud(bot: Bot) -> tk.Tk:
         rows[mode_id] = make_row(mode.hotkey, mode.name, mode.desc,
                                  lambda m=mode_id: bot.toggle(m), "#3a3d48")
     make_row(STOP_HOTKEY, "Frenar", "", bot.stop, "#6b2f2f")
+    sample_requested = sample_requested or threading.Event()
+    make_row(SAMPLE_HOTKEY.upper(), "Guardar muestra",
+             "Guarda la pantalla del juego en muestras/ y mide si cada aviso la reconocería",
+             sample_requested.set, "#2d4a6b")
+    sample_msg = tk.Label(root, font=("Segoe UI", 8), bg=BG, fg=GREEN, anchor="w", justify="left", wraplength=300)
+    sample_msg.pack(fill="x", padx=10)
+    screen = None  # se crea en este hilo: mss no se puede compartir entre hilos
+
+    def take_sample() -> None:
+        nonlocal screen
+        from core.samples import save_sample
+        from core.screen_capture import ScreenCaptureService
+        try:
+            screen = screen or ScreenCaptureService(load_config())
+            frame = screen.capture()
+            path, text = save_sample(frame, screen.source, screen.covered)
+            sample_msg.configure(text=f"📸 {os.path.basename(path)} · {text}",
+                                 fg=AMBER if screen.covered else GREEN)
+            log.info("Muestra guardada: %s · %s", path, text)
+        except Exception as e:
+            sample_msg.configure(text=f"No pude guardar la muestra: {e}", fg=RED)
+            log.exception("Falló la muestra")
+        finally:
+            root.deiconify()
+            root.after(15000, lambda: sample_msg.configure(text=""))
 
     hint = tk.Label(root, font=("Segoe UI", 8), bg=BG, fg=MUTED, anchor="w", justify="left", wraplength=300,
                     text="Apretá la tecla con el juego en foco (o hacé clic en la fila). "
@@ -246,6 +274,10 @@ def create_hud(bot: Bot) -> tk.Tk:
 
     def refresh() -> None:
         # Los hotkeys corren en otro hilo; la UI se actualiza solo desde acá.
+        if sample_requested.is_set():
+            sample_requested.clear()
+            root.withdraw()  # que el HUD no salga en la muestra
+            root.after(200, take_sample)
         active = bot.active
         for mode_id, row in rows.items():
             row.paint(CARD_ON if active == MODES[mode_id].name else CARD)
@@ -282,10 +314,13 @@ def main() -> None:
     for key, mode_id in HOTKEYS.items():
         keyboard.add_hotkey(key, bot.toggle, args=(mode_id,))
     keyboard.add_hotkey(STOP_HOTKEY, bot.stop)
+    sample_requested = threading.Event()
+    keyboard.add_hotkey(SAMPLE_HOTKEY, sample_requested.set)
     teclas = " · ".join(f"{m.hotkey} → {m.name}" for m in sorted(MODES.values(), key=lambda m: m.hotkey))
-    log.info("Listo. %s · %s → frenar. Ventana del juego: %r", teclas, STOP_HOTKEY, GAME_WINDOW or "(cualquiera)")
+    log.info("Listo. %s · %s → frenar · %s → muestra. Ventana del juego: %r",
+             teclas, STOP_HOTKEY, SAMPLE_HOTKEY.upper(), GAME_WINDOW or "(cualquiera)")
     try:
-        create_hud(bot).mainloop()
+        create_hud(bot, sample_requested).mainloop()
     finally:
         bot.stop()
         keyboard.unhook_all_hotkeys()

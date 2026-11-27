@@ -9,6 +9,7 @@ import cv2
 
 from core import windows
 from core.config import BASE_DIR, ITEMS_DIR, load_config, save_config, ensure_dirs
+from core.samples import SAMPLES_DIR
 from core.screen_capture import ScreenCaptureService
 
 
@@ -233,6 +234,7 @@ class HUDApp:
         buttons.grid(row=4, column=0, columnspan=3, sticky="w", pady=(8, 0))
         ttk.Button(buttons, text="Identificar monitores", command=self.identify_monitors).pack(side="left")
         ttk.Button(buttons, text="Probar captura", command=self.test_capture).pack(side="left", padx=6)
+        ttk.Button(buttons, text="Abrir muestras", command=self.open_samples).pack(side="left")
 
         self.lbl_capture = ttk.Label(grp, text="", wraplength=560, justify="left")
         self.lbl_capture.grid(row=5, column=0, columnspan=3, sticky="w", pady=(6, 0))
@@ -287,6 +289,11 @@ class HUDApp:
                         "Abrí el juego, o elegí el título de la lista. Mientras, mira el monitor elegido abajo.")
                 color = "#c62828"
         self.lbl_capture.configure(text=text, foreground=color)
+
+    def open_samples(self):
+        """La carpeta donde el automatizador guarda las muestras (tecla F10)."""
+        os.makedirs(SAMPLES_DIR, exist_ok=True)
+        os.startfile(SAMPLES_DIR)
 
     def identify_monitors(self):
         """Un número gigante en el centro de cada monitor, por 2,5 segundos."""

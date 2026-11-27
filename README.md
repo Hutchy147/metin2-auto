@@ -53,9 +53,24 @@ misma tecla (con el juego en foco) o haciendo clic en la fila.
 | `9` | **Solo Z**, más rápido |
 | `8` | **A pie:** Z, habilidades 1 y 2, F4 cada 10 s y F3 cada 3 min |
 | `0` | Frena el modo activo |
+| `F10` | Guarda una muestra (ver abajo) |
 
 Los intervalos varían un poco al azar, y las teclas **solo se mandan mientras la
 ventana del juego tiene el foco**: si cambiás de ventana, el bot espera.
+
+## Muestras: para afinar la detección
+
+Con el automatizador abierto, **F10** guarda la pantalla del juego en
+`muestras/` (el HUD se esconde un instante para no salir en la foto) y anota en
+`muestras/muestras.log` cuánto da cada recorte sobre esa imagen:
+
+```
+2026-11-27_21-14-03.png  escala 0.80  muerte 0.91 ✓ · desconexión 0.31 · carga 0.22 · inventario 0.40 · EXP 52 %
+```
+
+Si guardás una muestra justo cuando morís, ves en el momento si el aviso habría
+saltado (✓). Las muestras no se suben a git. La tecla se cambia con
+`sample_hotkey` en `config.json`.
 
 ## Cómo funciona
 

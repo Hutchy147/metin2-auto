@@ -45,5 +45,6 @@ def test_cada_modo_tiene_su_tecla_y_no_se_pisan():
     teclas = [m.hotkey for m in auto.MODES.values()]
     assert len(set(teclas)) == len(teclas)
     assert auto.STOP_HOTKEY not in teclas
+    assert auto.SAMPLE_HOTKEY not in teclas + [auto.STOP_HOTKEY]
     assert all(m.desc for m in auto.MODES.values()), "el HUD muestra la descripción de cada modo"
     assert auto.HOTKEYS == {"7": "m1", "9": "m2", "8": "m3"}
