@@ -1,0 +1,148 @@
+"""Ayudas de Win32: DPI, buscar la ventana del juego y en qué monitor está.
+
+Todo se hace con ctypes para no sumar dependencias. Fuera de Windows las
+funciones devuelven valores neutros, así los tests corren en cualquier lado.
+"""
+import ctypes
+import os
+import sys
+from ctypes import wintypes
+from typing import Dict, List, Optional, Sequence, Tuple
+
+IS_WINDOWS = sys.platform == "win32"
+
+# Ventanas propias: nunca son «el juego» aunque el título diga Metin2.
+OWN_TITLES = ("auto m2",)
+
+Rect = Dict[str, int]  # {"left", "top", "width", "height"}, en píxeles físicos
+
+
+def enable_dpi_awareness() -> None:
+    """Que Windows nos dé coordenadas en píxeles reales.
+
+    Sin esto, con el escalado de Windows en 125 % o 150 %, la posición de la
+    ventana viene «achicada» y la captura sale corrida o recortada.
+    Hay que llamarla antes de crear cualquier ventana de Tk.
+    """
+    if not IS_WINDOWS:
+        return
+    try:  # Windows 10 1703+: per-monitor v2
+        if ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
+            return
+    except (AttributeError, OSError):
+        pass
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        return
+    except (AttributeError, OSError):
+        pass
+    try:
+        ctypes.windll.user32.SetProcessDPIAware()
+    except (AttributeError, OSError):
+        pass
+
+
+def list_windows() -> List[Tuple[int, str]]:
+    """Ventanas visibles con título, como (hwnd, título). Excluye las propias."""
+    if not IS_WINDOWS:
+        return []
+    user32 = ctypes.windll.user32
+    own_pid = os.getpid()
+    found: List[Tuple[int, str]] = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def callback(hwnd, _):
+        if not user32.IsWindowVisible(hwnd):
+            return True
+        length = user32.GetWindowTextLengthW(hwnd)
+        if not length:
+            return True
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value == own_pid:
+            return True
+        buf = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, buf, length + 1)
+        title = buf.value.strip()
+        if title and not is_own_title(title):
+            found.append((hwnd, title))
+        return True
+
+    user32.EnumWindows(callback, 0)
+    return found
+
+
+def is_own_title(title: str) -> bool:
+    low = title.lower()
+    return any(low.startswith(t) for t in OWN_TITLES)
+
+
+def title_matches(title: str, wanted: str) -> bool:
+    """`wanted` vacío nunca matchea: sin título no hay ventana que seguir."""
+    return bool(wanted) and wanted.lower() in title.lower() and not is_own_title(title)
+
+
+def find_window(wanted: str) -> Optional[int]:
+    for hwnd, title in list_windows():
+        if title_matches(title, wanted):
+            return hwnd
+    return None
+
+
+def window_title(hwnd: int) -> str:
+    if not IS_WINDOWS or not hwnd:
+        return ""
+    buf = ctypes.create_unicode_buffer(256)
+    ctypes.windll.user32.GetWindowTextW(hwnd, buf, 256)
+    return buf.value
+
+
+def foreground_title() -> str:
+    if not IS_WINDOWS:
+        return ""
+    return window_title(ctypes.windll.user32.GetForegroundWindow())
+
+
+def client_rect(hwnd: int) -> Optional[Rect]:
+    """Área de juego de la ventana (sin bordes ni barra de título), en
+    coordenadas de pantalla. None si está minimizada o no existe."""
+    if not IS_WINDOWS:
+        return None
+    user32 = ctypes.windll.user32
+    if not user32.IsWindow(hwnd) or user32.IsIconic(hwnd):
+        return None
+    rc = wintypes.RECT()
+    if not user32.GetClientRect(hwnd, ctypes.byref(rc)):
+        return None
+    origin = wintypes.POINT(0, 0)
+    user32.ClientToScreen(hwnd, ctypes.byref(origin))
+    width, height = rc.right - rc.left, rc.bottom - rc.top
+    if width <= 0 or height <= 0:
+        return None
+    return {"left": origin.x, "top": origin.y, "width": width, "height": height}
+
+
+def monitor_of(rect: Rect, monitors: Sequence[Rect]) -> Optional[int]:
+    """Índice (1..n, como en mss) del monitor que contiene el centro de `rect`.
+
+    `monitors` es `sct.monitors`: el 0 es el escritorio entero y se saltea.
+    """
+    cx = rect["left"] + rect["width"] // 2
+    cy = rect["top"] + rect["height"] // 2
+    for i, m in enumerate(monitors):
+        if i == 0:
+            continue
+        if m["left"] <= cx < m["left"] + m["width"] and m["top"] <= cy < m["top"] + m["height"]:
+            return i
+    return None
+
+
+def clip_to(rect: Rect, area: Rect) -> Optional[Rect]:
+    """Recorta `rect` al área (si la ventana sale parcialmente del escritorio)."""
+    left = max(rect["left"], area["left"])
+    top = max(rect["top"], area["top"])
+    right = min(rect["left"] + rect["width"], area["left"] + area["width"])
+    bottom = min(rect["top"] + rect["height"], area["top"] + area["height"])
+    if right <= left or bottom <= top:
+        return None
+    return {"left": left, "top": top, "width": right - left, "height": bottom - top}

@@ -31,7 +31,7 @@ def test_cambiar_de_modo_mata_la_corrida_anterior(bot):
 def test_apagar_y_prender_rapido_no_revive_timers_viejos(bot, monkeypatch):
     acciones = []
     monkeypatch.setattr(bot, "_do", lambda run, action: acciones.append((run, action)))
-    monkeypatch.setitem(auto.MODES, "test", auto.Mode("test", zps=(5,), jitter=(1, 1), timers=[(0.05, ("tecla", "1"))]))
+    monkeypatch.setitem(auto.MODES, "test", auto.Mode("test", "t", "", zps=(5,), jitter=(1, 1), timers=[(0.05, ("tecla", "1"))]))
     bot.toggle("test")
     vieja = bot._run
     bot.stop()
@@ -39,3 +39,11 @@ def test_apagar_y_prender_rapido_no_revive_timers_viejos(bot, monkeypatch):
     time.sleep(0.3)
     bot.stop()
     assert not [a for run, a in acciones if run is vieja], "un timer de la corrida apagada siguió actuando"
+
+
+def test_cada_modo_tiene_su_tecla_y_no_se_pisan():
+    teclas = [m.hotkey for m in auto.MODES.values()]
+    assert len(set(teclas)) == len(teclas)
+    assert auto.STOP_HOTKEY not in teclas
+    assert all(m.desc for m in auto.MODES.values()), "el HUD muestra la descripción de cada modo"
+    assert auto.HOTKEYS == {"7": "m1", "9": "m2", "8": "m3"}

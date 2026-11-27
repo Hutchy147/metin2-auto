@@ -66,10 +66,11 @@ def monitor_loop(services: Services, detector: EventDetector) -> None:
         else:
             services.telegram.send_message(f"{message}\n🕒 {hora}")
 
-    log.info("Monitor iniciado (cada %.1fs, monitor %s).", interval, cfg.get("monitor_index"))
+    log.info("Monitor iniciado (cada %.1fs, captura por %s «%s»).", interval, cfg.get("capture_mode"),
+             cfg.get("game_window") if cfg.get("capture_mode") == "ventana" else cfg.get("monitor_index"))
     while not services.stop.is_set():
         try:
-            frame = services.screen.capture_monitor()
+            frame = services.screen.capture()
             services.last_capture_at = time.time()
             detector.process_frame(frame, services.last_capture_at, on_event)
             consecutive_errors = 0

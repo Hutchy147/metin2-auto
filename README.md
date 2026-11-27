@@ -23,7 +23,11 @@ verdad: el aviso por Telegram nunca había andado bien y acá cuento por qué.
 ## Qué hace
 
 **Monitor + bot de Telegram** (`app/detector_app.py`)
-- Captura la pantalla cada N segundos y busca recortes conocidos (*template matching*
+- Mira **la ventana del juego** (la encuentra por el título y la sigue aunque la
+  muevas a otro monitor) o, si preferís, un monitor fijo entero. En el HUD,
+  «Identificar monitores» pone un número gigante en cada pantalla y «Probar
+  captura» te muestra exactamente lo que está viendo.
+- Cada N segundos busca recortes conocidos (*template matching*
   con `cv2.matchTemplate`): la ventana de muerte, el menú de desconexión y la
   pantalla de carga.
 - Si encuentra uno, te manda un mensaje (con captura, si hace falta). Cada evento
@@ -33,19 +37,22 @@ verdad: el aviso por Telegram nunca había andado bien y acá cuento por qué.
 | Comando | Respuesta |
 |---|---|
 | `/estado` | Si el monitor sigue vivo, la hora de la última captura y los eventos detectados |
-| `/screen` | Captura completa |
+| `/screen` | Captura de lo que está mirando (la ventana del juego o el monitor) |
 | `/exp` | Recorte de la barra de experiencia |
 | `/inventario` | Recorte de la ventana del inventario |
 | `/items` | Cuántos casilleros ocupa cada ítem que marcaste en el HUD |
 
 **Automatizador** (`auto_m2/automatizador.py`)
 
-| Tecla | Botón | Modo |
-|---|---|---|
-| `7` | M | **Montado:** Espacio + Z. Cada 60 s y 111 s se baja del caballo (Ctrl+G), usa las habilidades 1 y 2 y se vuelve a subir. También aprieta 3 cada 4 s y 4 cada 15 s |
-| `9` | Z | **Solo Z**, más rápido |
-| `8` | A | **A pie:** Z, habilidades 1 y 2, F4 cada 10 s y F3 cada 3 min |
-| `0` | S | Frena el modo activo |
+El HUD muestra cada modo con su tecla y qué hace. Se prende y se apaga con la
+misma tecla (con el juego en foco) o haciendo clic en la fila.
+
+| Tecla | Modo |
+|---|---|
+| `7` | **Montado:** Espacio + Z. Cada 60 s y 111 s se baja del caballo (Ctrl+G), usa las habilidades 1 y 2 y se vuelve a subir. También aprieta 3 cada 4 s y 4 cada 15 s |
+| `9` | **Solo Z**, más rápido |
+| `8` | **A pie:** Z, habilidades 1 y 2, F4 cada 10 s y F3 cada 3 min |
+| `0` | Frena el modo activo |
 
 Los intervalos varían un poco al azar, y las teclas **solo se mandan mientras la
 ventana del juego tiene el foco**: si cambiás de ventana, el bot espera.
@@ -143,3 +150,7 @@ y prender un modo rápido no deje timers viejos vivos.
 | Apagar y prender un modo rápido dejaba timers duplicados (los estados eran booleanos globales) | Cada activación es una «corrida» con su propio `Event` de stop |
 | Los hotkeys tocaban Tkinter desde otro hilo | La UI se actualiza solo desde su propio hilo, con `root.after` |
 | La pestaña «Ítems» guardaba ítems que nadie usaba | Comando `/items`: los cuenta en el inventario |
+| El monitor se elegía con «Monitor 1 / 2», pero ese número no siempre coincide con el de Windows: con el juego en la otra pantalla, el detector miraba la equivocada y nunca detectaba nada | Captura la ventana del juego, esté donde esté. Si no la encuentra, usa el monitor elegido, ahora con nombre y resolución, y con «Identificar monitores» |
+| Con el escalado de Windows en 125 % o 150 %, las coordenadas venían achicadas | El proceso se declara *DPI aware* |
+| El HUD mostraba botones «M / Z / A / S», pero las teclas eran 7, 9, 8 y 0 | Cada fila muestra su tecla y qué hace, y el estado dice si está esperando al juego |
+| El HUD de configuración se llamaba «Metin2 HUD»: con el filtro `metin2`, el bot lo confundía con el juego | Las ventanas propias se llaman «Auto M2» y nunca cuentan como el juego |

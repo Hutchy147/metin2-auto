@@ -1,22 +1,21 @@
 """Automatizador de teclas con HUD.  python -m auto_m2.automatizador
 
 Tres modos de farmeo, cada uno definido como datos (ver MODES):
-  7 / M  Modo 1: montado. Mantiene Espacio + Z, y cada tanto se baja del
+  7  Montado. Mantiene Espacio + Z, y cada tanto se baja del
          caballo (Ctrl+G), usa las habilidades 1 y 2 y se vuelve a subir.
          Además, 3 cada 4 s y 4 cada 15 s.
-  9 / Z  Modo 2: solo Z, más rápido.
-  8 / A  Modo 3: a pie. Z, habilidades 1 y 2 cada tanto, F4 cada 10 s y F3
+  9  Solo Z, más rápido.
+  8  A pie. Z, habilidades 1 y 2 cada tanto, F4 cada 10 s y F3
          cada 3 min.
-  0 / S  Frena el modo activo. Cerrar la ventana cierra el programa.
+  0  Frena el modo activo. Cerrar la ventana cierra el programa.
 
 Cada vez que se activa un modo se crea una «corrida» con su propio Event de
 stop, así que apagar y prender rápido nunca deja timers viejos vivos.
 Las teclas solo se mandan mientras la ventana del juego tiene el foco.
 """
-import ctypes
 import logging
-import os
 import random
+import sys
 import threading
 import time
 import tkinter as tk
@@ -24,15 +23,15 @@ from dataclasses import dataclass, field
 from typing import Callable, List, Optional, Sequence, Tuple
 
 import keyboard
-from dotenv import load_dotenv
 
-from core.config import ENV_PATH
+from core import windows
+from core.config import load_config, update_config_keys
 
 log = logging.getLogger("automatizador")
-load_dotenv(ENV_PATH)
 
-# Subcadena del título de la ventana del juego. Vacío = mandar teclas siempre.
-GAME_WINDOW = os.getenv("M2_VENTANA", "metin2").lower()
+# Parte del título de la ventana del juego (config.json o M2_VENTANA del .env).
+# Vacío = mandar teclas siempre, a cualquier ventana.
+GAME_WINDOW = str(load_config().get("game_window", "")).lower()
 
 # Acciones: ("tecla", "f4") aprieta una tecla; ("montura", ["1", "2"]) se baja
 # del caballo con Ctrl+G, aprieta las teclas y se vuelve a subir.
@@ -42,6 +41,8 @@ Action = Tuple[str, object]
 @dataclass(frozen=True)
 class Mode:
     name: str
+    hotkey: str                           # tecla que lo prende y lo apaga
+    desc: str                             # qué hace, en una línea, para el HUD
     zps: Sequence[int]                    # golpes de Z por segundo (se elige al azar)
     jitter: Tuple[float, float]           # variación del intervalo entre golpes
     hold_space: bool = False
@@ -51,30 +52,28 @@ class Mode:
 
 MODES = {
     "m1": Mode(
-        "Modo 1 · montado", zps=(2, 3, 4), jitter=(0.7, 1.3), hold_space=True,
+        "Montado", "7", "Espacio + Z sin parar · baja del caballo para 1 y 2 · 3 cada 4 s · 4 cada 15 s",
+        zps=(2, 3, 4), jitter=(0.7, 1.3), hold_space=True,
         on_start=[("montura", ["1", "2"])],
         timers=[(60, ("montura", ["1"])), (111, ("montura", ["2"])), (4, ("tecla", "3")), (15, ("tecla", "4"))],
     ),
-    "m2": Mode("Modo 2 · solo Z", zps=(3, 4, 5, 6), jitter=(0.7, 1.2)),
+    "m2": Mode("Solo Z", "9", "Z rápido, nada más", zps=(3, 4, 5, 6), jitter=(0.7, 1.2)),
     "m3": Mode(
-        "Modo 3 · a pie", zps=(2, 3, 4), jitter=(0.7, 1.3),
+        "A pie", "8", "Z sin parar · 1 y 2 cada tanto · F4 cada 10 s · F3 cada 3 min",
+        zps=(2, 3, 4), jitter=(0.7, 1.3),
         on_start=[("tecla", "1"), ("espera", 2), ("tecla", "2")],
         timers=[(60, ("tecla", "1")), (111, ("tecla", "2")), (10, ("tecla", "f4")), (180, ("tecla", "f3"))],
     ),
 }
 
-HOTKEYS = {"7": "m1", "9": "m2", "8": "m3"}
+HOTKEYS = {mode.hotkey: mode_id for mode_id, mode in MODES.items()}
 STOP_HOTKEY = "0"
 
 
 def game_focused() -> bool:
     if not GAME_WINDOW:
         return True
-    user32 = ctypes.windll.user32
-    hwnd = user32.GetForegroundWindow()
-    buf = ctypes.create_unicode_buffer(256)
-    user32.GetWindowTextW(hwnd, buf, 256)
-    return GAME_WINDOW in buf.value.lower()
+    return windows.title_matches(windows.foreground_title(), GAME_WINDOW)
 
 
 class Run:
@@ -196,40 +195,76 @@ class Bot:
 
 # -- HUD ----------------------------------------------------------------------
 
+BG, CARD, CARD_ON, FG, MUTED = "#16171c", "#23252d", "#1f4d3a", "#e8e8ea", "#8b8e99"
+GREEN, AMBER, RED = "#7fd1a3", "#e0b04f", "#e07a6f"
+
+
 def create_hud(bot: Bot) -> tk.Tk:
+    """Ventana chica, siempre arriba: cada fila dice qué tecla aprieto y qué hace."""
     root = tk.Tk()
     root.title("Auto M2")
     root.attributes("-topmost", True)
     root.resizable(False, False)
-    root.geometry("+20+20")
-    root.configure(bg="#1e1f24")
+    root.configure(bg=BG)
+    pos = load_config().get("hud_auto_pos")
+    root.geometry(pos if isinstance(pos, str) and pos.startswith("+") else "+20+20")
 
-    style = {"width": 3, "font": ("Segoe UI", 12, "bold"), "relief": "flat", "bd": 0,
-             "bg": "#2c2e36", "fg": "#e8e8ea", "activebackground": "#3a3d48", "activeforeground": "#ffffff"}
-    bar = tk.Frame(root, bg="#1e1f24")
-    bar.pack(padx=6, pady=(6, 2))
-    buttons = {}
-    for col, (label, mode_id) in enumerate((("M", "m1"), ("Z", "m2"), ("A", "m3"))):
-        buttons[mode_id] = tk.Button(bar, text=label, command=lambda m=mode_id: bot.toggle(m), **style)
-        buttons[mode_id].grid(row=0, column=col, padx=3)
-    tk.Button(bar, text="S", command=bot.stop, **{**style, "bg": "#5a2a2a"}).grid(row=0, column=3, padx=(8, 0))
+    status = tk.Label(root, font=("Segoe UI", 10, "bold"), bg=BG, anchor="w")
+    status.pack(fill="x", padx=10, pady=(8, 4))
 
-    status = tk.Label(root, font=("Segoe UI", 9), bg="#1e1f24", fg="#9a9ca5")
-    status.pack(padx=6, pady=(0, 6), fill="x")
+    rows = {}
+
+    def make_row(key: str, title: str, desc: str, command, key_bg: str) -> tk.Frame:
+        row = tk.Frame(root, bg=CARD, cursor="hand2")
+        row.pack(fill="x", padx=8, pady=2)
+        badge = tk.Label(row, text=key, width=2, font=("Consolas", 16, "bold"), bg=key_bg, fg=FG)
+        badge.pack(side="left", padx=(6, 8), pady=6, ipadx=4)
+        text = tk.Frame(row, bg=CARD)
+        text.pack(side="left", fill="x", expand=True, pady=4)
+        name = tk.Label(text, text=title, font=("Segoe UI", 11, "bold"), bg=CARD, fg=FG, anchor="w")
+        name.pack(fill="x")
+        widgets = [row, text, name]
+        if desc:
+            sub = tk.Label(text, text=desc, font=("Segoe UI", 8), bg=CARD, fg=MUTED,
+                           anchor="w", justify="left", wraplength=250)
+            sub.pack(fill="x")
+            widgets.append(sub)
+        for w in widgets + [badge]:
+            w.bind("<Button-1>", lambda _e: command())
+        row.paint = lambda bg: [w.configure(bg=bg) for w in widgets]  # type: ignore[attr-defined]
+        return row
+
+    for mode_id, mode in sorted(MODES.items(), key=lambda kv: kv[1].hotkey):
+        rows[mode_id] = make_row(mode.hotkey, mode.name, mode.desc,
+                                 lambda m=mode_id: bot.toggle(m), "#3a3d48")
+    make_row(STOP_HOTKEY, "Frenar", "", bot.stop, "#6b2f2f")
+
+    hint = tk.Label(root, font=("Segoe UI", 8), bg=BG, fg=MUTED, anchor="w", justify="left", wraplength=300,
+                    text="Apretá la tecla con el juego en foco (o hacé clic en la fila). "
+                         "La misma tecla apaga el modo.")
+    hint.pack(fill="x", padx=10, pady=(4, 8))
 
     def refresh() -> None:
         # Los hotkeys corren en otro hilo; la UI se actualiza solo desde acá.
         active = bot.active
-        for mode_id, btn in buttons.items():
-            btn.configure(bg="#2f6f4f" if active == MODES[mode_id].name else "#2c2e36")
+        for mode_id, row in rows.items():
+            row.paint(CARD_ON if active == MODES[mode_id].name else CARD)
         if active and not game_focused():
-            status.configure(text=f"{active} · esperando la ventana del juego", fg="#d9a441")
+            status.configure(text=f"⏸ {active} · esperando que vuelvas al juego", fg=AMBER)
+        elif active:
+            status.configure(text=f"▶ {active} · andando", fg=GREEN)
+        elif GAME_WINDOW and not windows.find_window(GAME_WINDOW):
+            status.configure(text=f"● Detenido · no veo la ventana «{GAME_WINDOW}»", fg=RED)
         else:
-            status.configure(text=active or "Detenido · 7/9/8 modos, 0 frena", fg="#7fd1a3" if active else "#9a9ca5")
+            status.configure(text="● Detenido · elegí un modo", fg=MUTED)
         root.after(250, refresh)
 
     def on_close() -> None:
         bot.stop()
+        try:  # que la próxima vez aparezca donde la dejaste (en el monitor que sea)
+            update_config_keys(hud_auto_pos=f"+{root.winfo_x()}+{root.winfo_y()}")
+        except OSError:
+            pass
         root.destroy()
 
     root.protocol("WM_DELETE_WINDOW", on_close)
@@ -238,12 +273,17 @@ def create_hud(bot: Bot) -> tk.Tk:
 
 
 def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    windows.enable_dpi_awareness()
     bot = Bot()
     for key, mode_id in HOTKEYS.items():
         keyboard.add_hotkey(key, bot.toggle, args=(mode_id,))
     keyboard.add_hotkey(STOP_HOTKEY, bot.stop)
-    log.info("Listo. 7 → Modo 1 · 9 → Modo 2 · 8 → Modo 3 · 0 → frenar. Ventana del juego: %r", GAME_WINDOW or "(cualquiera)")
+    teclas = " · ".join(f"{m.hotkey} → {m.name}" for m in sorted(MODES.values(), key=lambda m: m.hotkey))
+    log.info("Listo. %s · %s → frenar. Ventana del juego: %r", teclas, STOP_HOTKEY, GAME_WINDOW or "(cualquiera)")
     try:
         create_hud(bot).mainloop()
     finally:

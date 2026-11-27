@@ -15,11 +15,12 @@ Handler = Callable[["Services"], None]
 
 
 def cmd_screen(s: "Services") -> None:
-    s.telegram.send_photo(s.screen.capture_monitor(), "📸 Captura completa")
+    frame = s.screen.capture()
+    s.telegram.send_photo(frame, f"📸 Captura: {s.screen.source}")
 
 
 def cmd_exp(s: "Services") -> None:
-    crop = crop_by_template(s.screen.capture_monitor(), "nivel_exp.png")
+    crop = crop_by_template(s.screen.capture(), "nivel_exp.png")
     if crop is None:
         s.telegram.send_message("⚠️ No encontré la barra de EXP en pantalla.")
     else:
@@ -27,7 +28,7 @@ def cmd_exp(s: "Services") -> None:
 
 
 def _inventory(s: "Services"):
-    inv = crop_inventory_from_frame(s.screen.capture_monitor(), "inventario_items.png")
+    inv = crop_inventory_from_frame(s.screen.capture(), "inventario_items.png")
     if inv is None:
         s.telegram.send_message("⚠️ No encontré el inventario. ¿Está abierto?")
     return inv
@@ -59,6 +60,7 @@ def cmd_estado(s: "Services") -> None:
     s.telegram.send_message(
         f"🟢 Monitor activo hace {minutos} min\n"
         f"Última captura: {ultima}\n"
+        f"Mirando: {s.screen.source or 'todavía nada'}\n"
         f"Eventos detectados: {eventos}"
     )
 
@@ -80,7 +82,7 @@ COMMANDS: Dict[str, Handler] = {
 HELP_TEXT = (
     "🤖 Comandos:\n"
     "/estado — si el monitor sigue vivo y qué detectó\n"
-    "/screen — captura completa\n"
+    "/screen — captura de lo que está mirando el monitor\n"
     "/exp — barra de experiencia\n"
     "/inventario — ventana del inventario\n"
     "/items — cuántos casilleros ocupa cada ítem trackeado"
