@@ -146,3 +146,27 @@ def clip_to(rect: Rect, area: Rect) -> Optional[Rect]:
     if right <= left or bottom <= top:
         return None
     return {"left": left, "top": top, "width": right - left, "height": bottom - top}
+
+
+def visible_fraction(hwnd: int, rect: Rect, grid: int = 3) -> float:
+    """Qué parte del área se ve de verdad (0 a 1), mirando una grilla de puntos.
+
+    En cada punto pregunta qué ventana está arriba de todo. Las ventanas
+    propias (los HUD «Auto M2») no cuentan como tapar: son chicas y van encima.
+    """
+    if not IS_WINDOWS:
+        return 1.0
+    user32 = ctypes.windll.user32
+    user32.WindowFromPoint.argtypes = [wintypes.POINT]
+    user32.WindowFromPoint.restype = wintypes.HWND
+    user32.GetAncestor.restype = wintypes.HWND
+    seen = total = 0
+    for i in range(grid):
+        for j in range(grid):
+            x = rect["left"] + rect["width"] * (2 * j + 1) // (2 * grid)
+            y = rect["top"] + rect["height"] * (2 * i + 1) // (2 * grid)
+            top = user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT(x, y)), 2)  # GA_ROOT
+            total += 1
+            if top == hwnd or is_own_title(window_title(top)):
+                seen += 1
+    return seen / total if total else 1.0

@@ -271,7 +271,11 @@ class HUDApp:
         else:
             hwnd = windows.find_window(cfg["game_window"])
             rect = windows.client_rect(hwnd) if hwnd else None
-            if rect:
+            if rect and windows.visible_fraction(hwnd, rect) < 0.75:
+                text = (f"⚠ Encontré «{windows.window_title(hwnd)}», pero está tapada por otra ventana. "
+                        "El juego usa DirectX: el detector solo ve lo que está arriba. Traelo al frente.")
+                color = "#b26a00"
+            elif rect:
                 where = windows.monitor_of(rect, self.screen.monitors())
                 text = (f"✓ Encontré «{windows.window_title(hwnd)}» ({rect['width']}×{rect['height']})"
                         + (f" en el monitor {where}." if where else "."))

@@ -49,12 +49,17 @@ class Services:
         self.stop = threading.Event()
 
 
+COVERED_WARN_SECONDS = 60
+
+
 def monitor_loop(services: Services, detector: EventDetector) -> None:
     cfg = services.config
     interval = float(cfg.get("check_interval_seconds", 2.0))
     heartbeat = int(cfg.get("heartbeat_seconds", 60))
     last_heartbeat = 0.0
     consecutive_errors = 0
+    covered_since: Optional[float] = None  # desde cuándo está tapado el juego
+    covered_warned = False
 
     def on_event(ev: Dict[str, Any], score: float, frame) -> None:
         services.event_counts[ev["id"]] += 1
@@ -71,8 +76,20 @@ def monitor_loop(services: Services, detector: EventDetector) -> None:
     while not services.stop.is_set():
         try:
             frame = services.screen.capture()
-            services.last_capture_at = time.time()
-            detector.process_frame(frame, services.last_capture_at, on_event)
+            services.last_capture_at = now = time.time()
+            if services.screen.covered:
+                # Lo capturado no es el juego: analizarlo daría falsos negativos.
+                covered_since = covered_since or now
+                if not covered_warned and now - covered_since >= COVERED_WARN_SECONDS:
+                    services.telegram.send_message(
+                        "🙈 La ventana del juego está tapada hace más de un minuto: "
+                        "así no puedo ver si pasa algo. Traela al frente.")
+                    covered_warned = True
+            else:
+                if covered_warned:
+                    services.telegram.send_message("👀 Ya veo el juego otra vez.")
+                covered_since, covered_warned = None, False
+                detector.process_frame(frame, now, on_event)
             consecutive_errors = 0
         except Exception:
             # Un error en una captura no tiene que matar el monitor.
