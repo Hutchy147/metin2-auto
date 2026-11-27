@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="metin2-auto · monitor con visión por computadora y avisos por Telegram"><title>metin2-auto · monitor con visión por computadora y avisos por Telegram</title><defs><clipPath id="card"><rect width="1200" height="320" rx="18"/></clipPath></defs><g clip-path="url(#card)">
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1a1210"/><stop offset="1" stop-color="#2d1510"/></linearGradient>
+  <radialGradient id="aura" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#ff5a2a" stop-opacity="0.45"/><stop offset="1" stop-color="#ff5a2a" stop-opacity="0"/></radialGradient>
+  <linearGradient id="rock" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5b4c47"/><stop offset="1" stop-color="#2b2220"/></linearGradient>
+  <filter id="g2"><feGaussianBlur stdDeviation="3"/></filter>
+</defs>
+<rect width="1200" height="320" fill="url(#bg)"/>
+<circle cx="240" cy="160" r="170" fill="url(#aura)"><animate attributeName="r" values="150;180;150" dur="3s" repeatCount="indefinite"/></circle>
+<path d="M205 270 L160 205 L178 140 L150 96 L196 40 L246 70 L282 34 L318 92 L300 150 L330 210 L292 272Z" fill="url(#rock)" stroke="#120c0b" stroke-width="3"/>
+<path d="M196 70 L214 112 L200 150 L226 196 L214 250 M262 64 L250 120 L272 170 L256 232 M214 112 L250 120" stroke="#ff7a3a" stroke-width="7" fill="none" filter="url(#g2)"><animate attributeName="opacity" values="0.4;1;0.4" dur="3s" repeatCount="indefinite"/></path>
+<path d="M196 70 L214 112 L200 150 L226 196 L214 250 M262 64 L250 120 L272 170 L256 232 M214 112 L250 120" stroke="#ffd08a" stroke-width="2.5" fill="none"/>
+<rect x="18" y="18" width="1164" height="284" rx="10" fill="none" stroke="#c99a4a" stroke-opacity="0.45"/>
+<text x="420" y="118" font-family="Georgia, 'Times New Roman', serif" font-size="66" font-weight="700" fill="#e9c27a" letter-spacing="1">metin2-auto</text>
+<text x="422" y="162" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="23" fill="#e8d9c4">Un centinela que mira la pantalla mientras farmeás.</text>
+<text x="422" y="196" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="17" fill="#a8968a">Visión por computadora · avisos por Telegram · automatizador con HUD</text>
+<g transform="translate(422 228)">
+  <rect width="300" height="64" rx="14" fill="#24303b"/>
+  <text x="16" y="27" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16" fill="#ffffff">⚠️ Tu personaje murió.</text>
+  <text x="16" y="50" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" fill="#8fb3cf">Telegram · 21:14 · con captura</text>
+</g>
+<g transform="translate(760 240)"><rect width="50" height="50" rx="8" fill="#2a1f1c" stroke="#c99a4a" stroke-opacity="0.6"/><text x="25" y="34" text-anchor="middle" font-family="'Cascadia Mono', Consolas, 'Courier New', monospace" font-size="24" font-weight="700" fill="#f3dfb5">7</text></g><g transform="translate(822 240)"><rect width="50" height="50" rx="8" fill="#2a1f1c" stroke="#c99a4a" stroke-opacity="0.6"/><text x="25" y="34" text-anchor="middle" font-family="'Cascadia Mono', Consolas, 'Courier New', monospace" font-size="24" font-weight="700" fill="#f3dfb5">8</text></g><g transform="translate(884 240)"><rect width="50" height="50" rx="8" fill="#2a1f1c" stroke="#c99a4a" stroke-opacity="0.6"/><text x="25" y="34" text-anchor="middle" font-family="'Cascadia Mono', Consolas, 'Courier New', monospace" font-size="24" font-weight="700" fill="#f3dfb5">9</text></g><g transform="translate(946 240)"><rect width="50" height="50" rx="8" fill="#5a1f1a" stroke="#c99a4a" stroke-opacity="0.6"/><text x="25" y="34" text-anchor="middle" font-family="'Cascadia Mono', Consolas, 'Courier New', monospace" font-size="24" font-weight="700" fill="#f3dfb5">0</text></g></g></svg>

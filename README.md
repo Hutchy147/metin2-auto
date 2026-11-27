@@ -1,4 +1,4 @@
-# metin2-auto
+<p align="center"><img src="docs/banner.svg" alt="metin2-auto: monitor con visión por computadora y avisos por Telegram" width="100%"></p>
 
 Monitor de pantalla con **visión por computadora** que avisa por **Telegram** cuando
 pasa algo en el juego (el personaje murió, se desconectó, está en una pantalla de
