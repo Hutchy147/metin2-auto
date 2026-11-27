@@ -1,0 +1,145 @@
+# metin2-auto
+
+Monitor de pantalla con **visión por computadora** que avisa por **Telegram** cuando
+pasa algo en el juego (el personaje murió, se desconectó, está en una pantalla de
+carga), más un **automatizador de teclas** con HUD para farmear.
+
+Fue mi primera automatización. En la versión 2 la reescribí para que funcione de
+verdad: el aviso por Telegram nunca había andado bien y acá cuento por qué.
+
+![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
+![OpenCV](https://img.shields.io/badge/OpenCV-template%20matching-5C3EE8?logo=opencv&logoColor=white)
+![Telegram](https://img.shields.io/badge/Telegram-Bot%20API-26A5E4?logo=telegram&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-pytest-0A9EDC?logo=pytest&logoColor=white)
+
+| HUD de configuración | Automatizador |
+|---|---|
+| ![HUD de configuración](docs/hud-config.png) | ![HUD del automatizador](docs/hud-automatizador.png) |
+
+> **Uso responsable.** Es un proyecto personal para aprender visión por
+> computadora, hilos e integración con APIs. Automatizar inputs puede ir contra los
+> términos de servicio de muchos juegos online: si lo usás, el riesgo es tuyo.
+
+## Qué hace
+
+**Monitor + bot de Telegram** (`app/detector_app.py`)
+- Captura la pantalla cada N segundos y busca recortes conocidos (*template matching*
+  con `cv2.matchTemplate`): la ventana de muerte, el menú de desconexión y la
+  pantalla de carga.
+- Si encuentra uno, te manda un mensaje (con captura, si hace falta). Cada evento
+  tiene su propio *cooldown* para que no lluevan avisos.
+- Responde comandos, **solo** desde tu chat:
+
+| Comando | Respuesta |
+|---|---|
+| `/estado` | Si el monitor sigue vivo, la hora de la última captura y los eventos detectados |
+| `/screen` | Captura completa |
+| `/exp` | Recorte de la barra de experiencia |
+| `/inventario` | Recorte de la ventana del inventario |
+| `/items` | Cuántos casilleros ocupa cada ítem que marcaste en el HUD |
+
+**Automatizador** (`auto_m2/automatizador.py`)
+
+| Tecla | Botón | Modo |
+|---|---|---|
+| `7` | M | **Montado:** Espacio + Z. Cada 60 s y 111 s se baja del caballo (Ctrl+G), usa las habilidades 1 y 2 y se vuelve a subir. También aprieta 3 cada 4 s y 4 cada 15 s |
+| `9` | Z | **Solo Z**, más rápido |
+| `8` | A | **A pie:** Z, habilidades 1 y 2, F4 cada 10 s y F3 cada 3 min |
+| `0` | S | Frena el modo activo |
+
+Los intervalos varían un poco al azar, y las teclas **solo se mandan mientras la
+ventana del juego tiene el foco**: si cambiás de ventana, el bot espera.
+
+## Cómo funciona
+
+```mermaid
+flowchart LR
+    subgraph Monitor["hilo monitor"]
+        A[mss: captura] --> B[OpenCV: matchTemplate<br/>contra core_templates/]
+        B -->|score ≥ umbral<br/>y fuera de cooldown| C[evento]
+    end
+    subgraph Bot["hilo comandos"]
+        D[getUpdates<br/>long polling] --> E{¿chat<br/>autorizado?}
+        E -->|sí| F[/estado /screen /exp<br/>/inventario /items/]
+        E -->|no| G[se ignora y se loguea]
+    end
+    C --> T[(Telegram)]
+    F --> T
+    T --> D
+```
+
+```
+app/        detector_app.py (los dos hilos) y commands.py (un handler por comando)
+core/       config, captura, detección, inventario y cliente de Telegram
+auto_m2/    automatizador: los modos se definen como datos en MODES
+ui/         HUD de configuración (Tkinter)
+tools/      telegram_check: diagnóstico del bot
+tests/      pytest, con capturas sintéticas (no hace falta el juego)
+```
+
+## Instalación
+
+Windows y Python 3.10 o más nuevo.
+
+```bash
+git clone https://github.com/Hutchy147/metin2-auto
+cd metin2-auto
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+copy .env.example .env
+copy config.example.json config.json
+```
+
+### Configurar Telegram
+
+1. Creá un bot con [@BotFather](https://t.me/BotFather) (`/newbot`) y pegá el token
+   en `.env` como `TELEGRAM_BOT_TOKEN`.
+2. Mandale cualquier mensaje a tu bot.
+3. Corré el diagnóstico. Te dice tu `TELEGRAM_CHAT_ID` para pegarlo en `.env`:
+   ```bash
+   python -m tools.telegram_check
+   ```
+4. Volvé a correrlo. Si llega «✅ Telegram configurado», está todo listo.
+
+## Uso
+
+```bash
+python -m ui.hud_app                 # HUD: configurar y lanzar el monitor
+python -m app.detector_app           # o el monitor directo, desde la consola
+python -m auto_m2.automatizador      # automatizador de teclas
+```
+
+> `keyboard` necesita consola de **administrador** para mandar teclas a algunos
+> clientes del juego.
+
+Para adaptarlo a tu resolución o a tu servidor, reemplazá los PNG de
+`core_templates/` por recortes de tu propia pantalla. Los umbrales y los cooldowns
+están en `EVENTS_DEF` (`core/detection.py`).
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+Prueban la detección (pegan el template en una captura de ruido y verifican
+posición, umbral y cooldown), el conteo de ítems, el parseo de comandos, el
+filtro por chat, que los secretos nunca se guarden en `config.json` y que apagar
+y prender un modo rápido no deje timers viejos vivos.
+
+## Por qué Telegram nunca anduvo (y qué cambió en la v2)
+
+| Problema en la v1 | Arreglo |
+|---|---|
+| La captura se creaba en un hilo y se usaba en otro. Con `mss` 10.1 eso tira `'_thread._local' object has no attribute 'srcdc'`: el hilo del monitor moría en la primera captura y **nunca** mandaba un aviso | Una instancia de `mss` por hilo (`threading.local`) |
+| El botón «Iniciar bot» corría `python app/detector_app.py`, que no encuentra el paquete `core` (`ModuleNotFoundError`) | Se lanza con `python -m app.detector_app` |
+| `/exp` no se reconocía: solo se aceptaba `exp`, sin la barra | Acepta `/exp`, `exp` y `/exp@MiBot` |
+| Si Telegram rechazaba el pedido (token inválido, chat equivocado), el error se perdía en silencio | Cada respuesta se revisa y el motivo queda en `eventos.log`. Además, `tools.telegram_check` lo diagnostica |
+| Cualquiera que encontrara el bot podía pedirle capturas de tu pantalla | Solo responde a `TELEGRAM_CHAT_ID` |
+| El token estaba en `config.json`, versionado | Los secretos van a `.env`, que no se sube |
+| Un error en una captura cortaba el monitor | Se loguea y sigue. Si falla 5 veces seguidas, avisa |
+| Apagar y prender un modo rápido dejaba timers duplicados (los estados eran booleanos globales) | Cada activación es una «corrida» con su propio `Event` de stop |
+| Los hotkeys tocaban Tkinter desde otro hilo | La UI se actualiza solo desde su propio hilo, con `root.after` |
+| La pestaña «Ítems» guardaba ítems que nadie usaba | Comando `/items`: los cuenta en el inventario |

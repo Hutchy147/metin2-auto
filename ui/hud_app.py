@@ -180,12 +180,19 @@ class HUDApp:
             command=self.on_change,
         ).pack(side="left", padx=4)
 
+        token_ok = bool(self.config.get("telegram_bot_token"))
+        chat_ok = bool(self.config.get("telegram_chat_id"))
+        estado = "✓ token y chat configurados en .env" if token_ok and chat_ok else (
+            "✗ falta " + " y ".join(n for n, ok in (("TELEGRAM_BOT_TOKEN", token_ok), ("TELEGRAM_CHAT_ID", chat_ok)) if not ok)
+            + " en .env. Corré: python -m tools.telegram_check"
+        )
+        ttk.Label(grp_tele, text=estado, foreground="#2e7d32" if token_ok and chat_ok else "#c62828").pack(anchor="w")
+
         info = ttk.Label(
             f,
             text=(
-                "Este HUD configura y lanza el bot.\n"
-                "Asegurate de tener app/detector_app.py en el proyecto.\n"
-                "El bot usa config.json para leer monitor, intervals, items, etc."
+                "Este HUD guarda la configuración en config.json y lanza el monitor "
+                "(python -m app.detector_app). Los secretos de Telegram van en .env."
             ),
             foreground="#555555",
             wraplength=580,
@@ -282,18 +289,11 @@ class HUDApp:
             messagebox.showinfo("Bot ya iniciado", "El bot ya está en ejecución.")
             return
 
-        self.save_all()
-
-        detector_path = os.path.join(BASE_DIR, "app", "detector_app.py")
-        if not os.path.exists(detector_path):
-            messagebox.showerror(
-                "Error",
-                "No se encontró app/detector_app.py en la carpeta del proyecto.",
-            )
-            return
+        self.save_all(notify=False)
 
         try:
-            self.detector_process = subprocess.Popen([sys.executable, detector_path], cwd=BASE_DIR)
+            # Con -m desde la raíz, para que `core` y `app` se importen bien.
+            self.detector_process = subprocess.Popen([sys.executable, "-m", "app.detector_app"], cwd=BASE_DIR)
             self.btn_start.config(state="disabled")
             self.btn_stop.config(state="normal")
         except Exception as e:
@@ -307,8 +307,9 @@ class HUDApp:
 
         try:
             self.detector_process.terminate()
+            self.detector_process.wait(timeout=5)
         except Exception:
-            pass
+            self.detector_process.kill()
 
         self.detector_process = None
         self.btn_start.config(state="normal")
@@ -318,7 +319,7 @@ class HUDApp:
         # por ahora no hacemos autosave, solo marcamos que algo cambió
         pass
 
-    def save_all(self):
+    def save_all(self, notify=True):
         self.config["monitor_index"] = int(self.var_monitor_index.get())
         self.config["telegram_enabled"] = bool(self.var_telegram_enabled.get())
         self.config["check_interval_seconds"] = float(self.var_check_interval.get())
@@ -331,8 +332,13 @@ class HUDApp:
                 items.append(d)
         self.config["items"] = items
 
-        save_config(self.config)
-        messagebox.showinfo("Guardado", "Configuración guardada en config.json")
+        try:
+            save_config(self.config)
+        except OSError as e:
+            messagebox.showerror("Error", f"No se pudo guardar config.json:\n{e}")
+            return
+        if notify:
+            messagebox.showinfo("Guardado", "Configuración guardada en config.json")
 
     def on_close(self):
         if messagebox.askokcancel(

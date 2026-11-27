@@ -1,17 +1,25 @@
+"""Detección de eventos por template matching (OpenCV).
+
+Cada evento es una imagen chica (un recorte de la pantalla del juego) que se
+busca en la captura completa. Si la similitud supera el umbral, el evento
+se dispara, y no se repite hasta que pase su cooldown.
+"""
+import logging
 import os
-from typing import Callable, List, Tuple, Dict, Any
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
 
 from .config import TEMPLATES_DIR
 
-# Definición de eventos automáticos
+log = logging.getLogger(__name__)
+
 EVENTS_DEF: List[Dict[str, Any]] = [
     {
         "id": "muerte",
         "file": "muerte_template.png",
-        "message": "⚠️ ALERTA: Tu personaje HA MUERTO.",
+        "message": "⚠️ ALERTA: tu personaje murió.",
         "cooldown": 30,
         "send_screenshot": True,
         "threshold": 0.85,
@@ -27,66 +35,62 @@ EVENTS_DEF: List[Dict[str, Any]] = [
     {
         "id": "teletransporte",
         "file": "teletransporte_carga.png",
-        "message": "🔄 Teletransporte / pantalla de carga detectada.",
+        "message": "🔄 Teletransporte o pantalla de carga.",
         "cooldown": 120,
         "send_screenshot": False,
         "threshold": 0.75,
     },
 ]
 
+Match = Tuple[bool, float, Tuple[int, int]]
 
-def _detect_template(screen: np.ndarray, template: np.ndarray, threshold: float) -> Tuple[bool, float, Tuple[int, int]]:
-    """
-    Devuelve (detectado, score, top_left).
-    """
+
+def load_template(path: str) -> Optional[np.ndarray]:
+    tmpl = cv2.imread(path, cv2.IMREAD_COLOR)
+    if tmpl is None:
+        log.warning("No se pudo cargar el template %s", path)
+    return tmpl
+
+
+def match_template(screen: np.ndarray, template: np.ndarray, threshold: float) -> Match:
+    """Devuelve (detectado, score, esquina_superior_izquierda)."""
+    th, tw = template.shape[:2]
+    sh, sw = screen.shape[:2]
+    if th > sh or tw > sw:  # el template no entra en la captura
+        return False, 0.0, (0, 0)
     result = cv2.matchTemplate(screen, template, cv2.TM_CCOEFF_NORMED)
     _, max_val, _, max_loc = cv2.minMaxLoc(result)
     return max_val >= threshold, float(max_val), max_loc
 
 
 class EventDetector:
-    """
-    Carga templates de eventos y controla cooldown por evento.
-    """
+    """Carga los templates de eventos y lleva el cooldown de cada uno."""
 
-    def __init__(self, events_def: List[Dict[str, Any]] = None) -> None:
-        self.events_def = events_def or EVENTS_DEF
-        self._events_templates: List[Tuple[Dict[str, Any], np.ndarray]] = []
-        self._last_event_time: Dict[str, float] = {}
-        self._load_templates()
-
-    def _load_templates(self) -> None:
-        self._events_templates.clear()
-        self._last_event_time.clear()
-        for ev in self.events_def:
-            path = os.path.join(TEMPLATES_DIR, ev["file"])
-            template = cv2.imread(path, cv2.IMREAD_COLOR)
-            if template is None:
-                print(f"[WARN] No se pudo cargar template {ev['file']} (evento {ev['id']}).")
-                continue
-            print(f"[INFO] Template evento '{ev['id']}' cargado desde {path}")
-            self._events_templates.append((ev, template))
-            self._last_event_time[ev["id"]] = 0.0
+    def __init__(self, events_def: Optional[List[Dict[str, Any]]] = None, templates_dir: str = TEMPLATES_DIR) -> None:
+        self.events: List[Tuple[Dict[str, Any], np.ndarray]] = []
+        self._last_fired: Dict[str, float] = {}
+        for ev in events_def or EVENTS_DEF:
+            tmpl = load_template(os.path.join(templates_dir, ev["file"]))
+            if tmpl is not None:
+                self.events.append((ev, tmpl))
+        log.info("Eventos cargados: %s", ", ".join(ev["id"] for ev, _ in self.events) or "ninguno")
 
     def process_frame(
         self,
         frame: np.ndarray,
         now: float,
         callback: Callable[[Dict[str, Any], float, np.ndarray], None],
-    ) -> None:
-        """
-        Procesa un frame: para cada evento detectado (respetando cooldown),
-        llama al callback(event_def, score, frame).
-        """
-        for ev, template in self._events_templates:
-            threshold = float(ev.get("threshold", 0.8))
-            detected, score, _ = _detect_template(frame, template, threshold)
+    ) -> List[str]:
+        """Llama a callback(evento, score, frame) por cada evento detectado
+        fuera de su cooldown. Devuelve los ids disparados."""
+        fired = []
+        for ev, tmpl in self.events:
+            detected, score, _ = match_template(frame, tmpl, float(ev.get("threshold", 0.8)))
             if not detected:
                 continue
-
-            last_t = self._last_event_time.get(ev["id"], 0.0)
-            if now - last_t < float(ev.get("cooldown", 30)):
+            if now - self._last_fired.get(ev["id"], float("-inf")) < float(ev.get("cooldown", 30)):
                 continue
-
-            self._last_event_time[ev["id"]] = now
+            self._last_fired[ev["id"]] = now
+            fired.append(ev["id"])
             callback(ev, score, frame)
+        return fired

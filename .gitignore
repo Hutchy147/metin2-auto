@@ -1,0 +1,14 @@
+# Entorno
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Secretos y configuración local
+.env
+config.json
+
+# Generados en uso
+eventos.log
+item_templates/*
+!item_templates/.gitkeep

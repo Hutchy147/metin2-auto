@@ -1,0 +1,9 @@
+[project]
+name = "metin2-auto"
+version = "2.0.0"
+description = "Monitor de pantalla con avisos por Telegram y automatizador de teclas para Metin2 (proyecto de aprendizaje)"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

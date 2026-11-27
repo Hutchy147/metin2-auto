@@ -1,110 +1,139 @@
+"""Monitor de pantalla + bot de Telegram.
+
+Dos hilos:
+- monitor: captura la pantalla cada N segundos y avisa si detecta un evento.
+- comandos: escucha los mensajes del chat autorizado y responde.
+
+Se corre desde la raíz del proyecto:  python -m app.detector_app
+"""
+import logging
 import os
+import sys
 import threading
 import time
+from collections import Counter
 from datetime import datetime
-from typing import Dict, Any
+from typing import Any, Dict, Optional
 
-from core.config import load_config, BASE_DIR
+from app.commands import HELP_TEXT, handle_command
+from core.config import BASE_DIR, load_config
+from core.detection import EventDetector
 from core.screen_capture import ScreenCaptureService
 from core.telegram_client import TelegramClient
-from core.detection import EventDetector
-from app.commands import handle_command
 
 LOG_PATH = os.path.join(BASE_DIR, "eventos.log")
+log = logging.getLogger("detector")
 
 
-def log_event(text: str) -> None:
-    try:
-        with open(LOG_PATH, "a", encoding="utf-8") as f:
-            f.write(text + "\n")
-    except Exception:
-        pass
+def setup_logging() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+        handlers=[logging.StreamHandler(), logging.FileHandler(LOG_PATH, encoding="utf-8")],
+    )
 
 
 class Services:
-    """
-    Contenedor simple de servicios para inyectar en comandos y loops.
-    """
+    """Lo que comparten los dos hilos y los comandos."""
+
     def __init__(self, config: Dict[str, Any]) -> None:
         self.config = config
         self.screen = ScreenCaptureService(config)
         self.telegram = TelegramClient(config)
+        self.started_at = time.time()
+        self.last_capture_at: Optional[float] = None
+        self.event_counts: Counter = Counter()
+        self.stop = threading.Event()
 
 
 def monitor_loop(services: Services, detector: EventDetector) -> None:
     cfg = services.config
-    check_interval = float(cfg.get("check_interval_seconds", 2.0))
-    heartbeat_seconds = int(cfg.get("heartbeat_seconds", 60))
-
-    print("[INFO] Iniciando monitor de pantalla (eventos automáticos)...")
-    log_event(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] Monitor iniciado")
-
+    interval = float(cfg.get("check_interval_seconds", 2.0))
+    heartbeat = int(cfg.get("heartbeat_seconds", 60))
     last_heartbeat = 0.0
+    consecutive_errors = 0
 
-    def on_event(ev_def: Dict[str, Any], score: float, frame) -> None:
-        hora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        msg_log = f"[{hora}] Evento '{ev_def['id']}' detectado (score={score:.3f})"
-        print(msg_log)
-        log_event(msg_log)
+    def on_event(ev: Dict[str, Any], score: float, frame) -> None:
+        services.event_counts[ev["id"]] += 1
+        log.info("Evento '%s' detectado (score=%.3f)", ev["id"], score)
+        message = ev.get("message", f"Evento {ev['id']}")
+        hora = datetime.now().strftime("%H:%M:%S")
+        if ev.get("send_screenshot"):
+            services.telegram.send_photo(frame, f"{message}\n🕒 {hora}")
+        else:
+            services.telegram.send_message(f"{message}\n🕒 {hora}")
 
-        message = ev_def.get("message", f"Evento {ev_def['id']} detectado.")
-        services.telegram.send_message(message)
-        if ev_def.get("send_screenshot", False):
-            services.telegram.send_photo(frame, message)
-
-    try:
-        while True:
+    log.info("Monitor iniciado (cada %.1fs, monitor %s).", interval, cfg.get("monitor_index"))
+    while not services.stop.is_set():
+        try:
             frame = services.screen.capture_monitor()
-            now = time.time()
+            services.last_capture_at = time.time()
+            detector.process_frame(frame, services.last_capture_at, on_event)
+            consecutive_errors = 0
+        except Exception:
+            # Un error en una captura no tiene que matar el monitor.
+            consecutive_errors += 1
+            log.exception("Falló una vuelta del monitor (%d seguidas).", consecutive_errors)
+            if consecutive_errors == 5:
+                services.telegram.send_message("⚠️ El monitor falló 5 veces seguidas. Revisá eventos.log.")
 
-            detector.process_frame(frame, now, on_event)
-
-            if now - last_heartbeat >= heartbeat_seconds:
-                hora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                hb_msg = f"[HEARTBEAT {hora}] Monitor activo."
-                print(hb_msg)
-                log_event(hb_msg)
-                last_heartbeat = now
-
-            time.sleep(check_interval)
-
-    except KeyboardInterrupt:
-        print("\n[INFO] Monitor detenido por el usuario.")
-        log_event(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] Monitor detenido por el usuario")
+        now = time.time()
+        if now - last_heartbeat >= heartbeat:
+            log.info("Heartbeat: monitor activo.")
+            last_heartbeat = now
+        services.stop.wait(interval)
 
 
 def commands_loop(services: Services) -> None:
-    print("[INFO] Iniciando loop de comandos Telegram...")
-    services.telegram.send_message("🤖 Bot listo. Comandos disponibles: exp, inventario, screen")
-    last_update_id = None
-    try:
-        while True:
-            updates = services.telegram.get_updates(last_update_id, timeout=10)
-            for upd in updates:
-                last_update_id = upd["update_id"] + 1
-                msg = upd.get("message")
-                if not msg:
-                    continue
-                text = msg.get("text", "")
-                if not text:
-                    continue
-                print(f"[CMD] {text}")
+    tg = services.telegram
+    if not tg.enabled:
+        log.warning("Telegram desactivado: solo corre el monitor (se loguea en eventos.log).")
+        while not services.stop.wait(1):  # con timeout para que Ctrl+C corte en Windows
+            pass
+        return
+
+    # Descarta los mensajes viejos que quedaron en cola mientras el bot estaba apagado.
+    pending = tg.get_updates(timeout=0)
+    offset = pending[-1]["update_id"] + 1 if pending else None
+
+    tg.send_message("🤖 Bot listo.\n\n" + HELP_TEXT)
+    log.info("Escuchando comandos de Telegram…")
+    while not services.stop.is_set():
+        updates = tg.get_updates(offset)
+        if not updates:
+            services.stop.wait(1)  # si hubo error, no martillar la API
+        for upd in updates:
+            offset = upd["update_id"] + 1
+            msg = upd.get("message") or {}
+            text = msg.get("text", "")
+            if not text:
+                continue
+            if not tg.is_authorized(msg):
+                log.warning("Comando ignorado de un chat no autorizado (%s).", msg.get("chat", {}).get("id"))
+                continue
+            log.info("Comando: %s", text)
+            try:
                 handle_command(text, services)
-            time.sleep(1)
-    except KeyboardInterrupt:
-        print("\n[INFO] Loop de comandos detenido por el usuario.")
-        log_event(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] Loop de comandos detenido por el usuario")
+            except Exception:
+                log.exception("Falló el comando %r", text)
+                tg.send_message("⚠️ Ese comando falló. Revisá eventos.log.")
 
 
 def main() -> None:
-    cfg = load_config()
-    services = Services(cfg)
+    setup_logging()
+    services = Services(load_config())
     detector = EventDetector()
-
-    t_monitor = threading.Thread(target=monitor_loop, args=(services, detector), daemon=True)
-    t_monitor.start()
-
-    commands_loop(services)
+    threading.Thread(target=monitor_loop, args=(services, detector), daemon=True, name="monitor").start()
+    try:
+        commands_loop(services)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        services.stop.set()
+        log.info("Detenido.")
 
 
 if __name__ == "__main__":

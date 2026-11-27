@@ -1,0 +1,7 @@
+{
+  "monitor_index": 1,
+  "telegram_enabled": true,
+  "check_interval_seconds": 2.0,
+  "heartbeat_seconds": 60,
+  "items": []
+}
