@@ -8,6 +8,7 @@ import numpy as np
 
 from .config import ITEMS_DIR, TEMPLATES_DIR
 from .detection import load_template, match_template
+from .scale import SCALE
 
 log = logging.getLogger(__name__)
 
@@ -23,6 +24,8 @@ def crop_by_template(
     tmpl = load_template(os.path.join(templates_dir, template_filename))
     if tmpl is None:
         return None
+    SCALE.update(frame)
+    tmpl = SCALE.apply(tmpl)
     found, score, (x, y) = match_template(frame, tmpl, threshold)
     log.debug("match %s score=%.3f", template_filename, score)
     if not found:
@@ -43,10 +46,12 @@ def crop_inventory_from_frame(
     tmpl = load_template(os.path.join(templates_dir, header_template_filename))
     if tmpl is None:
         return None
-    found, score, (x0, y0) = match_template(frame, tmpl, threshold)
+    factor = SCALE.update(frame)
+    found, score, (x0, y0) = match_template(frame, SCALE.apply(tmpl), threshold)
     log.debug("match encabezado inventario score=%.3f", score)
     if not found:
         return None
+    inventory_width, inventory_height = round(inventory_width * factor), round(inventory_height * factor)
     h_frame, w_frame = frame.shape[:2]
     return frame[y0:min(y0 + inventory_height, h_frame), x0:min(x0 + inventory_width, w_frame)]
 

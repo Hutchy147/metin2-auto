@@ -6,7 +6,10 @@ menú de comandos en un grupo).
 import time
 from typing import TYPE_CHECKING, Callable, Dict
 
-from core.inventory import count_items, crop_by_template, crop_inventory_from_frame
+import cv2
+
+from core.inventory import count_items, crop_inventory_from_frame
+from core.scale import read_exp
 
 if TYPE_CHECKING:
     from app.detector_app import Services
@@ -20,11 +23,14 @@ def cmd_screen(s: "Services") -> None:
 
 
 def cmd_exp(s: "Services") -> None:
-    crop = crop_by_template(s.screen.capture(), "nivel_exp.png")
-    if crop is None:
+    exp = read_exp(s.screen.capture())
+    if exp is None:
         s.telegram.send_message("⚠️ No encontré la barra de EXP en pantalla.")
-    else:
-        s.telegram.send_photo(crop, "⭐ EXP actual")
+        return
+    crop, percent, levels = exp
+    esferas = " · ".join(f"{round(v * 100)} %" for v in levels)
+    s.telegram.send_photo(cv2.resize(crop, None, fx=3, fy=3, interpolation=cv2.INTER_NEAREST),
+                          f"⭐ EXP: ≈ {percent:.0f} % del nivel\nEsferas: {esferas}")
 
 
 def _inventory(s: "Services"):
@@ -83,7 +89,7 @@ HELP_TEXT = (
     "🤖 Comandos:\n"
     "/estado — si el monitor sigue vivo y qué detectó\n"
     "/screen — captura de lo que está mirando el monitor\n"
-    "/exp — barra de experiencia\n"
+    "/exp — barra de experiencia y el % del nivel\n"
     "/inventario — ventana del inventario\n"
     "/items — cuántos casilleros ocupa cada ítem trackeado"
 )

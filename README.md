@@ -38,7 +38,7 @@ verdad: el aviso por Telegram nunca había andado bien y acá cuento por qué.
 |---|---|
 | `/estado` | Si el monitor sigue vivo, la hora de la última captura y los eventos detectados |
 | `/screen` | Captura de lo que está mirando (la ventana del juego o el monitor) |
-| `/exp` | Recorte de la barra de experiencia |
+| `/exp` | La barra de experiencia y el % del nivel (lee cuánto dorado tiene cada esfera) |
 | `/inventario` | Recorte de la ventana del inventario |
 | `/items` | Cuántos casilleros ocupa cada ítem que marcaste en el HUD |
 
@@ -153,4 +153,8 @@ y prender un modo rápido no deje timers viejos vivos.
 | El monitor se elegía con «Monitor 1 / 2», pero ese número no siempre coincide con el de Windows: con el juego en la otra pantalla, el detector miraba la equivocada y nunca detectaba nada | Captura la ventana del juego, esté donde esté. Si no la encuentra, usa el monitor elegido, ahora con nombre y resolución, y con «Identificar monitores» |
 | Con el escalado de Windows en 125 % o 150 %, las coordenadas venían achicadas | El proceso se declara *DPI aware* |
 | El HUD mostraba botones «M / Z / A / S», pero las teclas eran 7, 9, 8 y 0 | Cada fila muestra su tecla y qué hace, y el estado dice si está esperando al juego |
+| Los recortes se sacaron con el escalado de Windows en 125 %: en el juego real aparecen un 20 % más chicos y **nunca** coincidían (la barra de EXP daba 0,29 de 0,80) | Calibración automática: busca la barra de EXP, que siempre está en pantalla, en varias escalas, y ajusta todos los recortes a esa escala (0,83 con la barra, 0,66 como máximo sin ella) |
+| El recorte de la barra de EXP tenía las esferas vacías: en cuanto ganabas experiencia, dejaba de coincidir | Se compara solo el marco y los aros (máscara sobre el interior de las esferas) |
+| El recorte de muerte incluía el nombre de quien te mataba y el escenario de atrás (la ventana es semitransparente) | Ahora son solo los dos botones, que no cambian |
+| Si otra ventana tapaba el juego, el detector analizaba esa ventana sin avisar | Detecta que está tapado: no analiza, lo muestra en el HUD y en `/estado`, y avisa por Telegram si dura más de un minuto. (El juego usa DirectX, así que no se puede capturar tapado.) |
 | El HUD de configuración se llamaba «Metin2 HUD»: con el filtro `metin2`, el bot lo confundía con el juego | Las ventanas propias se llaman «Auto M2» y nunca cuentan como el juego |

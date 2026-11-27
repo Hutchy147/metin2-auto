@@ -12,6 +12,7 @@ import cv2
 import numpy as np
 
 from .config import TEMPLATES_DIR
+from .scale import SCALE
 
 log = logging.getLogger(__name__)
 
@@ -22,7 +23,7 @@ EVENTS_DEF: List[Dict[str, Any]] = [
         "message": "⚠️ ALERTA: tu personaje murió.",
         "cooldown": 30,
         "send_screenshot": True,
-        "threshold": 0.85,
+        "threshold": 0.75,
     },
     {
         "id": "desconexion_menu",
@@ -30,7 +31,7 @@ EVENTS_DEF: List[Dict[str, Any]] = [
         "message": "❌ Desconectado: apareció el menú de desconexión.",
         "cooldown": 60,
         "send_screenshot": True,
-        "threshold": 0.80,
+        "threshold": 0.75,
     },
     {
         "id": "teletransporte",
@@ -38,9 +39,11 @@ EVENTS_DEF: List[Dict[str, Any]] = [
         "message": "🔄 Teletransporte o pantalla de carga.",
         "cooldown": 120,
         "send_screenshot": False,
-        "threshold": 0.75,
+        "threshold": 0.70,
     },
 ]
+# Umbrales: en el juego normal (sin el evento en pantalla) los recortes dan
+# entre 0.12 y 0.42, medido con capturas reales a 800×600.
 
 Match = Tuple[bool, float, Tuple[int, int]]
 
@@ -83,9 +86,10 @@ class EventDetector:
     ) -> List[str]:
         """Llama a callback(evento, score, frame) por cada evento detectado
         fuera de su cooldown. Devuelve los ids disparados."""
+        SCALE.update(frame)
         fired = []
         for ev, tmpl in self.events:
-            detected, score, _ = match_template(frame, tmpl, float(ev.get("threshold", 0.8)))
+            detected, score, _ = match_template(frame, SCALE.apply(tmpl), float(ev.get("threshold", 0.8)))
             if not detected:
                 continue
             if now - self._last_fired.get(ev["id"], float("-inf")) < float(ev.get("cooldown", 30)):
