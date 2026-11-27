@@ -26,7 +26,7 @@ from typing import Callable, List, Optional, Sequence, Tuple
 import keyboard
 
 from core import windows
-from core.config import load_config, update_config_keys
+from core.config import BASE_DIR, load_config, update_config_keys
 
 log = logging.getLogger("automatizador")
 
@@ -212,8 +212,21 @@ def create_hud(bot: Bot, sample_requested: Optional[threading.Event] = None) -> 
     pos = load_config().get("hud_auto_pos")
     root.geometry(pos if isinstance(pos, str) and pos.startswith("+") else "+20+20")
 
-    status = tk.Label(root, font=("Segoe UI", 10, "bold"), bg=BG, anchor="w")
+    status = tk.Label(root, font=("Segoe UI", 10, "bold"), bg=BG, anchor="w", justify="left", wraplength=300)
     status.pack(fill="x", padx=10, pady=(8, 4))
+    admin_check = {"at": float("-inf"), "value": False}
+
+    def admin_needed() -> bool:
+        # Revisar cada 3 s alcanza (abre el proceso del juego para preguntar).
+        if time.monotonic() - admin_check["at"] > 3:
+            admin_check.update(at=time.monotonic(), value=windows.needs_admin_for(GAME_WINDOW))
+        return admin_check["value"]
+
+    def restart_as_admin(_event=None) -> None:
+        if admin_needed() and windows.relaunch_as_admin("auto_m2.automatizador", BASE_DIR):
+            on_close()
+
+    status.bind("<Button-1>", restart_as_admin)
 
     rows = {}
 
@@ -281,7 +294,11 @@ def create_hud(bot: Bot, sample_requested: Optional[threading.Event] = None) -> 
         active = bot.active
         for mode_id, row in rows.items():
             row.paint(CARD_ON if active == MODES[mode_id].name else CARD)
-        if active and not game_focused():
+        status.configure(cursor="")
+        if admin_needed():  # primero: si no, «andando» mentiría (las teclas no llegan)
+            status.configure(text="⛔ El juego corre como administrador: así no me llegan las teclas. "
+                                  "Clic acá para reiniciarme como administrador.", fg=RED, cursor="hand2")
+        elif active and not game_focused():
             status.configure(text=f"⏸ {active} · esperando que vuelvas al juego", fg=AMBER)
         elif active:
             status.configure(text=f"▶ {active} · andando", fg=GREEN)
@@ -310,6 +327,11 @@ def main() -> None:
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     windows.enable_dpi_awareness()
+    if windows.needs_admin_for(GAME_WINDOW):
+        log.info("El juego corre como administrador: me reabro como administrador para poder mandarle teclas.")
+        if windows.relaunch_as_admin("auto_m2.automatizador", BASE_DIR):
+            return
+        log.warning("No me dieron permiso de administrador: las teclas no van a llegar al juego.")
     bot = Bot()
     for key, mode_id in HOTKEYS.items():
         keyboard.add_hotkey(key, bot.toggle, args=(mode_id,))

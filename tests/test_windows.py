@@ -34,3 +34,15 @@ def test_el_hud_propio_nunca_es_el_juego():
     assert windows.title_matches("Metin2 - Servidor Ruby", "metin2")
     assert not windows.title_matches("Auto M2 · Configuración (Metin2)", "metin2")
     assert not windows.title_matches("Metin2", "")
+
+
+def test_pide_admin_solo_si_el_juego_es_admin_y_nosotros_no(monkeypatch):
+    monkeypatch.setattr(windows, "find_window", lambda wanted: 42)
+    monkeypatch.setattr(windows, "window_pid", lambda hwnd: 7)
+    monkeypatch.setattr(windows, "is_elevated", lambda pid=None: pid == 7)  # juego admin, nosotros no
+    assert windows.needs_admin_for("metin2")
+    monkeypatch.setattr(windows, "is_elevated", lambda pid=None: True)       # los dos admin
+    assert not windows.needs_admin_for("metin2")
+    monkeypatch.setattr(windows, "is_elevated", lambda pid=None: False)      # ninguno
+    assert not windows.needs_admin_for("metin2")
+    assert not windows.needs_admin_for("")

@@ -170,3 +170,55 @@ def visible_fraction(hwnd: int, rect: Rect, grid: int = 3) -> float:
             if top == hwnd or is_own_title(window_title(top)):
                 seen += 1
     return seen / total if total else 1.0
+
+
+def window_pid(hwnd: int) -> int:
+    if not IS_WINDOWS or not hwnd:
+        return 0
+    pid = wintypes.DWORD()
+    ctypes.windll.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return pid.value
+
+
+def is_elevated(pid: Optional[int] = None) -> bool:
+    """Si el proceso corre como administrador (por defecto, este mismo).
+
+    Si no se puede leer el token de otro proceso, es porque tiene más permisos
+    que nosotros: se lo cuenta como administrador.
+    """
+    if not IS_WINDOWS:
+        return False
+    if pid is None:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    k32, adv = ctypes.windll.kernel32, ctypes.windll.advapi32
+    k32.OpenProcess.restype = wintypes.HANDLE
+    proc = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not proc:
+        return True
+    token = wintypes.HANDLE()
+    try:
+        if not adv.OpenProcessToken(proc, 0x0008, ctypes.byref(token)):  # TOKEN_QUERY
+            return True
+        elevation, size = wintypes.DWORD(), wintypes.DWORD()
+        adv.GetTokenInformation(token, 20, ctypes.byref(elevation), 4, ctypes.byref(size))  # TokenElevation
+        return bool(elevation.value)
+    finally:
+        if token:
+            k32.CloseHandle(token)
+        k32.CloseHandle(proc)
+
+
+def needs_admin_for(wanted: str) -> bool:
+    """El juego corre como administrador y nosotros no: Windows (UIPI) no deja
+    leer ni mandar teclas a esa ventana."""
+    hwnd = find_window(wanted) if wanted else None
+    return bool(hwnd) and not is_elevated() and is_elevated(window_pid(hwnd))
+
+
+def relaunch_as_admin(module: str, cwd: str) -> bool:
+    """Vuelve a abrir `python -m module` como administrador (pide permiso a
+    Windows). True si se lanzó; False si el usuario dijo que no."""
+    if not IS_WINDOWS:
+        return False
+    rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, f"-m {module}", cwd, 1)
+    return rc > 32
