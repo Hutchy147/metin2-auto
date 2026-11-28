@@ -223,8 +223,17 @@ def create_hud(bot: Bot, sample_requested: Optional[threading.Event] = None) -> 
         return admin_check["value"]
 
     def restart_as_admin(_event=None) -> None:
-        if admin_needed() and windows.relaunch_as_admin("auto_m2.automatizador", BASE_DIR):
+        """Pide permiso de administrador desde el HUD al frente: si lo pide una
+        ventana de fondo, Windows lo deja titilando en la barra de tareas."""
+        if not admin_needed():
+            return
+        root.lift()
+        root.focus_force()
+        log.info("El juego corre como administrador: pido reabrirme como administrador.")
+        if windows.relaunch_as_admin("auto_m2.automatizador", BASE_DIR):
             on_close()
+        else:
+            log.warning("No me dieron permiso de administrador: las teclas no van a llegar al juego.")
 
     status.bind("<Button-1>", restart_as_admin)
 
@@ -318,6 +327,7 @@ def create_hud(bot: Bot, sample_requested: Optional[threading.Event] = None) -> 
 
     root.protocol("WM_DELETE_WINDOW", on_close)
     refresh()
+    root.after(600, restart_as_admin)  # con el HUD ya visible, para que el permiso salga al frente
     return root
 
 
@@ -325,13 +335,11 @@ def main() -> None:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S",
+                        handlers=[logging.StreamHandler(),
+                                  logging.FileHandler(os.path.join(BASE_DIR, "automatizador.log"), encoding="utf-8")])
     windows.enable_dpi_awareness()
-    if windows.needs_admin_for(GAME_WINDOW):
-        log.info("El juego corre como administrador: me reabro como administrador para poder mandarle teclas.")
-        if windows.relaunch_as_admin("auto_m2.automatizador", BASE_DIR):
-            return
-        log.warning("No me dieron permiso de administrador: las teclas no van a llegar al juego.")
+    log.info("Arranco %s administrador.", "como" if windows.is_elevated() else "sin ser")
     bot = Bot()
     for key, mode_id in HOTKEYS.items():
         keyboard.add_hotkey(key, bot.toggle, args=(mode_id,))

@@ -220,5 +220,12 @@ def relaunch_as_admin(module: str, cwd: str) -> bool:
     Windows). True si se lanzó; False si el usuario dijo que no."""
     if not IS_WINDOWS:
         return False
-    rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, f"-m {module}", cwd, 1)
+    shell32 = ctypes.windll.shell32
+    shell32.ShellExecuteW.restype = ctypes.c_ssize_t
+    rc = shell32.ShellExecuteW(ctypes.windll.user32.GetForegroundWindow(), "runas", sys.executable,
+                               f"-m {module}", cwd, 1)
+    if rc <= 32:
+        import logging
+        logging.getLogger(__name__).warning(
+            "ShellExecute runas devolvió %s (5 = no diste permiso; 2/3 = no encontró Python: %s)", rc, sys.executable)
     return rc > 32

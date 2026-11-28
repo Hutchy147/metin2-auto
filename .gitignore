@@ -10,6 +10,7 @@ config.json
 
 # Generados en uso
 eventos.log
+automatizador.log
 muestras/
 item_templates/*
 !item_templates/.gitkeep
