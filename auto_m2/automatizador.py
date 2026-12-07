@@ -412,6 +412,16 @@ class Bot:
         cfg_def = load_config().get("defensa", {})
         cfg_def = cfg_def if isinstance(cfg_def, dict) else {}
         defender_on = bool(cfg_def.get("activo", True))
+        cfg_eq = load_config().get("equipo", {})
+        cfg_eq = cfg_eq if isinstance(cfg_eq, dict) else {}
+        from auto_m2 import equipo as equipo_mod
+        plantillas_eq = equipo_mod.cargar_plantillas()
+        if defender_on and len(plantillas_eq) < len(equipo_mod.NOMBRES):
+            falta = ", ".join(n for n in equipo_mod.NOMBRES if n not in plantillas_eq)
+            log.warning("Defensa apagada: falta la captura de: %s (python -m tools.capturar_equipo <arma|pico>)", falta)
+            self.vigia.avisar("defensa", f"Defensa apagada: falta la captura de {falta}. Corré tools.capturar_equipo.",
+                              cooldown=3600)
+            defender_on = False
         cfg_rev = load_config().get("revivir", {})
         tecla_autocaza = str(cfg_rev.get("tecla_autocaza", "k") if isinstance(cfg_rev, dict) else "k")
         cap, rev = self.vigia.capture, self.vigia.reviver()
@@ -543,12 +553,21 @@ class Bot:
             nombre = v.nombre if v.nombre and not v.nombre.startswith("(") else None
             if not defender_on:
                 return minar_veta(nombre)
+            from auto_m2.mouse import clic_derecho, doble_clic
+            zona = cfg_eq.get("region")
+            equipo = equipo_mod.Equipo(
+                lambda: cap.capture(), rev.a_pantalla, {"clic_derecho": clic_derecho, "doble_clic": doble_clic},
+                self.tocar, a_reposo, run.stop.wait, avisar, plantillas_eq,
+                region=tuple(int(n) for n in zona) if zona else None, orden=cfg_eq.get("acciones"),
+                umbral=float(cfg_eq.get("umbral", equipo_mod.UMBRAL)), tecla=str(cfg_eq.get("tecla_inventario", "i")))
             defensa = Defensa(lambda: cap.capture(),
                               lambda: rev.traer_juego() and rev.encender_autocaza(tecla_autocaza),
                               lambda: rev.detener_autocaza(tecla_autocaza), run.stop.wait, avisar,
                               abortar=lambda: run.stop.is_set() or not game_focused(),
                               radio=float(cfg_def.get("radio", 250)), tope=float(cfg_def.get("tope", 90)),
-                              calma=int(cfg_def.get("calma", 3)))
+                              calma=int(cfg_def.get("calma", 3)),
+                              armar=lambda: rev.traer_juego() and equipo.armar(),
+                              picar=lambda: rev.traer_juego() and equipo.picar())
 
             def volver_a_la_veta() -> bool:
                 r = camino.ir_a((v.x, v.y), tolerancia=llegada, tiempo_max=float(cfg.get("tiempo_max", 90)))

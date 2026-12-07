@@ -90,7 +90,7 @@ def test_si_no_apaga_lo_dice_y_reintenta():
     d.apagar = lambda: veces.append(1) or False
     assert d.defender() == "no_apago"
     assert len(veces) == 2
-    assert any("No pude apagar" in a for a in m.avisos)
+    assert any("No pude dejar todo" in a for a in m.avisos)
 
 
 def test_apagar_que_levanta_excepcion_cuenta_como_fallo():
@@ -133,7 +133,7 @@ def test_si_el_auto_caza_no_se_apaga_se_frena_todo():
     paradas = []
     r = defensa.minar_defendiendo(lambda: "mob", lambda: "no_apago", lambda: True, paradas.append)
     assert r == "abortado"
-    assert len(paradas) == 1 and "auto caza" in paradas[0]
+    assert len(paradas) == 1 and "pico" in paradas[0]
 
 
 @pytest.mark.parametrize("d", ["tope", "no_encendio", "abortado", "sin_mobs"])
@@ -153,3 +153,45 @@ def test_la_minada_normal_ni_toca_la_defensa():
     d = []
     r = defensa.minar_defendiendo(lambda: "minada", lambda: d.append(1) or "limpio", lambda: True, lambda c: None)
     assert r == "minada" and d == []
+
+
+def test_equipa_el_arma_antes_del_auto_caza_y_vuelve_al_pico_al_final():
+    m = preparar(mobs_hasta=3)
+    orden = []
+    d = m.defensa(armar=lambda: orden.append("arma") or True, picar=lambda: orden.append("pico") or True)
+    d.encender = lambda: orden.append("caza_on") or True
+    d.apagar = lambda: orden.append("caza_off") or True
+    assert d.defender() == "limpio"
+    assert orden == ["arma", "caza_on", "caza_off", "pico"]
+
+
+def test_si_no_puede_equipar_el_arma_no_pelea_y_deja_el_pico():
+    m = preparar(mobs_hasta=99)
+    orden = []
+    d = m.defensa(armar=lambda: False, picar=lambda: orden.append("pico") or True)
+    d.encender = lambda: orden.append("caza_on") or True
+    assert d.defender() == "no_equipo"
+    assert "caza_on" not in orden and "pico" in orden
+
+
+def test_si_el_auto_caza_no_enciende_vuelve_al_pico():
+    m = preparar(mobs_hasta=99, enciende=False)
+    orden = []
+    d = m.defensa(picar=lambda: orden.append("pico") or True)
+    assert d.defender() == "no_encendio"
+    assert orden == ["pico"]
+
+
+def test_si_no_puede_volver_a_equipar_el_pico_hay_que_frenar_todo():
+    m = preparar(mobs_hasta=2)
+    d = m.defensa(picar=lambda: False)
+    assert d.defender() == "no_apago"
+    assert m.autocaza is False        # el auto caza sí se apagó
+
+
+def test_picar_se_reintenta_una_vez():
+    m = preparar(mobs_hasta=2)
+    intentos = []
+    d = m.defensa(picar=lambda: intentos.append(1) or len(intentos) == 2)
+    assert d.defender() == "limpio"
+    assert len(intentos) == 2
