@@ -112,6 +112,26 @@ def _buscar(banda: np.ndarray, fin: int) -> Optional[str]:
     return mejor[1] if mejor else None
 
 
+MIN_ANCHO_SUFIJO = 24      # un recorte más angosto que esto no alcanza para distinguir un nombre
+
+
+def _buscar_sufijo(rec: Optional[np.ndarray]) -> Optional[str]:
+    """Un cartel cortado por la izquierda («eta de Lágrima de Cielo», «mante»): el recorte tiene que calzar con el FINAL
+    de un solo nombre de la biblioteca. Si calza con más de uno, no se arriesga."""
+    if rec is None or rec.shape[1] < MIN_ANCHO_SUFIJO:
+        return None
+    hits = []
+    for nombre, ref in cargar_nombres().items():
+        h, w = rec.shape
+        if ref.shape[0] < h or ref.shape[1] < w:
+            continue
+        res = cv2.matchTemplate(ref.astype(np.float32), rec.astype(np.float32), cv2.TM_SQDIFF)
+        minimo, _, ubic, _ = cv2.minMaxLoc(res)
+        if minimo / max(1, int(rec.sum())) <= TOLERANCIA_NOMBRE and abs(ubic[0] + w - ref.shape[1]) <= 2:
+            hits.append(nombre)
+    return hits[0] if len(hits) == 1 else None
+
+
 def leer_cartel(img: np.ndarray, punto: Tuple[float, float]) -> Optional[dict]:
     """`img`: recorte BGR que contiene el cartel; `punto`: (x, y) del cursor en ese recorte.
 
@@ -133,7 +153,7 @@ def leer_cartel(img: np.ndarray, punto: Tuple[float, float]) -> Optional[dict]:
     fin = primero - 5
     rec = _recorte_nombre(m, y, fin)
     banda = m[y - 3:y + 11, :fin + 1]
-    return {"nombre": _buscar(banda, fin), "x": int(sx), "y": int(sy), "recorte": rec}
+    return {"nombre": _buscar(banda, fin) or _buscar_sufijo(rec), "x": int(sx), "y": int(sy), "recorte": rec}
 
 
 def guardar_nombre(recorte: np.ndarray, nombre: str) -> Path:
