@@ -145,7 +145,8 @@ class Minero:
                  preparar: Optional[Callable[[], None]] = None, paso_espera: float = 1.0,
                  asentar: float = 1.5, nombre_esperado: Optional[str] = None, nombre_fallo: str = "fallo", guardar_desconocido: Optional[Callable[[np.ndarray], str]] = None,
                  girar: Optional[Callable[[str], None]] = None, max_giros: int = 3, teclas_giro: Tuple[str, ...] = ("e", "q"),
-                 reposo: Optional[Tuple[int, int]] = None):
+                 reposo: Optional[Tuple[int, int]] = None,
+                 registrar: Optional[Callable[[str, np.ndarray, dict], None]] = None):
         self.capturar, self.mover, self.clic, self.dormir = capturar, mover, clic, dormir
         self.avisar, self.abortar = avisar, abortar
         self.espera, self.reintentos, self.espera_mob, self.max_esperas_mob = espera, reintentos, espera_mob, max_esperas_mob
@@ -155,9 +156,24 @@ class Minero:
         self.nombre_fallo, self.guardar_desconocido = nombre_fallo, guardar_desconocido
         # Un mob parado encima de la veta la tapa o se lleva el clic: girar un poco la cámara la destapa.
         self.girar, self.max_giros, self.teclas_giro, self.reposo = girar, max_giros, teclas_giro, reposo
+        self.registrar = registrar              # (motivo, cuadro, contexto): deja el caso en el diario (core/diario.py)
+        self.stats = self._stats_nuevas()
         self._sin_cartel = False                # el último _posar no vio ningún cartel de veta (no es que sea otra veta)
         self.nombre_esperado = nombre_esperado      # el nombre que leyó el radar; si el cartel dice otro, no se mina
         self.preparar = preparar            # al empezar: por ejemplo, G sostenida para la vista lo más aérea posible
+
+    @staticmethod
+    def _stats_nuevas() -> dict:
+        return {"clics": 0, "con_mineral": 0, "fallos": 0, "timeouts": 0, "giros": 0, "z_sin_confirmar": 0, "esperas_mob": 0}
+
+    def _caso(self, motivo: str, **contexto) -> None:
+        """Guarda un cuadro del momento para revisarlo después. Nunca corta el minado."""
+        if self.registrar is None:
+            return
+        try:
+            self.registrar(motivo, self.capturar(), {"esperada": self.nombre_esperado, "roca": self._mouse, **contexto})
+        except Exception:
+            pass
 
     def recoger(self) -> str:
         """Tras minar con éxito: aprieta Z hasta que `recogido(frame)` confirme que se levantó el objeto.
@@ -178,7 +194,9 @@ class Minero:
             if recogido(self.capturar()):
                 self.avisar(f"Objeto recogido (Z x{k}).")
                 return "recogido"
-        self.avisar(f"Apreté Z {self.z_max} veces y no confirmé que se recogiera el objeto.")
+        self.avisar(f"Apreté Z {self.z_max} veces y no confirmé que se recogiera el objeto: sigo minando.")
+        self.stats["z_sin_confirmar"] += 1
+        self._caso("z_sin_confirmar", z=self.z_max)
         return "sin_confirmar"
 
     def _exito(self) -> str:
@@ -208,11 +226,14 @@ class Minero:
             return False
         tecla = self.teclas_giro[giros % len(self.teclas_giro)]
         self.avisar(f"Giro un poco la cámara ({tecla.upper()}) por si algo tapa la veta ({giros + 1}/{self.max_giros}).")
+        self._caso("giro_antes", tecla=tecla, n=giros + 1)
+        self.stats["giros"] += 1
         self.girar(tecla)
         self._mouse = None                      # la roca cambió de lugar en la pantalla
         if self.reposo:                         # con el mouse encima el cartel tapa la roca y no se la encuentra
             self.mover(*self.reposo)
         self.dormir(self.asentar)
+        self._caso("giro_despues", tecla=tecla, n=giros + 1)
         return True
 
     def _apuntar(self) -> Tuple[Optional[Tuple[int, int]], str]:
@@ -226,12 +247,15 @@ class Minero:
             roca = self._roca_estable()
             if roca is None:
                 self.avisar("No veo una roca de veta junto al personaje: no mino.")
+                self._caso("sin_veta")
                 return None, "sin_veta"
             if vista.detectar(self.capturar()).hay_alguien_cerca():
                 esperas_mob += 1
                 if esperas_mob > self.max_esperas_mob:
                     self.avisar("Hay un mob o alguien cerca y no se va: no mino.")
+                    self._caso("mob_no_se_va", donde="apuntar")
                     return None, "mob"
+                self.stats["esperas_mob"] += 1
                 self.avisar("Hay un mob o alguien cerca: espero para minar.")
                 self.dormir(self.espera_mob)
                 continue
@@ -249,9 +273,11 @@ class Minero:
         self._sin_cartel = nombre is None
         if nombre is None:
             self.avisar(f"Pongo el mouse sobre la roca en {roca} y el cartel no es el de una veta: no mino.")
+            self._caso("sin_cartel", roca=roca)
             return None, "no_es_veta"
         if self.nombre_esperado and nombre != "Veta de ?" and nombre != self.nombre_esperado:
             self.avisar(f"El cartel dice «{nombre}» y buscaba «{self.nombre_esperado}»: no mino.")
+            self._caso("otra_veta", cartel=nombre, roca=roca)
             return None, "no_es_veta"
         if nombre != self.ultimo_nombre:
             self.avisar(f"Veta confirmada por el nombre: {nombre}.")
@@ -286,16 +312,19 @@ class Minero:
                 esperas_mob += 1
                 if esperas_mob > self.max_esperas_mob:
                     self.avisar("Hay un mob o alguien sobre la veta y no se va: no la doy por agotada.")
+                    self._caso("mob_no_se_va", donde="refrescar")
                     return None, "mob"
                 if self._girar(giros):                         # puede estar encima: otro ángulo la destapa
                     giros += 1
                     continue
+                self.stats["esperas_mob"] += 1
                 self.avisar("No veo la roca pero hay un mob o alguien cerca (puede estar encima): espero.")
                 self.dormir(self.espera_mob)
                 continue
             ausencias += 1
             if ausencias < 3:
                 self.dormir(2.0)
+        self._caso("agotada")
         return None, "agotada"
 
     def _esperar_resultado(self, marca: Optional[int], marca_f: Optional[int], anterior: np.ndarray) -> str:
@@ -324,6 +353,8 @@ class Minero:
                 return "fallo"
             anterior = frame
         self.avisar(f"{self.espera:g} s sin mensaje en el chat: sigo con otro clic.")
+        self.stats["timeouts"] += 1
+        self._caso("timeout_chat", espera=self.espera)
         return "timeout"
 
     def minar(self) -> str:
@@ -332,6 +363,7 @@ class Minero:
         Con «satisfactoria», además del clic aprieta Z (hasta `z_max` veces) hasta «Recibido Mineral …».
         Devuelve 'minada' (se agotó la veta), 'sin_veta', 'no_es_veta', 'mob', 'abortado' o 'tope' (se llegó a
         `reintentos` clics)."""
+        self.stats = self._stats_nuevas()
         if self.preparar is not None:
             self.preparar()
         roca, motivo = self._apuntar()
@@ -356,6 +388,7 @@ class Minero:
             frame = self.capturar()
             marca, marca_f = chat.marcar(frame, "satisfactoria"), chat.marcar(frame, self.nombre_fallo)
             clics += 1
+            self.stats["clics"] = clics
             self.avisar(f"Mino: clic en {roca}, clic {clics}.")
             self.clic(*roca)
             self._mouse = roca
@@ -365,5 +398,10 @@ class Minero:
             resultado = self._esperar_resultado(marca, marca_f, self.capturar())
             if resultado == "abortado":
                 return "abortado"
+            if resultado == "exito":
+                self.stats["con_mineral"] += 1
+            elif resultado == "fallo":
+                self.stats["fallos"] += 1
         self.avisar(f"Llegué al tope de {self.reintentos} clics.")
+        self._caso("tope", clics=clics)
         return "tope"

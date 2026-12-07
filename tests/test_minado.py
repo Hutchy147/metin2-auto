@@ -357,3 +357,32 @@ def test_el_cartel_de_otra_veta_no_cuenta_como_cartel_tapado():
     m.capturar = lambda: SIN                                       # sin cartel: sí podría haber algo encima
     assert m._posar((148, 115)) == (None, "no_es_veta")
     assert m._sin_cartel is True
+
+
+def test_el_minero_deja_casos_y_cuenta_lo_que_paso():
+    casos = []
+    j = Juego(["fallo", "exito"])
+    j.tapada_hasta_giro = True
+    m, _a = _minero(j, girar=j.girar, reposo=(5, 5), registrar=lambda motivo, frame, ctx: casos.append((motivo, frame.shape)))
+    assert m.minar() == "minada"
+    motivos = [c[0] for c in casos]
+    assert "giro_antes" in motivos and "giro_despues" in motivos and "agotada" in motivos
+    assert m.stats["giros"] >= 1 and m.stats["clics"] == 2 and m.stats["fallos"] == 1 and m.stats["con_mineral"] == 1
+
+
+def test_si_la_z_no_confirma_el_objeto_sigue_minando_y_lo_registra():
+    casos = []
+    j = Juego(["exito", "exito"], z_para_recibir=10_000)      # el «Recibido» nunca sale
+    m, _a = _minero(j, z_max=20, registrar=lambda motivo, frame, ctx: casos.append(motivo))
+    assert m.minar() == "minada"                              # no se frena: apretó Z y siguió
+    assert j.zs >= 20 and m.stats["z_sin_confirmar"] >= 1 and "z_sin_confirmar" in casos
+
+
+def test_un_registrar_que_explota_no_corta_el_minado():
+    j = Juego(["exito"])
+
+    def explota(*a):
+        raise RuntimeError("disco lleno")
+
+    m, _a = _minero(j, registrar=explota)
+    assert m.minar() == "minada"

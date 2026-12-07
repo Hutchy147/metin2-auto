@@ -27,6 +27,7 @@ from core import windows
 from auto_m2 import vigia as vigia_mod
 from auto_m2.guardia import Guardia, registrar_parada
 from core.defensa import Defensa, minar_defendiendo
+from core.diario import Diario
 from core.config import BASE_DIR, load_config, update_config_keys
 
 log = logging.getLogger("automatizador")
@@ -426,6 +427,9 @@ class Bot:
         tecla_autocaza = str(cfg_rev.get("tecla_autocaza", "k") if isinstance(cfg_rev, dict) else "k")
         cap, rev = self.vigia.capture, self.vigia.reviver()
         carpeta = Path(BASE_DIR) / "vetas"
+        # Lo que el bot ve cuando algo sale raro, para revisarlo después (core/diario.py): solo escribe en disco.
+        diario = Diario(str(carpeta / "casos"), max_archivos=int(cfg.get("casos_max", 200)),
+                        resumen=str(carpeta / "resumen.csv")) if cfg.get("diario", True) else None
 
         reposo = cfg.get("reposo", [400, 330])   # dónde espera el mouse: lejos del minimapa, que si no el texto tapa vetas
         estado = {"pos": None, "leida": float("-inf")}
@@ -553,11 +557,16 @@ class Bot:
                             girar=girar_camara if int(cfg.get("giros_camara", 3)) > 0 else None,
                             max_giros=int(cfg.get("giros_camara", 3)), teclas_giro=tuple(cfg.get("teclas_giro", ["e", "q"])),
                             reposo=(int(reposo[0]), int(reposo[1])),
+                            registrar=(lambda motivo, frame, ctx: diario.caso(motivo, frame, veta=nombre, pos=estado["pos"], **ctx)) if diario else None,
                             nombre_esperado=nombre, max_esperas_mob=int(cfg_def.get("esperas_mob", 4)) if defender_on else 10,
                             espera=float(cfg.get("espera_minado", 120)), reintentos=int(cfg.get("reintentos_minado", 60)),
                             preparar=vista_aerea, guardar_desconocido=guardar_chat, tecla=tocar_tecla, z_max=int(cfg.get("z_max", 20)), z_cada=float(cfg.get("z_cada", 0.7)))
+            inicio_minado = time.monotonic()
             resultado_minado = minero.minar()
             avisar(f"Minado: {resultado_minado}")
+            if diario:
+                diario.veta(veta=nombre or "?", pos=estado["pos"], resultado=resultado_minado,
+                            segundos=round(time.monotonic() - inicio_minado), **minero.stats)
             a_reposo()
             return resultado_minado
 
@@ -588,7 +597,15 @@ class Bot:
                 avisar(f"Vuelta a la veta tras defender: {r}")
                 return r == "llego"
 
-            return minar_defendiendo(lambda: minar_veta(nombre), defensa.defender, volver_a_la_veta, self.parar,
+            def defender() -> str:
+                if diario:
+                    diario.caso("defensa_inicio", cap.capture(), veta=nombre, pos=estado["pos"])
+                resultado = defensa.defender()
+                if diario:
+                    diario.caso(f"defensa_{resultado}", cap.capture(), veta=nombre, pos=estado["pos"])
+                return resultado
+
+            return minar_defendiendo(lambda: minar_veta(nombre), defender, volver_a_la_veta, self.parar,
                                      max_defensas=int(cfg_def.get("max_defensas", 2)), avisar=avisar)
 
         def caminar_a(v) -> None:
