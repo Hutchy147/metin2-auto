@@ -13,11 +13,13 @@ CARPETA = Path(__file__).resolve().parent.parent / "core_templates" / "canal"
 ZONAS: Dict[str, Tuple[int, int, int, int]] = {
     "menu": (305, 160, 495, 215), "servidores": (200, 130, 600, 165),
     "personajes": (10, 30, 140, 55), "mundo": (650, 25, 690, 135),
+    "lleno": (272, 275, 530, 295),          # «¡Este canal está lleno! Por favor, selecciona otro.»
 }
 UMBRAL = 0.6
 MARGEN = 25
 SALIR = (400, 358)           # botón «Salir» del menú de Esc (no «Fin del Juego», que cierra el juego)
 OK = (523, 490)
+ACEPTAR_LLENO = (400, 321)   # botón «OK» del aviso de canal lleno
 JUGAR = (355, 547)           # «Entrar» en Seleccionar personaje (se deja el personaje ya elegido)
 CANALES = 6
 
@@ -58,11 +60,21 @@ class Cambiador:
         self.capturar, self.clic, self.tecla, self.avisar = capturar, clic, tecla, avisar
         self.dormir, self.reloj, self.cancelar = dormir, reloj, cancelar
         self.motivo = ""
+        self.lleno = False          # el último intento terminó en «canal lleno»
 
     def esperar(self, nombre: str, tope: float, umbral: float = UMBRAL) -> bool:
         fin = self.reloj() + tope
         while self.reloj() < fin and not self.cancelar():
             if pantalla(self.capturar(), nombre) >= umbral:
+                return True
+            self.dormir(0.5)
+        return False
+
+    def esperar_uno(self, nombres, tope: float) -> bool:
+        fin = self.reloj() + tope
+        while self.reloj() < fin and not self.cancelar():
+            f = self.capturar()
+            if any(pantalla(f, n) >= UMBRAL for n in nombres):
                 return True
             self.dormir(0.5)
         return False
@@ -76,26 +88,33 @@ class Cambiador:
         """Hace todo el recorrido. Devuelve True si terminó en el mundo."""
         x, y = fila_canal(canal)
         self.avisar(f"Cambio de canal: voy al CH{canal}.")
-        if pantalla(self.capturar(), "menu") < UMBRAL:           # si ya está abierto, Esc lo cerraría
-            for _ in range(2):                                    # un reintento por si se perdió la tecla
-                self.tecla("esc")
-                if self.esperar("menu", 3):
+        self.lleno = False
+        if pantalla(self.capturar(), "servidores") < UMBRAL:    # si ya está en «Elegir Servidor» (por un canal lleno), se salta
+            if pantalla(self.capturar(), "menu") < UMBRAL:       # si el menú ya está abierto, Esc lo cerraría
+                for _ in range(2):                                # un reintento por si se perdió la tecla
+                    self.tecla("esc")
+                    if self.esperar("menu", 3):
+                        break
+                else:
+                    return self._falla("no se abrió el menú de Esc.")
+            for _ in range(3):                                    # el botón a veces no responde al primer clic
+                self.clic(*SALIR)
+                self.dormir(1.5)
+                if pantalla(self.capturar(), "menu") < UMBRAL:
                     break
-            else:
-                return self._falla("no se abrió el menú de Esc.")
-        for _ in range(3):                                        # el botón a veces no responde al primer clic
-            self.clic(*SALIR)
-            self.dormir(1.5)
-            if pantalla(self.capturar(), "menu") < UMBRAL:
-                break
-        if not self.esperar("servidores", 30):                    # 10 s de cuenta regresiva y la carga
-            return self._falla("no llegué a «Elegir Servidor».")
+            if not self.esperar("servidores", 30):                # 10 s de cuenta regresiva y la carga
+                return self._falla("no llegué a «Elegir Servidor».")
         self.dormir(0.8)
         self.clic(x, y)
         self.dormir(0.6)
         self.clic(*OK)
-        if not self.esperar("personajes", 40):
+        if not self.esperar_uno(("personajes", "lleno"), 40):
             return self._falla("no llegué a «Seleccionar personaje».")
+        if pantalla(self.capturar(), "lleno") >= UMBRAL:
+            self.clic(*ACEPTAR_LLENO)
+            self.lleno = True
+            self.dormir(1.0)
+            return self._falla(f"el CH{canal} está lleno.")
         self.dormir(0.8)
         self.clic(*JUGAR)
         if not self.esperar("mundo", 60):

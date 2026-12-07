@@ -55,3 +55,10 @@ def test_lee_el_canal_del_cartel_y_no_confunde_otro():
     from core.canal import leer_canal
     assert leer_canal(cv2.imread(str(F / "mundo_ch5.png"))) == 5
     assert leer_canal(IM["mundo_con_menu"]) is None             # CH3: todavía sin plantilla aprendida
+
+
+def test_reconoce_el_aviso_de_canal_lleno_y_no_se_confunde():
+    lleno = cv2.imread(str(F / "lleno.png"))
+    assert pantalla(lleno, "lleno") >= 0.6
+    for fx in ("menu", "servidores", "personajes"):
+        assert pantalla(IM[fx], "lleno") < 0.6
