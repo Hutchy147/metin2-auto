@@ -8,6 +8,8 @@ comandos ni teclas libres), ignora las órdenes de más de 60 s y anota cada una
 
     {"id": "1", "t": 1733600000.0, "cmd": "estado"}
     {"id": "2", "t": 1733600001.0, "cmd": "equipo", "arg": "armar"}
+
+Órdenes: estado, prender <modo>, apagar, panico, captura, equipo armar|picar, giro e|q|a|d, inventario, salir.
 """
 import json
 import logging

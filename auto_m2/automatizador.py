@@ -840,7 +840,17 @@ class Bot:
             self.tocar("i")
             return "apreté i"
 
-        return {"estado": estado, "prender": prender, "apagar": apagar, "panico": panico, "captura": captura,
+        def salir(_a):
+            """Cierra el bot entero (suelta las teclas y frena antes). Sin esto, un bot abierto como administrador no se puede cerrar desde afuera."""
+            def cerrar():
+                time.sleep(0.5)                      # deja escribir la respuesta
+                self.stop()
+                soltar_todo()
+                os._exit(0)
+            threading.Thread(target=cerrar, daemon=True).start()
+            return "cerrando"
+
+        return {"salir": salir, "estado": estado, "prender": prender, "apagar": apagar, "panico": panico, "captura": captura,
                 "equipo": equipo, "giro": giro, "inventario": inventario}
 
     def parar(self, causa: str) -> None:
