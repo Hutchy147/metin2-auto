@@ -1,0 +1,380 @@
+import math
+
+from core.camino import Camino
+from core.mapa import Mapa
+
+
+class Mundo:
+    """Personaje simulado: W avanza hacia donde mira, A/D giran (como en el cliente real)."""
+
+    def __init__(self, pos=(100.0, 800.0), rumbo=40.0, muro_x=None, vel=12.0, giro_d=140.0, giro_e=90.0):
+        self.pos, self.t, self.vel, self.muro_x = list(pos), 0.0, vel, muro_x
+        self.rumbo = math.radians(rumbo)
+        self.giro_e = math.radians(giro_e)       # rad/s con E (Q gira al revés), también con la W apretada
+        self.giro_d = math.radians(giro_d)       # rad/s con D
+        self.teclas = set()
+        self.leyendo = True
+
+    def apretar(self, t): self.teclas.add(t)
+    def soltar(self, t): self.teclas.discard(t)
+    def reloj(self): return self.t
+
+    def dormir(self, s):
+        if "d" in self.teclas: self.rumbo += self.giro_d * s
+        if "a" in self.teclas: self.rumbo -= self.giro_d * s
+        if "e" in self.teclas: self.rumbo += self.giro_e * s
+        if "q" in self.teclas: self.rumbo -= self.giro_e * s
+        if "w" in self.teclas:
+            nx = self.pos[0] + math.cos(self.rumbo) * self.vel * s
+            ny = self.pos[1] + math.sin(self.rumbo) * self.vel * s
+            if self.muro_x is None or nx < self.muro_x:
+                self.pos = [nx, ny]
+        self.t += s
+
+    def leer(self):
+        return (round(self.pos[0]), round(self.pos[1])) if self.leyendo else None
+
+
+def camino(mundo, mapa=None, **kw):
+    return Camino(mundo.leer, mundo.apretar, mundo.soltar, mapa, mundo.dormir, mundo.reloj, avisar=lambda s: None, **kw)
+
+
+def test_calibra_velocidad_y_sentido_de_giro():
+    for giro in (140.0, -140.0):
+        m = Mundo(giro_d=giro)
+        c = camino(m)
+        assert c.calibrar()
+        assert abs(c.velocidad - 12) < 3
+        assert (c.giro_d > 0) == (giro > 0) and abs(math.degrees(abs(c.giro_d)) - 140) < 45
+        assert not m.teclas
+
+
+def test_llega_al_destino_mirando_para_cualquier_lado():
+    for rumbo in (0, 40, 130, 250):
+        m = Mundo(rumbo=rumbo)
+        c = camino(m)
+        assert c.calibrar()
+        assert c.ir_a((180, 760)) == "llego", rumbo
+        assert math.hypot(m.pos[0] - 180, m.pos[1] - 760) <= 9
+        assert not m.teclas
+
+
+def _portal():
+    mapa = Mapa("t")
+    for v in [(130, 770), (150, 770), (150, 790), (130, 790)]:
+        mapa.marcar_vertice(*v)
+    mapa.cerrar_zona("portal")
+    return mapa
+
+
+def test_rechaza_un_destino_dentro_de_una_zona_prohibida_sin_moverse():
+    m = Mundo(pos=(100, 800))
+    c = camino(m, _portal())
+    c.rumbo, c.giro_d, c.velocidad = m.rumbo, m.giro_d, m.vel
+    inicio = list(m.pos)
+    assert c.ir_a((140, 780)) == "ruta_prohibida"
+    assert m.pos == inicio and not m.teclas
+
+
+def test_rodea_una_zona_prohibida_que_cruza_la_recta_sin_pisarla():
+    mapa = _portal()
+    m = Mundo(pos=(100, 800), rumbo=0)
+    c = camino(m, mapa)
+    c.rumbo, c.giro_d, c.velocidad = m.rumbo, m.giro_d, m.vel
+    pasos = c.planificar((100, 780), (180, 780))
+    assert pasos and pasos[-1] == (180, 780)
+    ancla = (100, 780)
+    for p in pasos:                                   # ningún tramo de la ruta toca la zona
+        assert not c.ruta_cruza_zona(ancla, p)
+        ancla = p
+    r = c.ir_a((180, 780), tiempo_max=120)
+    assert r == "llego"
+    assert math.hypot(m.pos[0] - 180, m.pos[1] - 780) <= 9
+    assert not mapa.en_zona_prohibida(*m.pos)
+
+
+def test_rodea_una_escalera_angosta():
+    mapa = Mapa("t")
+    for v in [(138, 700), (142, 700), (142, 760), (138, 760)]:     # una tira de 4 u de ancho
+        mapa.marcar_vertice(*v)
+    mapa.cerrar_zona("escalera")
+    m = Mundo(pos=(100, 730), rumbo=0)
+    c = camino(m, mapa)
+    pasos = c.planificar((100, 730), (180, 730))
+    assert pasos and pasos[-1] == (180, 730)
+    ancla = (100, 730)
+    for p in pasos:
+        assert not c.ruta_cruza_zona(ancla, p)
+        ancla = p
+
+
+def test_si_un_muro_lo_traba_rodea_y_al_final_se_rinde_marcando_celdas_bloqueadas():
+    mapa = Mapa("t")
+    m = Mundo(pos=(100, 800), rumbo=0, muro_x=130)
+    c = camino(m, mapa)
+    c.rumbo, c.giro_d, c.velocidad = m.rumbo, m.giro_d, m.vel
+    assert c.ir_a((200, 800), tiempo_max=60) == "trabado"
+    assert any(v == "b" for v in mapa.celdas.values())
+    assert not m.teclas
+
+
+def test_si_pierde_la_posicion_se_frena():
+    m = Mundo(rumbo=0)
+    c = camino(m)
+    c.rumbo, c.giro_d, c.velocidad = m.rumbo, m.giro_d, m.vel
+    m.leyendo = False
+    assert c.ir_a((200, 800)) == "sin_posicion"
+
+
+def test_aborta_cuando_se_lo_piden():
+    m = Mundo(rumbo=0)
+    c = camino(m, abortar=lambda: m.t > 2)
+    c.rumbo, c.giro_d, c.velocidad = m.rumbo, m.giro_d, m.vel
+    assert c.ir_a((400, 800)) == "abortado" and not m.teclas
+
+
+# ---- trabado por un mob: no es terreno, no se marca -------------------------------------------------
+
+def _listo(m, mapa, **kw):
+    c = camino(m, mapa, **kw)
+    c.rumbo, c.giro_d, c.velocidad = m.rumbo, m.giro_d, m.vel
+    return c
+
+
+def test_trabado_con_un_mob_cerca_no_marca_bloqueo_y_espera():
+    mapa = Mapa("t")
+    m = Mundo(pos=(100, 800), rumbo=0, muro_x=130)          # el «muro» es el mob parado adelante
+    c = _listo(m, mapa, cerca=lambda: True, espera_mob=3.0, max_esperas_mob=4)
+    avisos = []
+    c.avisar = avisos.append
+    assert c.ir_a((200, 800), tiempo_max=120) == "trabado_por_mob"
+    assert not any(v == "b" for v in mapa.celdas.values()), "marcó bloqueada una celda por culpa de un mob"
+    assert sum("Trabado por mob" in a for a in avisos) == 4
+    assert m.t >= 3.0 * 3                                      # esperó entre intento e intento
+    assert not m.teclas
+
+
+def test_si_el_mob_se_va_sigue_y_llega_sin_haber_marcado_nada():
+    class MundoMob(Mundo):
+        def dormir(self, s):
+            super().dormir(s)
+            if self.t > 9:                                     # el mob se corre
+                self.muro_x = None
+
+    mapa = Mapa("t")
+    m = MundoMob(pos=(100, 800), rumbo=0, muro_x=130)
+    c = _listo(m, mapa, cerca=lambda: m.muro_x is not None, espera_mob=3.0, max_esperas_mob=8)
+    assert c.ir_a((200, 800), tiempo_max=120) == "llego"
+    assert not any(v == "b" for v in mapa.celdas.values())
+
+
+def test_sin_nadie_cerca_se_traba_y_marca_como_siempre():
+    mapa = Mapa("t")
+    m = Mundo(pos=(100, 800), rumbo=0, muro_x=130)
+    c = _listo(m, mapa, cerca=lambda: False)
+    assert c.ir_a((200, 800), tiempo_max=60) == "trabado"
+    assert any(v == "b" for v in mapa.celdas.values())
+
+
+def test_si_la_vista_falla_no_frena_ni_inventa_mobs():
+    def rota():
+        raise RuntimeError("captura caída")
+
+    mapa = Mapa("t")
+    m = Mundo(pos=(100, 800), rumbo=0, muro_x=130)
+    c = _listo(m, mapa, cerca=rota)
+    assert c.ir_a((200, 800), tiempo_max=60) == "trabado"
+    assert any(v == "b" for v in mapa.celdas.values())
+
+
+# ---- zonas angostas (la línea de un acantilado) --------------------------------------------------
+
+def test_una_zona_angosta_no_se_puede_saltar_ni_al_cruzar_en_diagonal():
+    mapa = Mapa("t")
+    for v in [(100, 800), (140, 800), (140, 803), (100, 803)]:           # una línea de 3 unidades de ancho
+        mapa.marcar_vertice(*v)
+    mapa.cerrar_zona("acantilado")
+    c = camino(Mundo(), mapa)
+    for ang in range(0, 360, 15):
+        a = math.radians(ang)
+        d = (120 + 40 * math.cos(a), 801.5 + 40 * math.sin(a))
+        o = (120 - 40 * math.cos(a), 801.5 - 40 * math.sin(a))
+        assert c.ruta_cruza_zona(o, d) == "acantilado", f"se coló a {ang}°"
+
+
+def test_el_hueco_de_la_escalera_en_una_linea_si_se_puede_cruzar():
+    mapa = Mapa("t")
+    for nombre, (x0, x1) in {"oeste": (84, 158), "este": (165, 244)}.items():
+        for v in [(x0, 868), (x1, 868), (x1, 872), (x0, 872)]:
+            mapa.marcar_vertice(*v)
+        mapa.cerrar_zona(nombre)
+    c = camino(Mundo(), mapa)
+    assert c.ruta_cruza_zona((161, 850), (161, 890)) is None             # por el hueco de 7 unidades
+    assert c.ruta_cruza_zona((120, 850), (120, 890)) == "oeste"
+    assert c.ruta_cruza_zona((200, 850), (200, 890)) == "este"
+
+
+def _pared():
+    mapa = Mapa("t")
+    for v in [(130, 780), (133, 780), (133, 820), (130, 820)]:           # pared de 3 unidades de ancho
+        mapa.marcar_vertice(*v)
+    mapa.cerrar_zona("pared")
+    return mapa
+
+
+def test_en_linea_recta_se_frena_antes_de_cruzar_una_zona_angosta():
+    m = Mundo(pos=(100, 800), rumbo=0)
+    c = _listo(m, _pared())
+    assert c._ir_recto((200, 800), tiempo_max=60) == "ruta_prohibida"
+    assert m.pos[0] < 130
+
+
+def test_ir_a_rodea_la_pared_y_llega_sin_pisarla():
+    mapa = _pared()
+    m = Mundo(pos=(100, 800), rumbo=0)
+    c = _listo(m, mapa)
+    assert c.ir_a((200, 800), tiempo_max=120) == "llego"
+    assert math.hypot(m.pos[0] - 200, m.pos[1] - 800) <= 9
+    assert not mapa.en_zona_prohibida(*m.pos)
+
+
+def test_si_el_rumbo_se_desvia_hacia_la_zona_replanifica_y_llega():
+    mapa = _pared()
+    m = Mundo(pos=(100, 800), rumbo=0)
+    c = _listo(m, mapa)
+    c.rumbo += math.radians(25)                         # el rumbo calibrado está corrido: se desvía hacia la pared
+    r = c.ir_a((200, 800), tiempo_max=150)
+    assert r == "llego" and not mapa.en_zona_prohibida(*m.pos)
+
+
+def _contando_w(m):
+    pulsos = []
+    orig = m.apretar
+    m.apretar = lambda t: (pulsos.append(m.t) if t == "w" and "w" not in m.teclas else None, orig(t))[1]
+    return pulsos
+
+
+def test_en_campo_abierto_camina_con_pocos_tramos_largos():
+    m = Mundo(pos=(100, 800), rumbo=0)
+    pulsos = _contando_w(m)
+    c = _listo(m, Mapa("t"))
+    assert c.ir_a((200, 800), tiempo_max=60) == "llego"
+    assert len(pulsos) <= 5, f"{len(pulsos)} tramos: demasiado frena-arranca"
+
+
+def test_con_una_zona_cerca_del_camino_va_en_tramos_cortos():
+    mapa = Mapa("t")
+    for v in [(140, 805), (160, 805), (160, 815), (140, 815)]:        # a 5 unidades del camino
+        mapa.marcar_vertice(*v)
+    mapa.cerrar_zona("cerca")
+    m = Mundo(pos=(100, 800), rumbo=0)
+    pulsos = _contando_w(m)
+    c = _listo(m, mapa)
+    assert c.ir_a((200, 800), tiempo_max=90) == "llego"
+    assert len(pulsos) > 5
+    assert not mapa.en_zona_prohibida(*m.pos)
+
+
+class MundoConRecorrido(Mundo):
+    """Suma cuánto camina de verdad, para detectar vueltas."""
+    recorrido = 0.0
+
+    def dormir(self, s):
+        antes = tuple(self.pos)
+        super().dormir(s)
+        self.recorrido += math.hypot(self.pos[0] - antes[0], self.pos[1] - antes[1])
+
+
+def _directo(rumbo_real, rumbo_creido, giro_creido_factor=1.0, destino=(180.0, 770.0), tol=4.0):
+    m = MundoConRecorrido(pos=(100, 800), rumbo=rumbo_real)
+    pulsos = _contando_w(m)
+    c = camino(m, Mapa("t"))
+    c.rumbo, c.giro_d, c.velocidad = math.radians(rumbo_creido), m.giro_d * giro_creido_factor, m.vel
+    r = c.ir_a(destino, tolerancia=tol, tiempo_max=60)
+    return r, m, pulsos
+
+
+def test_va_directo_sin_dar_vueltas_aunque_el_rumbo_creido_este_corrido_40_grados():
+    r, m, pulsos = _directo(rumbo_real=0, rumbo_creido=40)
+    assert r == "llego"
+    assert math.hypot(m.pos[0] - 180, m.pos[1] - 770) <= 6
+    recta = math.hypot(80, 30)
+    assert m.recorrido <= recta * 1.25, f"caminó {m.recorrido:.0f} para {recta:.0f} en línea recta"
+    assert len(pulsos) <= 4
+
+
+def test_va_directo_con_la_calibracion_del_giro_imprecisa():
+    for factor in (0.7, 1.3):
+        r, m, pulsos = _directo(rumbo_real=200, rumbo_creido=200, giro_creido_factor=factor)
+        assert r == "llego", factor
+        assert m.recorrido <= math.hypot(80, 30) * 1.7, f"{factor}: caminó {m.recorrido:.0f}"
+
+
+def test_con_tolerancia_chica_no_orbita_el_destino():
+    for rumbo in (0, 90, 180, 270):
+        r, m, _p = _directo(rumbo_real=rumbo, rumbo_creido=rumbo, destino=(150.0, 800.0), tol=3.0)
+        assert r == "llego", rumbo
+        assert m.recorrido <= 50 * 1.5, f"rumbo {rumbo}: caminó {m.recorrido:.0f} para 50"
+
+
+def test_mide_la_posicion_pocas_veces_en_un_camino_despejado():
+    m = MundoConRecorrido(pos=(100, 800), rumbo=0)
+    lecturas = []
+    orig = m.leer
+    m.leer = lambda: (lecturas.append(m.t), orig())[1]
+    c = _listo(m, Mapa("t"))
+    c._t_rumbo = c.reloj()                                   # rumbo recién medido: sin paso de prueba
+    assert c.ir_a((220, 800), tolerancia=4, tiempo_max=60) == "llego"
+    assert len(lecturas) <= 8, f"{len(lecturas)} lecturas de posición para 120 unidades"
+    assert m.recorrido <= 120 * 1.2
+
+
+# ---- Q/E con la W apretada, esquinas y atajos ---------------------------------------------------------
+
+def test_calibra_cuanto_y_para_donde_giran_q_e_con_la_w_apretada():
+    for giro in (90.0, -90.0):
+        m = Mundo(giro_e=giro)
+        c = camino(m)
+        assert c.calibrar() and c.calibrar_marcha()
+        assert (c.giro_marcha > 0) == (giro > 0) and abs(math.degrees(abs(c.giro_marcha)) - 90) < 30
+        assert not m.teclas
+
+
+def test_guiado_camina_con_la_w_siempre_apretada_y_corrige_con_q_e_sin_frenar():
+    m = MundoConRecorrido(pos=(100, 800), rumbo=0)
+    pulsos = _contando_w(m)
+    c = _listo(m, Mapa("t"))
+    assert c.calibrar_marcha()
+    c.rumbo, c._t_rumbo = math.radians(40), c.reloj()            # cree que mira 40° corrido
+    antes, recorrido0 = len(pulsos), m.recorrido
+    assert c.ir_a((200, 770), tolerancia=4, tiempo_max=60) == "llego"
+    assert math.hypot(m.pos[0] - 200, m.pos[1] - 770) <= 6
+    assert len(pulsos) - antes <= 2, f"{len(pulsos) - antes} arranques de W"      # no frena entre correcciones
+    assert m.recorrido - recorrido0 <= math.hypot(100, 30) * 1.4
+    assert not m.teclas
+
+
+def test_guiado_con_q_e_invertidos_tambien_llega():
+    m = MundoConRecorrido(pos=(100, 800), rumbo=90, giro_e=-90.0)
+    c = _listo(m, Mapa("t"))
+    assert c.calibrar_marcha()
+    c.rumbo, c._t_rumbo = math.radians(90), c.reloj()
+    assert c.ir_a((180, 760), tolerancia=4, tiempo_max=60) == "llego"
+
+
+def test_liberar_sale_de_una_esquina_girando_hasta_poder_avanzar():
+    m = Mundo(pos=(129.0, 800.0), rumbo=0, muro_x=129.5)           # de frente a un muro: W no mueve nada
+    c = _listo(m, Mapa("t"))
+    assert c.liberar() is True
+    assert m.pos[0] < 129 or abs(m.pos[1] - 800) > 3
+    assert not m.teclas
+
+
+def test_los_atajos_del_rodeo_no_rozan_la_esquina_de_una_zona():
+    mapa = _portal()
+    c = camino(Mundo(pos=(100, 780)), mapa)
+    pasos = c.planificar((100, 780), (180, 780))
+    ancla = (100, 780)
+    for p in pasos:
+        assert c._despejado(ancla, p, 2.5)
+        ancla = p

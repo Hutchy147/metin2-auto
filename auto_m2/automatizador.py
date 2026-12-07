@@ -1,12 +1,10 @@
 """Automatizador de teclas con HUD.  python -m auto_m2.automatizador
 
-Tres modos de farmeo, cada uno definido como datos (ver MODES):
-  7  Montado. Mantiene Espacio + Z, y cada tanto se baja del
-         caballo (Ctrl+G), usa las habilidades 1 y 2 y se vuelve a subir.
-         Además, 3 cada 4 s y 4 cada 15 s.
-  9  Solo Z, más rápido.
-  8  A pie. Z, habilidades 1 y 2 cada tanto, F4 cada 10 s y F3
-         cada 3 min.
+Tres secciones, una por actividad, cada una definida como datos (ver MODES):
+  8  Autocaza (EXP). Enciende el auto caza (K), Z, habilidades y pociones por tiempo.
+  7  Minar. Hoy: Mapeo del terreno (el mouse va al minimapa y se dibuja el mapa mientras caminás).
+     Con `minar_modo: explorar` recorre solo el interior; con `radar`, el radar de vetas.
+  9  Pesca. Todavía no está armado.
   0  Frena el modo activo. Cerrar la ventana cierra el programa.
 
 Cada vez que se activa un modo se crea una «corrida» con su propio Event de
@@ -26,6 +24,7 @@ from typing import Callable, List, Optional, Sequence, Tuple
 import keyboard
 
 from core import windows
+from auto_m2 import vigia as vigia_mod
 from core.config import BASE_DIR, load_config, update_config_keys
 
 log = logging.getLogger("automatizador")
@@ -33,9 +32,12 @@ log = logging.getLogger("automatizador")
 # Parte del título de la ventana del juego (config.json o M2_VENTANA del .env).
 # Vacío = mandar teclas siempre, a cualquier ventana.
 GAME_WINDOW = str(load_config().get("game_window", "")).lower()
+# "segundo_plano": true en config.json = las teclas van por mensaje a la ventana del juego
+# y siguen aunque tengas otra app al frente. Solo escriben en esa ventana. Puede que el juego las ignore.
+BACKGROUND = bool(load_config().get("segundo_plano", False)) and bool(GAME_WINDOW)
 
-# Acciones: ("tecla", "f4") aprieta una tecla; ("montura", ["1", "2"]) se baja
-# del caballo con Ctrl+G, aprieta las teclas y se vuelve a subir.
+# Acciones: ("autocaza", "k") abre el auto caza, verifica Atacar y aprieta Empezar;
+# ("tecla", "f4") aprieta una tecla; ("espera", 2) espera segundos.
 Action = Tuple[str, object]
 
 
@@ -49,22 +51,21 @@ class Mode:
     hold_space: bool = False
     on_start: List[Action] = field(default_factory=list)
     timers: List[Tuple[float, Action]] = field(default_factory=list)
+    listo: bool = True                    # False: sección reservada, todavía no hace nada
+    radar: bool = False                   # True: no ataca ni toca teclas; corre el radar de vetas
 
 
 MODES = {
-    "m1": Mode(
-        "Montado", "7", "Espacio + Z sin parar · baja del caballo para 1 y 2 · 3 cada 4 s · 4 cada 15 s",
-        zps=(2, 3, 4), jitter=(0.7, 1.3), hold_space=True,
-        on_start=[("montura", ["1", "2"])],
-        timers=[(60, ("montura", ["1"])), (111, ("montura", ["2"])), (4, ("tecla", "3")), (15, ("tecla", "4"))],
-    ),
-    "m2": Mode("Solo Z", "9", "Z rápido, nada más", zps=(3, 4, 5, 6), jitter=(0.7, 1.2)),
-    "m3": Mode(
-        "A pie", "8", "Z sin parar · 1 y 2 cada tanto · F4 cada 10 s · F3 cada 3 min",
+    "exp": Mode(
+        "Autocaza", "8",
+        "Enciende el auto caza (K) · Z sin parar · F4 según la vida · 3 cada 15 s · F3 y 1 cada 60 s · 2 cada 113 s",
         zps=(2, 3, 4), jitter=(0.7, 1.3),
-        on_start=[("tecla", "1"), ("espera", 2), ("tecla", "2")],
-        timers=[(60, ("tecla", "1")), (111, ("tecla", "2")), (10, ("tecla", "f4")), (180, ("tecla", "f3"))],
+        on_start=[("autocaza", "k"), ("tecla", "1"), ("espera", 2), ("tecla", "2")],
+        timers=[(60, ("tecla", "1")), (113, ("tecla", "2")), (2, ("tecla", "f4")), (60, ("tecla", "f3")), (15, ("tecla", "3"))],
     ),
+    "minar": Mode("Minar", "7", "Mapeo: el mouse va al minimapa y se dibuja el mapa mientras caminás (F6 contorno · F7/F8 zona prohibida)",
+                  zps=(1,), jitter=(1.0, 1.0), radar=True),
+    "pesca": Mode("Pesca", "9", "Todavía no está armado", zps=(1,), jitter=(1.0, 1.0), listo=False),
 }
 
 HOTKEYS = {mode.hotkey: mode_id for mode_id, mode in MODES.items()}
@@ -73,46 +74,108 @@ STOP_HOTKEY = "0"
 SAMPLE_HOTKEY = str(load_config().get("sample_hotkey", "f10")).lower()
 
 
+def game_hwnd() -> Optional[int]:
+    return windows.find_window(GAME_WINDOW) if GAME_WINDOW else None
+
+
+def key_down(key: str) -> None:
+    vigia_mod.marcar_envio()
+    if BACKGROUND:
+        windows.post_key(game_hwnd(), key, True)
+    else:
+        keyboard.press(key)
+
+
+def key_up(key: str) -> None:
+    vigia_mod.marcar_envio()
+    if BACKGROUND:
+        windows.post_key(game_hwnd(), key, False)
+    else:
+        keyboard.release(key)
+
+
 def game_focused() -> bool:
     if not GAME_WINDOW:
         return True
+    if BACKGROUND:  # alcanza con que exista y no este minimizada
+        hwnd = game_hwnd()
+        return bool(hwnd) and not windows.is_minimized(hwnd)
     return windows.title_matches(windows.foreground_title(), GAME_WINDOW)
 
 
 class Run:
     """Una activación de un modo. Muere entera cuando se setea `stop`."""
 
-    def __init__(self, mode: Mode) -> None:
+    def __init__(self, mode: Mode, mode_id: Optional[str] = None) -> None:
         self.mode = mode
+        self.mode_id = mode_id
         self.stop = threading.Event()
-        self.attacks = threading.Event()  # se limpia mientras dura una secuencia de montura
+        self.attacks = threading.Event()  # se limpia mientras el bot usa el mouse (auto caza)
         self.attacks.set()
 
 
 class Bot:
-    def __init__(self, send_keys: bool = True) -> None:
+    def __init__(self, send_keys: bool = True, vigia=None) -> None:
+        self.vigia = vigia  # None = sin vigilancia (tests); ver auto_m2/vigia.py
         self._lock = threading.Lock()  # una secuencia de teclas por vez
         self._run: Optional[Run] = None
         self._send_keys = send_keys
+
+    # -- vigía --------------------------------------------------------------
+
+    def _usuario(self) -> bool:
+        """Estás usando el mouse o el teclado: el bot se aparta un rato."""
+        return bool(self.vigia and self.vigia.usuario_activo())
+
+    def _hp_key(self) -> Optional[str]:
+        cfg = load_config().get("pocion_vida")
+        return str(cfg["tecla"]).lower() if isinstance(cfg, dict) and cfg.get("tecla") else None
+
+    def _hp_loop(self, run: Run) -> None:
+        """Poción de vida solo cuando la vida baja del umbral (en vez de cada X segundos)."""
+        cfg = load_config().get("pocion_vida")
+        if not (self.vigia and isinstance(cfg, dict) and cfg.get("tecla")):
+            return
+        umbral, espera, ultima = float(cfg.get("umbral", 0.5)), float(cfg.get("espera", 4)), 0.0
+        umbral_veneno = float(cfg.get("umbral_veneno", umbral))  # envenenado: la vida baja sola, se toma antes
+        while not run.stop.wait(0.4):
+            hp = self.vigia.hp_actual()
+            limite = max(umbral, umbral_veneno) if self.vigia.envenenado() else umbral
+            if hp is not None and hp < limite and time.time() - ultima >= espera:
+                ultima = time.time()
+                log.info("Vida %.0f %% → poción (%s)%s", hp * 100, cfg["tecla"], " [envenenado]" if limite != umbral else "")
+                self._do(run, ("tecla", str(cfg["tecla"]).lower()))
+
+    def _veneno_loop(self, run: Run) -> None:
+        """Poción de curar veneno mientras se vea el ícono (si hay `curar_veneno.tecla` en config)."""
+        cfg = load_config().get("curar_veneno")
+        if not (self.vigia and isinstance(cfg, dict) and cfg.get("tecla")):
+            return
+        espera, ultima = float(cfg.get("espera", 6)), 0.0
+        while not run.stop.wait(0.4):
+            if self.vigia.envenenado() and time.time() - ultima >= espera:
+                ultima = time.time()
+                log.info("Envenenado → poción de curar (%s)", cfg["tecla"])
+                self._do(run, ("tecla", str(cfg["tecla"]).lower()))
 
     # -- teclas -------------------------------------------------------------
 
     def _tap(self, key: str, hold: float = 0.05) -> None:
         if self._send_keys:
-            keyboard.press(key)
+            key_down(key)
             time.sleep(hold)
-            keyboard.release(key)
+            key_up(key)
 
     def _release(self, key: str) -> None:
         if self._send_keys:
-            keyboard.release(key)
+            key_up(key)
 
     def _do(self, run: Run, action: Action) -> None:
         kind, arg = action
         if kind == "espera":
             run.stop.wait(float(arg))
             return
-        while not game_focused():  # no mandar teclas a otra ventana
+        while not game_focused() or self._usuario():  # ni a otra ventana, ni encima de lo que hacés vos
             if run.stop.wait(0.5):
                 return
         with self._lock:
@@ -120,22 +183,6 @@ class Bot:
                 return
             if kind == "tecla":
                 self._tap(str(arg), 0.08)
-            elif kind == "montura":
-                run.attacks.clear()
-                self._release("space")
-                try:
-                    for key in ["ctrl+g", *arg, "ctrl+g"]:
-                        if run.stop.is_set():
-                            return
-                        if key == "ctrl+g":
-                            if self._send_keys:
-                                keyboard.send("ctrl+g")
-                        else:
-                            self._tap(key)
-                        if run.stop.wait(2):
-                            return
-                finally:
-                    run.attacks.set()
 
     # -- loops de una corrida -----------------------------------------------
 
@@ -143,10 +190,10 @@ class Bot:
         mode, space_down = run.mode, False
         try:
             while not run.stop.is_set():
-                if run.attacks.is_set() and game_focused():
+                if run.attacks.is_set() and game_focused() and not self._usuario():
                     if mode.hold_space and not space_down:
                         if self._send_keys:
-                            keyboard.press("space")
+                            key_down("space")
                         space_down = True
                     self._tap("z", random.uniform(0.03, 0.08))
                     run.stop.wait(1 / random.choice(mode.zps) * random.uniform(*mode.jitter))
@@ -160,13 +207,372 @@ class Bot:
 
     def _timer_loop(self, run: Run, interval: float, action: Action) -> None:
         while not run.stop.wait(interval):
+            if action == ("tecla", self._hp_key()) and self.vigia and self.vigia.hp_actual() is not None:
+                continue  # esa poción la manda _hp_loop según la vida; el timer queda de respaldo
             self._do(run, action)
+
+    def _autocaza(self, run: Run, tecla: str) -> None:
+        """K → Atacar encendido → Empezar (ver auto_m2/revivir.py). Sin Z mientras se usa el mouse."""
+        if not self.vigia:
+            log.warning("Sin vigía no puedo encender el auto caza")
+            return
+        run.attacks.clear()
+        try:
+            rev = self.vigia.reviver()
+            ok = rev.traer_juego() and rev.encender_autocaza(tecla)
+        except Exception:
+            log.exception("Falló el encendido del auto caza")
+            ok = False
+        finally:
+            run.attacks.set()
+        self.vigia.avisar("autocaza", "🏹 Auto caza encendido." if ok else
+                          "⚠️ No pude encender el auto caza: hacelo vos (K → Atacar → Empezar).",
+                          cooldown=0, grave=not ok)
+
+    def _mapeo_loop(self, run: Run) -> None:
+        """Modo Minar en «mapear»: el mouse va a la flecha del minimapa, vos caminás y se dibuja el mapa."""
+        if not self.vigia:
+            log.warning("Sin vigía no puedo leer el minimapa")
+            return
+        from pathlib import Path
+        from auto_m2.mapeo import Mapeador, correr_visor, registrar_teclas
+        from auto_m2.mouse import mover
+        from core.mapa import Mapa
+        from core.posicion import leer_posicion
+        from core.radar import CURSOR_CASA
+
+        cfg = load_config()
+        nombre = str(cfg.get("mapa", "templo_hwang"))
+        ruta = Path(BASE_DIR) / "mapas" / f"{nombre}.json"
+        rev, cap = self.vigia.reviver(), self.vigia.capture
+
+        def avisar(texto: str) -> None:
+            log.info("Mapeo: %s", texto)
+            self.vigia.avisar("mapeo", f"🗺️ {texto}", cooldown=0)
+
+        from core.mosaico import Mosaico
+        terreno = ruta.with_name(f"{nombre}_terreno.png")
+        Mosaico.respaldar(terreno, "antes_de_mapear")
+        mapeador = Mapeador(Mapa.cargar(ruta, nombre), ruta, avisar, Mosaico.cargar(terreno))
+        sacar_teclas = registrar_teclas(mapeador)
+        pos_visor = cfg.get("mapa_visor_pos")
+        threading.Thread(target=correr_visor, args=(mapeador, run.stop, tuple(pos_visor) if pos_visor else None),
+                         daemon=True).start()
+
+        def a_la_flecha() -> None:
+            casa = rev.a_pantalla(*CURSOR_CASA)
+            if casa and game_focused():
+                mover(*casa)
+
+        avisar(f"Mapeo encendido: {mapeador.mapa.resumen()}. Caminá; F6 contorno · F7/F8 zona prohibida · F9 cancelar.")
+        a_la_flecha()
+        ultimo_guardado, sin_lectura = time.time(), 0
+        try:
+            while not run.stop.wait(0.2):
+                if not game_focused():
+                    continue
+                frame = cap.capture()
+                pos = leer_posicion(frame)
+                if pos is None:
+                    sin_lectura += 1
+                    if sin_lectura % 15 == 0:
+                        a_la_flecha()      # el mouse se corrió: volver a la flecha
+                    if sin_lectura == 30:
+                        avisar("No leo la posición: ¿el mouse está sobre la flecha del minimapa?")
+                else:
+                    sin_lectura = 0
+                    mapeador.paso(pos)
+                    mapeador.terreno(pos, frame)
+                if time.time() - ultimo_guardado > 30:
+                    mapeador.guardar()
+                    ultimo_guardado = time.time()
+        finally:
+            sacar_teclas()
+            mapeador.guardar()
+            avisar(f"Mapa guardado: {mapeador.mapa.resumen()}")
+
+    def _explorar_loop(self, run: Run) -> None:
+        """Modo Minar en «explorar»: el bot recorre solo el interior ya contorneado, en barridos."""
+        if not self.vigia:
+            log.warning("Sin vigía no puedo leer el minimapa")
+            return
+        from pathlib import Path
+        from auto_m2.mapeo import Mapeador, correr_visor
+        from auto_m2.mouse import mover
+        from core.camino import Camino
+        from core.explorador import Explorador
+        from core.mapa import Mapa
+        from core.posicion import leer_posicion
+        from core.radar import CURSOR_CASA
+
+        cfg = load_config()
+        nombre = str(cfg.get("mapa", "templo_hwang"))
+        ruta = Path(BASE_DIR) / "mapas" / f"{nombre}.json"
+        rev, cap = self.vigia.reviver(), self.vigia.capture
+        copia = Mapa.respaldar(ruta, "antes_de_explorar")
+        mapa = Mapa.cargar(ruta, nombre)
+
+        def avisar(texto: str) -> None:
+            log.info("Exploración: %s", texto)
+            self.vigia.avisar("explora", f"🧭 {texto}", cooldown=0)
+
+        from core.mosaico import Mosaico
+        terreno = ruta.with_name(f"{nombre}_terreno.png")
+        Mosaico.respaldar(terreno, "antes_de_explorar")
+        mapeador = Mapeador(mapa, ruta, avisar, Mosaico.cargar(terreno))
+        pos_visor = cfg.get("mapa_visor_pos")
+        threading.Thread(target=correr_visor, args=(mapeador, run.stop, tuple(pos_visor) if pos_visor else None),
+                         daemon=True).start()
+
+        def leer():
+            frame = cap.capture()
+            p = leer_posicion(frame)
+            if p is not None:
+                mapeador.pos = p
+                mapeador.terreno(p, frame)
+            return p
+
+        casa = rev.a_pantalla(*CURSOR_CASA)
+        if not casa or not game_focused():
+            avisar("Poné el juego al frente y volvé a prender el 7.")
+            return
+        mover(*casa)
+        run.stop.wait(0.6)
+        if copia:
+            avisar(f"Respaldo del mapa: {copia.name}")
+        from core.vista import detectar as ver_vista
+
+        def hay_alguien_cerca() -> bool:
+            return ver_vista(cap.capture()).hay_alguien_cerca()
+
+        camino = Camino(leer, key_down, key_up, mapa, abortar=lambda: run.stop.is_set() or not game_focused(),
+                        avisar=avisar, cerca=hay_alguien_cerca)
+        try:
+            for intento in range(1, 4):
+                avisar(f"Calibrando el movimiento ({intento}/3): avanza, gira un poco y avanza de nuevo…")
+                if camino.calibrar():
+                    break
+                run.stop.wait(3)
+                if run.stop.is_set():
+                    return
+            else:
+                avisar("No pude calibrar tras 3 intentos: probá en un lugar despejado y sin gente al lado.")
+                return
+            exp = Explorador(camino, mapa, avisar, abortar=lambda: run.stop.is_set() or not game_focused(),
+                             guardar=mapeador.guardar)
+            resultado = exp.correr()
+            avisar(f"Exploración: {resultado}. {mapa.resumen()}. Saltados: {len(exp.saltados)}")
+        finally:
+            camino.soltar_todo()
+            mapeador.guardar()
+
+    def _radar_loop(self, run: Run) -> None:
+        """Modo Minar: radar de vetas (core/radar.py). El mouse espera lejos del minimapa; va al punto verde y vuelve."""
+        if not self.vigia:
+            log.warning("Sin vigía no puedo leer el minimapa")
+            return
+        import cv2
+        from pathlib import Path
+        from auto_m2.mouse import mover
+        from core.posicion import leer_posicion
+        from core.camino import Camino
+        from core.mapa import Mapa
+        from core.radar import CROP_CARTEL, CURSOR_CASA, Radar, Registro
+
+        cfg = load_config().get("radar", {})
+        cfg = cfg if isinstance(cfg, dict) else {}
+        cap, rev = self.vigia.capture, self.vigia.reviver()
+        carpeta = Path(BASE_DIR) / "vetas"
+
+        reposo = cfg.get("reposo", [400, 330])   # dónde espera el mouse: lejos del minimapa, que si no el texto tapa vetas
+        estado = {"pos": None, "leida": float("-inf")}
+
+        def a_reposo():
+            destino = rev.a_pantalla(int(reposo[0]), int(reposo[1]))
+            if destino and game_focused():
+                mover(*destino)
+
+        def hover(punto):
+            destino = rev.a_pantalla(*map(int, punto))
+            if not destino or not game_focused():
+                return None
+            mover(*destino)
+            run.stop.wait(random.uniform(0.45, 0.7))   # el cartel tarda un poco en salir
+            x, y, w, h = CROP_CARTEL
+            img = cap.capture()[y:y + h, x:x + w].copy()
+            a_reposo()
+            return img
+
+        def leer_pos(_frame):
+            """La posición solo sale con el mouse sobre la flecha: se va a mirar cada tanto y se vuelve al reposo."""
+            if time.time() - estado["leida"] >= float(cfg.get("leer_posicion_cada", 6)):
+                casa = rev.a_pantalla(*CURSOR_CASA)
+                if casa and game_focused():
+                    mover(*casa)
+                    run.stop.wait(0.4)
+                    estado["pos"] = leer_posicion(cap.capture()) or estado["pos"]
+                    estado["leida"] = time.time()
+                    a_reposo()
+            return estado["pos"]
+
+        def avisar(texto: str) -> None:
+            log.info("Radar: %s", texto)
+            self.vigia.avisar("veta", f"⛏️ {texto}", cooldown=0)
+
+        radar = Radar(lambda: cap.capture(), Registro(carpeta / "vetas.csv", str(cfg.get("canal", ""))), leer_pos,
+                      hover if cfg.get("hover", True) else None, carpeta / "carteles", avisar)
+
+        # -- caminar hasta la veta (paso 1 de Minar; el clic para minar todavía no está) --
+        mapa_nombre = str(cfg.get("mapa", "templo_hwang"))
+        ruta_mapa = Path(BASE_DIR) / "mapas" / f"{mapa_nombre}.json"
+        mapa = Mapa.cargar(ruta_mapa, mapa_nombre)
+        camino = Camino(lambda: leer_posicion(cap.capture()), key_down, key_up, mapa,
+                        abortar=lambda: run.stop.is_set() or not game_focused(), avisar=avisar)
+        llegada = float(cfg.get("llegada", 3))      # pegado a la veta: hay que estar al lado para minar
+
+        from auto_m2.mouse import clic as hacer_clic
+        from core.minado import Minero
+
+        def a_juego(x: int, y: int):
+            destino = rev.a_pantalla(int(x), int(y))
+            return destino if destino and game_focused() else None
+
+        def mover_en_juego(x: int, y: int) -> None:
+            d = a_juego(x, y)
+            if d:
+                mover(*d)
+
+        def clic_en_juego(x: int, y: int) -> None:
+            d = a_juego(x, y)
+            if d:
+                hacer_clic(*d)
+
+        def tocar_tecla(k: str) -> None:
+            if game_focused():
+                key_down(k)
+                run.stop.wait(0.08)
+                key_up(k)
+
+        def vista_aerea() -> None:
+            """G sostenida: sube la cámara lo más posible (vista desde arriba) para no errar el clic."""
+            seg = float(cfg.get("vista_g_seg", 3))
+            if seg <= 0 or not game_focused():
+                return
+            avisar(f"Vista aérea: mantengo G {seg:g} s.")
+            key_down("g")
+            try:
+                run.stop.wait(seg)
+            finally:
+                key_up("g")
+            run.stop.wait(0.6)
+
+        def guardar_chat(img) -> str:
+            carpeta_chat = carpeta / "chat_nuevo"
+            carpeta_chat.mkdir(parents=True, exist_ok=True)
+            ruta_img = carpeta_chat / f"chat_{time.strftime('%Y%m%d_%H%M%S')}.png"
+            cv2.imwrite(str(ruta_img), img)
+            return str(ruta_img)
+
+        base = cfg.get("punto_base", [161, 849])         # desde acá se ve todo el terreno y cualquier veta nueva
+
+        def volver_a_base() -> None:
+            """Con la veta agotada, vuelve al punto de vigilancia."""
+            casa = rev.a_pantalla(*CURSOR_CASA)
+            if not base or not casa or not game_focused():
+                return
+            mover(*casa)                                 # el mouse sobre la flecha: así se lee la posición al caminar
+            run.stop.wait(0.5)
+            avisar(f"Vuelvo al punto de vigilancia {tuple(base)}.")
+            res = camino.ir_a((float(base[0]), float(base[1])), tolerancia=float(cfg.get("tolerancia_base", 3)),
+                              tiempo_max=float(cfg.get("tiempo_max", 90)))
+            if res in ("trabado", "timeout"):
+                avisar(f"Resultado de volver a la base: {res}. Salgo de la esquina y reintento una vez.")
+                camino.liberar()
+                res = camino.ir_a((float(base[0]), float(base[1])), tolerancia=float(cfg.get("tolerancia_base", 3)),
+                                  tiempo_max=float(cfg.get("tiempo_max", 90)))
+            camino.soltar_todo()
+            avisar(f"Resultado de volver a la base: {res}")
+
+        def minar_veta(nombre: Optional[str] = None) -> str:
+            """Vista aérea, nombres apagados: roca oscura junto al personaje, mouse encima para ver el nombre, clic."""
+            minero = Minero(lambda: cap.capture(), mover_en_juego, clic_en_juego, run.stop.wait, avisar,
+                            abortar=lambda: run.stop.is_set() or not game_focused(),
+                            nombre_esperado=nombre, espera=float(cfg.get("espera_minado", 120)), reintentos=int(cfg.get("reintentos_minado", 60)),
+                            preparar=vista_aerea, guardar_desconocido=guardar_chat, tecla=tocar_tecla, z_max=int(cfg.get("z_max", 20)), z_cada=float(cfg.get("z_cada", 0.7)))
+            resultado_minado = minero.minar()
+            avisar(f"Minado: {resultado_minado}")
+            a_reposo()
+            return resultado_minado
+
+        def caminar_a(v) -> None:
+            v.visitada = True
+            casa = rev.a_pantalla(*CURSOR_CASA)
+            if not casa or not game_focused():
+                return
+            mover(*casa)                         # mouse sobre la flecha: así se lee la posición mientras camina
+            run.stop.wait(0.5)
+            try:
+                if camino.adelante is None:
+                    for k in range(3):                  # la calibración mide con ±1 de ruido: se repite antes de rendirse
+                        if camino.calibrar():
+                            break
+                        avisar("Pruebo salir de donde estoy (puede ser una esquina o un choque).")
+                        camino.liberar()
+                        run.stop.wait(1.0)
+                    else:
+                        avisar("No pude calibrar el movimiento tras 3 intentos: no camino hasta la veta.")
+                        return
+                    if cfg.get("giro_qe", True) and not camino.calibrar_marcha():
+                        avisar("Q/E no giran con la W apretada o no se pudo medir: uso A/D.")
+                avisar(f"Camino hasta {v.nombre} en ({v.x}, {v.y})")
+                abajo, cruce_y = cfg.get("punto_abajo", [191, 981]), float(cfg.get("escalera_cruce_y", 880))
+                aqui = leer_posicion(cap.capture())
+                if abajo and aqui and v.y > cruce_y and aqui[1] < cruce_y:
+                    # la veta queda abajo de la escalera: primero se baja hasta un punto conocido y de ahí a la veta
+                    avisar(f"La veta está abajo de la escalera: paso primero por {tuple(abajo)}.")
+                    previo = camino.ir_a((float(abajo[0]), float(abajo[1])), tolerancia=5.0,
+                                         tiempo_max=float(cfg.get("tiempo_max", 90)))
+                    avisar(f"Resultado de bajar a {tuple(abajo)}: {previo}")
+                    if previo in ("abortado", "sin_posicion"):
+                        return
+                resultado = camino.ir_a((v.x, v.y), tolerancia=llegada, tiempo_max=float(cfg.get("tiempo_max", 90)))
+                if resultado in ("trabado", "timeout"):
+                    avisar(f"Resultado de caminar a ({v.x}, {v.y}): {resultado}. Salgo de la esquina y reintento una vez.")
+                    camino.liberar()
+                    resultado = camino.ir_a((v.x, v.y), tolerancia=llegada, tiempo_max=float(cfg.get("tiempo_max", 90)))
+                avisar(f"Resultado de caminar a ({v.x}, {v.y}): {resultado}")
+                if resultado == "llego" and cfg.get("minar", True):
+                    camino.soltar_todo()
+                    if minar_veta(v.nombre if v.nombre and not v.nombre.startswith("(") else None) == "minada":
+                        volver_a_base()
+            finally:
+                camino.soltar_todo()
+                mapa.guardar(ruta_mapa)
+                a_reposo()
+
+        a_reposo()
+        log.info("Radar de vetas encendido")
+        while not run.stop.wait(float(cfg.get("cada", 1.5))):
+            if not game_focused():
+                continue
+            try:
+                radar.ciclo()
+                if cfg.get("caminar", True) and radar.pendientes:
+                    pos = estado["pos"] or (0, 0)
+                    v = min(radar.pendientes, key=lambda q: (q.x - pos[0]) ** 2 + (q.y - pos[1]) ** 2)
+                    radar.pendientes.remove(v)
+                    caminar_a(v)
+            except Exception:
+                log.exception("Falló un ciclo del radar")
 
     def _start_actions(self, run: Run) -> None:
         for action in run.mode.on_start:
             if run.stop.is_set():
                 return
-            self._do(run, action)
+            if action[0] == "autocaza":  # fuera de _do: usa el mouse y toca teclas por su cuenta
+                self._autocaza(run, str(action[1]))
+            else:
+                self._do(run, action)
 
     # -- API pública --------------------------------------------------------
 
@@ -174,18 +580,63 @@ class Bot:
     def active(self) -> Optional[str]:
         return self._run.mode.name if self._run and not self._run.stop.is_set() else None
 
+    @property
+    def active_id(self) -> Optional[str]:
+        return self._run.mode_id if self._run and not self._run.stop.is_set() else None
+
+    def tocar(self, key: str) -> None:
+        """Aprieta una tecla suelta (la usa el revivir para la «k» del auto caza)."""
+        with self._lock:
+            self._tap(key, 0.08)
+
+    def reanudar(self, mode_id: str) -> None:
+        """Prende el modo si no hay ninguno andando (a diferencia de `toggle`, nunca lo apaga)."""
+        if not self.active:
+            self.toggle(mode_id)
+
     def toggle(self, mode_id: str) -> None:
         """Prende el modo; si ya estaba prendido, lo apaga."""
-        was_active = self.active == MODES[mode_id].name
-        self.stop()
-        if was_active:
+        if not MODES[mode_id].listo:  # no se toca lo que esté andando
+            log.info("%s todavía no está armado", MODES[mode_id].name)
+            if self.vigia:
+                self.vigia.avisar("modo", f"{MODES[mode_id].name} todavía no está armado.", cooldown=5)
             return
-        run = self._run = Run(MODES[mode_id])
+        if self.active == MODES[mode_id].name:
+            self.frenar()
+            return
+        self.stop()
+        run = self._run = Run(MODES[mode_id], mode_id)
         log.info("%s activado", run.mode.name)
-        threads: List[Callable[[], None]] = [lambda: self._attack_loop(run), lambda: self._start_actions(run)]
-        threads += [lambda i=i, a=a: self._timer_loop(run, i, a) for i, a in run.mode.timers]
+        if run.mode.radar:
+            minar = str(load_config().get("minar_modo", "mapear"))   # «mapear» (por defecto), «explorar» o «radar»
+            bucle = {"mapear": self._mapeo_loop, "explorar": self._explorar_loop}.get(minar, self._radar_loop)
+            threads: List[Callable[[], None]] = [lambda: bucle(run), lambda: self._hp_loop(run)]
+        else:
+            threads = [lambda: self._attack_loop(run), lambda: self._start_actions(run),
+                       lambda: self._hp_loop(run), lambda: self._veneno_loop(run)]
+            threads += [lambda i=i, a=a: self._timer_loop(run, i, a) for i, a in run.mode.timers]
         for target in threads:
             threading.Thread(target=target, daemon=True).start()
+
+    def frenar(self) -> None:
+        """Freno manual (tecla 0, botón del HUD o volver a apretar el modo): además del bot,
+        detiene el auto caza del juego, que si no sigue caminando y atacando solo."""
+        run = self._run
+        activo = run.mode if run and not run.stop.is_set() else None
+        self.stop()
+        tecla = next((str(a[1]) for a in activo.on_start if a[0] == "autocaza"), None) if activo else None
+        if tecla and self.vigia and load_config().get("detener_autocaza_al_frenar", True):
+            threading.Thread(target=self._detener_autocaza, args=(tecla,), daemon=True).start()
+
+    def _detener_autocaza(self, tecla: str) -> None:
+        try:
+            rev = self.vigia.reviver()
+            ok = rev.traer_juego() and rev.detener_autocaza(tecla)
+        except Exception:
+            log.exception("Falló el apagado del auto caza")
+            ok = False
+        self.vigia.avisar("autocaza", "🛑 Auto caza detenido." if ok else
+                          "⚠️ No pude detener el auto caza: hacelo vos (K → Detener).", cooldown=0, grave=not ok)
 
     def stop(self) -> None:
         run = self._run
@@ -214,6 +665,8 @@ def create_hud(bot: Bot, sample_requested: Optional[threading.Event] = None) -> 
 
     status = tk.Label(root, font=("Segoe UI", 10, "bold"), bg=BG, anchor="w", justify="left", wraplength=300)
     status.pack(fill="x", padx=10, pady=(8, 4))
+    aviso = tk.Label(root, font=("Segoe UI", 9), bg=BG, fg=RED, anchor="w", justify="left", wraplength=300)
+    aviso.pack(fill="x", padx=10)
     admin_check = {"at": float("-inf"), "value": False}
 
     def admin_needed() -> bool:
@@ -262,7 +715,7 @@ def create_hud(bot: Bot, sample_requested: Optional[threading.Event] = None) -> 
     for mode_id, mode in sorted(MODES.items(), key=lambda kv: kv[1].hotkey):
         rows[mode_id] = make_row(mode.hotkey, mode.name, mode.desc,
                                  lambda m=mode_id: bot.toggle(m), "#3a3d48")
-    make_row(STOP_HOTKEY, "Frenar", "", bot.stop, "#6b2f2f")
+    make_row(STOP_HOTKEY, "Frenar", "", bot.frenar, "#6b2f2f")
     sample_requested = sample_requested or threading.Event()
     make_row(SAMPLE_HOTKEY.upper(), "Guardar muestra",
              "Guarda la pantalla del juego en muestras/ y mide si cada aviso la reconocería",
@@ -309,12 +762,21 @@ def create_hud(bot: Bot, sample_requested: Optional[threading.Event] = None) -> 
                                   "Clic acá para reiniciarme como administrador.", fg=RED, cursor="hand2")
         elif active and not game_focused():
             status.configure(text=f"⏸ {active} · esperando que vuelvas al juego", fg=AMBER)
+        elif active and bot._usuario():
+            status.configure(text=f"⏸ {active} · en pausa: estás usando la compu", fg=AMBER)
         elif active:
-            status.configure(text=f"▶ {active} · andando", fg=GREEN)
+            hp = bot.vigia.hp_actual() if bot.vigia else None
+            vida = f" · vida {hp:.0%}" if hp is not None else ""
+            status.configure(text=f"▶ {active} · andando{vida}", fg=GREEN)
         elif GAME_WINDOW and not windows.find_window(GAME_WINDOW):
             status.configure(text=f"● Detenido · no veo la ventana «{GAME_WINDOW}»", fg=RED)
         else:
             status.configure(text="● Detenido · elegí un modo", fg=MUTED)
+        ua = bot.vigia.ultimo_aviso if bot.vigia else None
+        if ua and time.time() - ua[0] < 900:  # el último aviso queda 15 min para verlo al volver
+            aviso.configure(text=f"{time.strftime('%H:%M', time.localtime(ua[0]))} · {ua[1]}")
+        else:
+            aviso.configure(text="")
         root.after(250, refresh)
 
     def on_close() -> None:
@@ -340,10 +802,22 @@ def main() -> None:
                                   logging.FileHandler(os.path.join(BASE_DIR, "automatizador.log"), encoding="utf-8")])
     windows.enable_dpi_awareness()
     log.info("Arranco %s administrador.", "como" if windows.is_elevated() else "sin ser")
-    bot = Bot()
+    cfg = load_config()
+    vigia = None
+    try:
+        from core.detection import EventDetector
+        from core.screen_capture import ScreenCaptureService
+        vigia = vigia_mod.Vigia(cfg, capture=ScreenCaptureService(cfg),
+                                detector=EventDetector())
+    except Exception:
+        log.exception("No pude armar el vigía; sigo sin vigilar (timers fijos)")
+    bot = Bot(vigia=vigia)
+    if vigia:
+        vigia.bot = bot
+        vigia.iniciar()
     for key, mode_id in HOTKEYS.items():
         keyboard.add_hotkey(key, bot.toggle, args=(mode_id,))
-    keyboard.add_hotkey(STOP_HOTKEY, bot.stop)
+    keyboard.add_hotkey(STOP_HOTKEY, bot.frenar)
     sample_requested = threading.Event()
     keyboard.add_hotkey(SAMPLE_HOTKEY, sample_requested.set)
     teclas = " · ".join(f"{m.hotkey} → {m.name}" for m in sorted(MODES.values(), key=lambda m: m.hotkey))

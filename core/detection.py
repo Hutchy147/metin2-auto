@@ -33,6 +33,28 @@ EVENTS_DEF: List[Dict[str, Any]] = [
         "send_screenshot": True,
         "threshold": 0.75,
     },
+    # Plantillas de Iberia (video del 05/12): menú «Volver a Empezar en la Ciudad»
+    # (0,97–1,0 con el menú, ≤0,41 sin él) y la pantalla «Elegir Servidor» del login.
+    {
+        "id": "muerte",
+        "file": "muerte_iberia.png",
+        "etiqueta": "muerte (Iberia)",
+        "nativo": True,  # recortada a píxeles reales: no se reescala
+        "message": "⚠️ ALERTA: tu personaje murió.",
+        "cooldown": 30,
+        "send_screenshot": True,
+        "threshold": 0.85,
+    },
+    {
+        "id": "desconexion_menu",
+        "file": "servidores_iberia.png",
+        "etiqueta": "desconexión (Iberia)",
+        "nativo": True,
+        "message": "❌ Desconectado: volvió a la pantalla de selección de servidor.",
+        "cooldown": 60,
+        "send_screenshot": True,
+        "threshold": 0.85,
+    },
     {
         "id": "teletransporte",
         "file": "teletransporte_carga.png",
@@ -89,7 +111,7 @@ class EventDetector:
         SCALE.update(frame)
         fired = []
         for ev, tmpl in self.events:
-            detected, score, _ = match_template(frame, SCALE.apply(tmpl), float(ev.get("threshold", 0.8)))
+            detected, score, _ = match_template(frame, tmpl if ev.get("nativo") else SCALE.apply(tmpl), float(ev.get("threshold", 0.8)))
             if not detected:
                 continue
             if now - self._last_fired.get(ev["id"], float("-inf")) < float(ev.get("cooldown", 30)):

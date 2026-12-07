@@ -12,5 +12,16 @@ config.json
 eventos.log
 automatizador.log
 muestras/
-item_templates/*
-!item_templates/.gitkeep
+
+# Respaldos manuales y capturas generadas (quedan en disco, no en git)
+mapas/backups/
+mapas/*.antes_*.json
+config.antes_*.json
+config.*.json
+!config.example.json
+vetas/carteles/
+vetas/chat_nuevo/
+vetas/*_anterior.csv
+eventos/
+rendimiento.csv
+docs/evidencia_visor/

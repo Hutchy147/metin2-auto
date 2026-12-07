@@ -14,7 +14,6 @@ import numpy as np
 
 from .config import BASE_DIR, TEMPLATES_DIR
 from .detection import EVENTS_DEF, load_template, match_template
-from .inventory import DEFAULT_THRESHOLD
 from .scale import SCALE, read_exp
 
 SAMPLES_DIR = os.path.join(BASE_DIR, "muestras")
@@ -23,12 +22,12 @@ LOG_NAME = "muestras.log"
 LABELS = {"muerte": "muerte", "desconexion_menu": "desconexión", "teletransporte": "carga"}
 
 # (nombre, archivo, umbral) de cada recorte que se mide
-Check = Tuple[str, str, float]
+Check = Tuple[str, str, float, bool]
 
 
 def checks() -> List[Check]:
-    out = [(LABELS.get(ev["id"], ev["id"]), ev["file"], float(ev.get("threshold", 0.8))) for ev in EVENTS_DEF]
-    out.append(("inventario", "inventario_items.png", DEFAULT_THRESHOLD))
+    out = [(ev.get("etiqueta") or LABELS.get(ev["id"], ev["id"]), ev["file"], float(ev.get("threshold", 0.8)),
+            bool(ev.get("nativo"))) for ev in EVENTS_DEF]
     return out
 
 
@@ -36,11 +35,11 @@ def score_frame(frame: np.ndarray, templates_dir: str = TEMPLATES_DIR) -> Tuple[
     """Puntaje de cada recorte (y si pasa su umbral) y el % de EXP, si se ve."""
     SCALE.update(frame)
     scores: Dict[str, Tuple[float, bool]] = {}
-    for name, filename, threshold in checks():
+    for name, filename, threshold, nativo in checks():
         tmpl = load_template(os.path.join(templates_dir, filename))
         if tmpl is None:
             continue
-        found, score, _ = match_template(frame, SCALE.apply(tmpl), threshold)
+        found, score, _ = match_template(frame, tmpl if nativo else SCALE.apply(tmpl), threshold)
         scores[name] = (score, found)
     exp = read_exp(frame)
     return scores, (exp[1] if exp else None)

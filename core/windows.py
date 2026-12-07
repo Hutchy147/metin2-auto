@@ -229,3 +229,37 @@ def relaunch_as_admin(module: str, cwd: str) -> bool:
         logging.getLogger(__name__).warning(
             "ShellExecute runas devolvió %s (5 = no diste permiso; 2/3 = no encontró Python: %s)", rc, sys.executable)
     return rc > 32
+
+
+# -- teclas por mensaje (modo segundo plano) -----------------------------------
+
+_VK = {"space": 0x20, "ctrl": 0x11, "shift": 0x10, "alt": 0x12, "enter": 0x0D, "esc": 0x1B, "tab": 0x09}
+
+
+def _vk(key: str) -> int:
+    key = key.lower()
+    if key in _VK:
+        return _VK[key]
+    if len(key) > 1 and key[0] == "f" and key[1:].isdigit():
+        return 0x6F + int(key[1:])  # F1 = 0x70
+    return ctypes.windll.user32.VkKeyScanW(ord(key)) & 0xFF
+
+
+def is_minimized(hwnd: int) -> bool:
+    return bool(IS_WINDOWS and ctypes.windll.user32.IsIconic(hwnd))
+
+
+def post_key(hwnd: int, key: str, down: bool) -> None:
+    """Manda la tecla SOLO a esa ventana (WM_KEYDOWN/UP); no depende del foco ni toca otras apps."""
+    if not IS_WINDOWS or not hwnd:
+        return
+    user32 = ctypes.windll.user32
+    if down and user32.GetForegroundWindow() != hwnd:
+        # Muchos juegos ignoran el teclado si creen que estan en segundo plano: les decimos que estan activos.
+        user32.PostMessageW(hwnd, 0x1C, 1, 0)  # WM_ACTIVATEAPP
+        user32.PostMessageW(hwnd, 0x06, 1, 0)  # WM_ACTIVATE (WA_ACTIVE)
+        user32.PostMessageW(hwnd, 0x07, 0, 0)  # WM_SETFOCUS
+    vk = _vk(key)
+    scan = user32.MapVirtualKeyW(vk, 0)
+    lparam = 1 | (scan << 16) if down else 1 | (scan << 16) | (3 << 30)
+    user32.PostMessageW(hwnd, 0x100 if down else 0x101, vk, lparam)

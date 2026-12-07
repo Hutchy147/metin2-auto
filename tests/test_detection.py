@@ -4,7 +4,6 @@ import pytest
 
 from core.config import TEMPLATES_DIR
 from core.detection import EventDetector, match_template
-from core.inventory import count_matches, crop_by_template
 
 
 @pytest.fixture
@@ -47,15 +46,10 @@ def test_evento_respeta_cooldown(muerte):
     assert fired == ["muerte", "muerte"]
 
 
-def test_cuenta_cada_aparicion_una_sola_vez():
-    item = np.random.default_rng(7).integers(0, 255, (32, 32, 3), dtype=np.uint8)
-    inv = noisy_frame(466, 210, seed=3)
-    for x, y in [(5, 5), (60, 5), (5, 200)]:
-        paste(inv, item, x, y)
-    assert count_matches(inv, item) == 3
-
-
-def test_recorta_la_barra_de_exp():
-    exp = cv2.imread(f"{TEMPLATES_DIR}/nivel_exp.png", cv2.IMREAD_COLOR)
-    crop = crop_by_template(paste(noisy_frame(), exp, 100, 650), "nivel_exp.png")
-    assert crop is not None and np.array_equal(crop, exp)
+def test_todas_las_plantillas_de_eventos_existen_y_las_de_iberia_no_se_reescalan():
+    import os
+    from core.config import TEMPLATES_DIR
+    from core.detection import EVENTS_DEF
+    for ev in EVENTS_DEF:
+        assert os.path.exists(os.path.join(TEMPLATES_DIR, ev["file"])), ev["file"]
+    assert all(ev.get("nativo") for ev in EVENTS_DEF if ev["file"].endswith("_iberia.png"))

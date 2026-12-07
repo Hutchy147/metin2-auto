@@ -1,0 +1,310 @@
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from core.minado import Minero, buscar_roca, buscar_veta, confirma_nombre
+
+DIR = Path(__file__).parent / "fixtures" / "minado"
+SIN = cv2.imread(str(DIR / "roca_sin_nombre.png"))        # vista aérea, nombres apagados, mouse lejos
+CON = cv2.imread(str(DIR / "roca_con_nombre.png"))        # igual, con el mouse encima: sale «Veta de Ébano»
+VACIO = np.full(SIN.shape, (225, 225, 225), np.uint8)
+CENTRO = (160, 115)
+
+
+def test_encuentra_la_roca_por_la_forma():
+    x, y = buscar_roca(SIN, CENTRO)
+    assert abs(x - 148) <= 6 and abs(y - 115) <= 6          # no confunde la roca con el personaje de al lado
+
+
+def test_sin_roca_no_encuentra_nada():
+    assert buscar_roca(VACIO, CENTRO) is None
+
+
+def test_el_nombre_aparece_solo_con_el_mouse_encima():
+    assert not confirma_nombre(SIN, (148, 115))
+    assert confirma_nombre(CON, (150, 104))
+    assert buscar_veta(CON, (150, 104)) is not None
+
+
+from core import chat as chatmod
+
+FONDO = np.zeros((600, 800, 3), np.uint8)
+COLOR_CHAT = (200, 200, 255)
+
+
+def _linea(nombre):
+    """Una línea del chat como imagen (máscara de la plantilla pintada de rosa); las desconocidas, un bloque de ruido."""
+    if nombre in chatmod.plantillas():
+        t = chatmod.plantillas()[nombre]
+    else:
+        t = (np.random.default_rng(abs(hash(nombre)) % 1000).random((8, 140)) > 0.5).astype(np.uint8)
+    img = np.zeros(t.shape + (3,), np.uint8)
+    img[t > 0] = COLOR_CHAT
+    return img
+
+
+class Juego:
+    """Juego simulado: mina en DUR s, el mouse encima muestra el nombre, el chat se desplaza hacia arriba."""
+    DUR = 12.0
+
+    def __init__(self, resultados, z_para_recibir=3, deriva=0):
+        self.dx, self.deriva = 0, deriva          # la cámara se corre `deriva` px después del primer clic
+        self.resultados, self.t, self.lineas = list(resultados), 0.0, []
+        self.mouse, self.pend, self.vivo = None, None, True
+        self.eventos, self.zs, self.zs_desde_exito, self.z_para_recibir = [], 0, 0, z_para_recibir
+        self.proximo = 0
+
+    def mover(self, x, y):
+        self.mouse = (x, y)
+
+    def clic(self, x, y):
+        self.eventos.append(("clic", self.t))
+        self.eventos_pos = getattr(self, "eventos_pos", []) + [(x, y, self.dx)]
+        self.mouse = (x, y)
+        if len(self.eventos) == 1:
+            self.dx = self.deriva
+        if self.pend is None and self.proximo < len(self.resultados):
+            self.pend = (self.t + self.DUR, self.resultados[self.proximo])
+            self.proximo += 1
+
+    def tecla(self, k):
+        self.eventos.append(("z", self.t))
+        self.zs += 1
+        self.zs_desde_exito += 1
+        if self.esperando_recibido and self.zs_desde_exito >= self.z_para_recibir:
+            self.esperando_recibido = False
+            self.lineas.append("recibido")
+
+    esperando_recibido = False
+
+    def dormir(self, s):
+        self.t += s
+        if self.pend and self.t >= self.pend[0]:
+            tipo = self.pend[1]
+            self.pend = None
+            if tipo == "exito":
+                self.lineas += ["satisfactoria", "puntos"]
+                self.esperando_recibido, self.zs_desde_exito = True, 0
+            else:
+                self.lineas.append("fallo")
+            if self.proximo >= len(self.resultados):
+                self.vivo = False                     # la veta se agotó con ese último resultado
+
+    tapada = (1e9, 1e9)                             # (desde, hasta): un mob parado encima de la roca la tapa
+
+    def capturar(self):
+        f = FONDO.copy()
+        if self.tapada[0] <= self.t < self.tapada[1]:
+            f[250:259, 322:350] = (51, 255, 152)         # «Lv NN» verde y nombre rojo de un mob cerca del personaje
+            f[250:259, 352:430] = (9, 22, 235)
+        elif self.vivo:
+            encima = self.mouse is not None and abs(self.mouse[0] - (148 + self.dx)) <= 40 and abs(self.mouse[1] - 115) <= 40
+            base = CON if encima else SIN
+            f[:base.shape[0], self.dx:self.dx + base.shape[1]] = base
+        for k, nombre in enumerate(reversed(self.lineas[-6:])):        # la más nueva abajo, las viejas suben
+            img = _linea(nombre)
+            y = 540 - 15 * k
+            f[y:y + img.shape[0], 30:30 + img.shape[1]] = np.maximum(f[y:y + img.shape[0], 30:30 + img.shape[1]], img)
+        return f
+
+
+def _minero(juego, **kw):
+    avisos = []
+    kw.setdefault("espera", 60.0)
+    m = Minero(juego.capturar, juego.mover, juego.clic, juego.dormir, avisos.append, centro=CENTRO,
+               tecla=juego.tecla, **kw)
+    return m, avisos
+
+
+def test_sin_roca_no_hace_nada():
+    j = Juego([])
+    j.vivo = False
+    m, _a = _minero(j)
+    assert m.minar() == "sin_veta" and j.eventos == []
+
+
+def test_si_al_poner_el_mouse_no_sale_nombre_no_es_veta_y_no_hace_clic():
+    j = Juego(["exito"])
+    j.capturar = lambda: _cuadro_sin_nombre()
+    m, _a = _minero(j)
+    m.capturar = j.capturar
+    assert m.minar() == "no_es_veta" and j.eventos == []
+
+
+def _cuadro_sin_nombre():
+    f = FONDO.copy()
+    f[:SIN.shape[0], :SIN.shape[1]] = SIN
+    return f
+
+
+def test_si_la_camara_se_corre_despues_del_primer_clic_sigue_la_roca_y_no_da_la_veta_por_agotada():
+    j = Juego(["fallo", "fallo", "exito"], deriva=60)
+    m, avisos = _minero(j)
+    assert m.minar() == "minada"
+    assert sum(1 for e, _t in j.eventos if e == "clic") == 3        # los 3 resultados: no se fue antes de tiempo
+    x_clic = [p[0] for p in j.eventos_pos]
+    assert abs(x_clic[0] - 148) <= 6 and abs(x_clic[1] - 208) <= 6 and abs(x_clic[2] - 208) <= 6
+
+
+def test_un_mob_encima_de_la_roca_no_la_hace_dar_por_agotada():
+    j = Juego(["fallo", "exito"])
+    j.tapada = (13.0, 40.0)                              # tras el 1.er resultado, un mob tapa la roca un buen rato
+    m, avisos = _minero(j)
+    assert m.minar() == "minada"
+    assert sum(1 for e, _t in j.eventos if e == "clic") == 2                 # siguió minando cuando se fue
+    assert any("hay un mob" in a for a in avisos)
+
+
+def test_si_el_mob_no_se_va_no_da_la_veta_por_agotada_y_no_vuelve_a_la_base():
+    j = Juego(["fallo", "exito"])
+    j.tapada = (13.0, 1e9)
+    m, avisos = _minero(j)
+    assert m.minar() == "mob"
+
+
+def test_recien_cuando_no_hay_roca_en_ningun_lado_da_la_veta_por_agotada():
+    j = Juego(["fallo"])
+    m, avisos = _minero(j)
+    assert m.minar() == "minada" and any("se agotó" in a for a in avisos)
+
+
+def test_el_flujo_clic_espera_mensaje_clic_de_nuevo_y_z_solo_con_exito():
+    j = Juego(["exito", "fallo", "exito"])
+    m, avisos = _minero(j)
+    assert m.minar() == "minada"
+    clics = [t for e, t in j.eventos if e == "clic"]
+    assert len(clics) == 3
+    assert all(b - a >= Juego.DUR for a, b in zip(clics, clics[1:]))        # nunca un clic que corte el minado
+    tipos = [e for e, _t in j.eventos]
+    # tras el 1.º éxito: clic de nuevo y después Z; tras el fallo: solo clic; el último éxito (veta agotada): Z
+    assert tipos == ["clic", "clic", "z", "z", "z", "clic", "z", "z", "z"]
+
+
+def test_con_exito_el_z_se_corta_al_salir_el_recibido():
+    j = Juego(["exito"], z_para_recibir=5)
+    m, _a = _minero(j)
+    assert m.minar() == "minada" and j.zs == 5
+
+
+def test_si_nunca_sale_el_recibido_aprieta_z_20_veces_y_sigue():
+    j = Juego(["exito"], z_para_recibir=999)
+    m, _a = _minero(j)
+    assert m.minar() == "minada" and j.zs == 20
+
+
+def test_el_fallo_no_aprieta_z_y_vuelve_a_minar():
+    j = Juego(["fallo", "fallo", "fallo"])
+    m, _a = _minero(j)
+    assert m.minar() == "minada" and j.zs == 0
+    assert sum(1 for e, _t in j.eventos if e == "clic") == 3
+
+
+def test_con_el_texto_de_falla_conocido_tambien_lo_toma_como_resultado():
+    j = Juego(["fallo", "exito"])
+    m, _a = _minero(j, nombre_fallo="satisfactoria_inexistente")
+    assert m.minar() == "minada"
+    assert sum(1 for e, _t in j.eventos if e == "clic") == 2
+
+
+def test_aborta_cuando_se_lo_piden():
+    j = Juego(["exito"])
+    m, _a = _minero(j, abortar=lambda: True)
+    assert m.minar() == "abortado" and j.eventos == []
+
+
+def test_llama_a_preparar_una_vez_al_empezar():
+    llamadas = []
+    j = Juego(["fallo"])
+    m, _a = _minero(j, preparar=lambda: llamadas.append(1))
+    m.minar()
+    assert llamadas == [1]
+
+
+def test_tope_de_clics():
+    j = Juego(["fallo"] * 50)
+    m, _a = _minero(j, reintentos=4)
+    assert m.minar() == "tope" and sum(1 for e, _t in j.eventos if e == "clic") == 4
+
+
+def test_una_linea_que_se_apaga_no_cuenta_como_resultado():
+    assert not chatmod.crecio(_cuadro(CHAT), _cuadro())
+    assert chatmod.crecio(_cuadro(), _cuadro(CHAT))
+
+
+# ---- chat: mensajes nuevos del juego ------------------------------------------------------------------
+
+CHAT = cv2.imread(str(Path(__file__).parent / "fixtures" / "chat" / "chat_mineria.png"))
+
+
+def _cuadro(chat_img=None, y=480):
+    f = np.zeros((600, 800, 3), np.uint8)
+    f[:] = (60, 80, 60)
+    if chat_img is not None:
+        f[y:y + chat_img.shape[0], 30:30 + chat_img.shape[1]] = chat_img
+    return f
+
+
+def test_lee_los_dos_mensajes_del_chat_y_distingue_los_nuevos():
+    f = _cuadro(CHAT)
+    assert [p[1] for p in chatmod.buscar(f, "satisfactoria")] == [503]
+    assert [p[1] for p in chatmod.buscar(f, "recibido")] == [533]
+    assert chatmod.buscar(_cuadro(), "recibido") == []
+    marca = chatmod.marcar(_cuadro(), "recibido")
+    assert chatmod.nuevo(f, "recibido", marca)
+    marca = chatmod.marcar(f, "recibido")
+    assert not chatmod.nuevo(f, "recibido", marca)
+    assert chatmod.nuevo(_cuadro(CHAT, 495), "recibido", marca)
+
+
+def test_encuentra_la_roca_grande_de_la_vista_aerea_con_g_sostenida():
+    im = cv2.imread(str(DIR / "conchas_aerea.png"))
+    x, y = buscar_roca(im, (262, 160))
+    assert abs(x - 160) <= 8 and abs(y - 117) <= 8
+
+
+def test_reconoce_el_mensaje_la_mineria_fallo_del_chat_real():
+    im = cv2.imread(str(Path(__file__).parent / "fixtures" / "chat" / "chat_fallo.png"))     # recorte (0,300)-(560,560)
+    f = np.zeros((600, 800, 3), np.uint8)
+    f[300:560, 0:560] = im
+    assert [p[1] for p in chatmod.buscar(f, "fallo")] == [536]
+    assert chatmod.buscar(f, "satisfactoria") == []
+    assert chatmod.nuevo(f, "fallo", chatmod.marcar(np.zeros((600, 800, 3), np.uint8), "fallo"))
+
+
+def test_encuentra_la_roca_lejos_del_personaje_y_no_confunde_el_arbol_cortado_por_el_borde():
+    im = cv2.imread(str(DIR / "captura_lejos.png"))[:425]      # el árbol oscuro de arriba toca el borde del cuadro
+    x, y = buscar_roca(im, (190, 170))                          # el personaje, a ~250 px de la roca
+    assert abs(x - 350) <= 12 and abs(y - 367) <= 12
+
+
+AMATISTA = cv2.imread(str(DIR / "veta_amatista_3d.png"))
+
+
+def test_lee_el_nombre_de_la_veta_por_la_tipografia():
+    from core.minado import leer_nombre
+    assert leer_nombre(AMATISTA, (405, 115)) == "Veta de Amatista"               # nombre conocido, igual a la plantilla
+    assert leer_nombre(CON, (150, 104)) == "Veta de ?"                          # veta nueva (Ébano, con tilde): «Veta de …»
+    assert leer_nombre(cv2.imread(str(DIR / "veta_aerea.png")), (209, 155)) == "Veta de ?"
+    assert leer_nombre(AMATISTA, (60, 300)) is None                             # el cursor está lejos del cartel
+
+
+def test_un_enemigo_o_un_jugador_no_pasa_por_veta():
+    from core.minado import leer_nombre
+    for n in ("13", "17", "22", "35"):
+        v = cv2.imread(str(Path(__file__).parent / "fixtures" / "vista" / f"vista_21-43-{n}.png"))
+        for x in range(50, 760, 70):
+            for y in (100, 250, 400):
+                assert leer_nombre(v, (x, y), radio=500) is None
+
+
+def test_si_el_radar_sabia_cual_era_y_el_cartel_dice_otra_no_mina():
+    avisos = []
+    m = Minero(lambda: AMATISTA, lambda x, y: None, lambda x, y: None, lambda s: None, avisos.append,
+               nombre_esperado="Veta de Cristal")
+    assert m._posar((405, 115)) == (None, "no_es_veta") and any("Cristal" in a for a in avisos)
+    m.nombre_esperado = "Veta de Amatista"
+    assert m._posar((405, 115))[0] == (405, 115)
+    m.nombre_esperado = "Veta de Cristal"
+    m.capturar = lambda: CON                                     # una veta nueva («Veta de ?») no se rechaza
+    assert m._posar((150, 104))[0] == (150, 104)

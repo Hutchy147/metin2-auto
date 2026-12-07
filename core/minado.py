@@ -1,0 +1,338 @@
+"""Minado de una veta ya alcanzada, en vista aérea y con los nombres de la pantalla apagados.
+
+Sin nombres, la veta se reconoce por la forma: una roca oscura y redonda (~32×33 px) pegada al personaje, que es
+otro bloque oscuro más chico. Para confirmar que es una veta (y no una piedra del suelo) se pone el mouse encima,
+como a mano: aparece su nombre en verde claro (BGR ~ (93,231,122)) junto al cursor. Recién ahí se hace el clic.
+
+Cada intento termina con un mensaje del chat: «La minería ha resultado satisfactoria.» o el de falla (el azar de si da
+el mineral). Con éxito (o si la roca ya no está) sigue el Z hasta 20 veces; con falla se vuelve a minar. Después aprieta Z hasta que sale «Recibido Mineral …».
+Con un mob o un texto desconocido cerca no hace clic: espera.
+"""
+from dataclasses import dataclass
+from typing import Callable, List, Optional, Tuple
+
+import cv2
+import numpy as np
+
+from core import cartel, chat, vista
+
+VERDE_VETA = (93, 231, 122)        # BGR del texto «Veta de …»
+TOL = 28
+
+
+@dataclass
+class EtiquetaVeta:
+    x: int
+    y: int
+    w: int
+    h: int
+
+    @property
+    def centro(self) -> Tuple[int, int]:
+        return self.x + self.w // 2, self.y + self.h // 2
+
+
+def buscar_veta(frame: np.ndarray, cerca_de: Tuple[int, int] = vista.YO) -> Optional[EtiquetaVeta]:
+    """La etiqueta «Veta de …» más cercana a `cerca_de` (por defecto, al personaje), o None."""
+    if frame is None or frame.ndim != 3:
+        return None
+    lo = np.array([max(0, c - TOL) for c in VERDE_VETA], np.uint8)
+    hi = np.array([min(255, c + TOL) for c in VERDE_VETA], np.uint8)
+    m = cv2.inRange(frame, lo, hi)
+    for x0, y0, x1, y1 in vista.HUD:
+        m[y0:y1, x0:x1] = 0
+    unida = cv2.dilate(m, np.ones((3, 11), np.uint8))
+    n, _, st, _ = cv2.connectedComponentsWithStats(unida)
+    cajas: List[EtiquetaVeta] = []
+    for i in range(1, n):
+        x, y, w, h = (int(v) for v in st[i][:4])
+        if 45 <= w - 10 <= 130 and 7 <= h <= 14 and int((m[y:y + h, x:x + w] > 0).sum()) >= 60:
+            cajas.append(EtiquetaVeta(x + 5, y, w - 10, h))
+    if not cajas:
+        return None
+    return min(cajas, key=lambda c: (c.centro[0] - cerca_de[0]) ** 2 + (c.centro[1] - cerca_de[1]) ** 2)
+
+
+ROCA_LADO = (24, 100)              # px de ancho y alto de la roca: de 32 (cámara lejos) a 68 (G sostenida, lo más cerca)
+ROCA_AREA_MIN = 500                # el personaje es otro bloque oscuro, de ~330 px de área
+RADIO_ROCA = 330                   # px alrededor del personaje donde se busca
+
+
+def buscar_roca(frame: np.ndarray, cerca_de: Tuple[int, int] = vista.YO, radio: int = RADIO_ROCA
+                ) -> Optional[Tuple[int, int]]:
+    """Centro (x, y) de la roca oscura y redonda más grande a menos de `radio` de `cerca_de`, o None."""
+    if frame is None or frame.ndim != 3:
+        return None
+    oscuro = (frame.max(axis=2) < 55).astype(np.uint8)
+    alto, ancho = frame.shape[:2]
+    if alto >= 560 and ancho >= 780:                            # cuadro completo: la barra de abajo y el minimapa son oscuros
+        oscuro[530:, :] = 0
+        oscuro[:170, 655:] = 0
+    n, _, st, cen = cv2.connectedComponentsWithStats(oscuro)
+    mejor, mejor_a = None, 0
+    for i in range(1, n):
+        x, y, w, h, area = (int(v) for v in st[i])
+        if x <= 1 or y <= 1 or x + w >= ancho - 1 or y + h >= alto - 1:
+            continue                                            # cortada por el borde: un árbol o un edificio, no la roca
+        if not (ROCA_LADO[0] <= w <= ROCA_LADO[1] and ROCA_LADO[0] <= h <= ROCA_LADO[1]):
+            continue
+        if area < ROCA_AREA_MIN or area < 0.4 * w * h or not 0.75 <= w / h <= 1.35:
+            continue
+        cx, cy = x + w // 2, y + h // 2
+        d = ((cx - cerca_de[0]) ** 2 + (cy - cerca_de[1]) ** 2) ** 0.5
+        if d <= radio and area > mejor_a:                       # la más grande: el personaje es otro bloque oscuro, más chico
+            mejor, mejor_a = (cx, cy), area
+    return mejor
+
+
+PREFIJO = 30                         # columnas de «Veta de » en el texto (iguales en todas las vetas «Veta de …»)
+DIF_NOMBRE = 0.08                    # fracción de píxeles del texto que pueden diferir
+
+
+def _dif(a: np.ndarray, b: np.ndarray) -> float:
+    """Diferencia entre dos textos alineados por arriba o por la base (una tilde, como la É, suma filas arriba)."""
+    w = min(a.shape[1], b.shape[1])
+    mejor = 1e9
+    for arriba in (True, False):
+        h = min(a.shape[0], b.shape[0])
+        aa = a[:h, :w] if arriba else a[a.shape[0] - h:, :w]
+        bb = b[:h, :w] if arriba else b[b.shape[0] - h:, :w]
+        mejor = min(mejor, float((aa != bb).sum()) / max(1, int(bb.sum())))
+    return mejor
+
+
+def leer_nombre(frame: np.ndarray, punto: Tuple[int, int], radio: int = 45) -> Optional[str]:
+    """El nombre de la veta cuyo cartel está junto al cursor (que está sobre `punto`), o None.
+
+    El texto de los carteles es de la misma tipografía que las plantillas de `core_templates/vetas`, así que se lo
+    compara píxel a píxel: un nombre conocido se devuelve tal cual; una veta nueva («Veta de …» con otro nombre)
+    se devuelve como «Veta de ?». Cualquier otro cartel (un enemigo, un jugador) devuelve None."""
+    et = buscar_veta(frame, punto)
+    if et is None or ((et.centro[0] - punto[0]) ** 2 + (et.centro[1] - punto[1]) ** 2) ** 0.5 > radio:
+        return None
+    y0, x0 = max(0, et.y - 3), max(0, et.x - 5)
+    m = cartel.mascara(frame[y0:et.y + et.h + 3, x0:et.x + et.w + 5])
+    ys, xs = np.nonzero(m)
+    if xs.size < 40:
+        return None
+    t = m[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    nombres = cartel.cargar_nombres()
+    for nombre, plantilla in nombres.items():
+        if abs(t.shape[1] - plantilla.shape[1]) <= 1 and abs(t.shape[0] - plantilla.shape[0]) <= 3 and _dif(t, plantilla) <= DIF_NOMBRE:
+            return nombre
+    prefijo = nombres.get("Veta de Amatista")
+    if prefijo is None:
+        prefijo = next((v for k, v in nombres.items() if k.startswith("Veta de")), None)
+    if prefijo is not None and t.shape[1] >= PREFIJO + 8 and _dif(t[:, :PREFIJO], prefijo[:, :PREFIJO]) <= DIF_NOMBRE:
+        return "Veta de ?"
+    return None
+
+
+def confirma_nombre(frame: np.ndarray, punto: Tuple[int, int], radio: int = 45) -> bool:
+    """¿El cartel junto al cursor es el nombre de una veta?"""
+    return leer_nombre(frame, punto, radio) is not None
+
+
+class Minero:
+    """`capturar()` devuelve el cuadro BGR; `mover(x, y)` y `clic(x, y)` actúan en coordenadas de ese cuadro."""
+
+    def __init__(self, capturar: Callable[[], np.ndarray], mover: Callable[[int, int], None],
+                 clic: Callable[[int, int], None], dormir: Callable[[float], None],
+                 avisar: Callable[[str], None] = print, abortar: Callable[[], bool] = lambda: False,
+                 espera: float = 120.0, reintentos: int = 60, espera_mob: float = 3.0, max_esperas_mob: int = 10,
+                 centro: Tuple[int, int] = vista.YO, tecla: Optional[Callable[[str], None]] = None,
+                 recogido: Optional[Callable[[np.ndarray], bool]] = None, z_max: int = 20, z_cada: float = 0.7,
+                 preparar: Optional[Callable[[], None]] = None, paso_espera: float = 1.0,
+                 asentar: float = 1.5, nombre_esperado: Optional[str] = None, nombre_fallo: str = "fallo", guardar_desconocido: Optional[Callable[[np.ndarray], str]] = None):
+        self.capturar, self.mover, self.clic, self.dormir = capturar, mover, clic, dormir
+        self.avisar, self.abortar = avisar, abortar
+        self.espera, self.reintentos, self.espera_mob, self.max_esperas_mob = espera, reintentos, espera_mob, max_esperas_mob
+        self.centro = centro
+        self.tecla, self.recogido, self.z_max, self.z_cada = tecla, recogido, z_max, z_cada
+        self.paso_espera, self.asentar, self._mouse, self.ultimo_nombre = paso_espera, asentar, None, None
+        self.nombre_fallo, self.guardar_desconocido = nombre_fallo, guardar_desconocido
+        self.nombre_esperado = nombre_esperado      # el nombre que leyó el radar; si el cartel dice otro, no se mina
+        self.preparar = preparar            # al empezar: por ejemplo, G sostenida para la vista lo más aérea posible
+
+    def recoger(self) -> str:
+        """Tras minar con éxito: aprieta Z hasta que `recogido(frame)` confirme que se levantó el objeto.
+
+        'recogido', 'sin_confirmar' (se apretó `z_max` veces y no hay detector que lo confirme o no lo vio) o
+        'abortado'. Sin `tecla` no hace nada."""
+        if self.tecla is None:
+            return "sin_confirmar"
+        recogido = self.recogido
+        if recogido is None:
+            marca = chat.marcar(self.capturar(), "recibido")
+            recogido = lambda f: chat.nuevo(f, "recibido", marca)       # noqa: E731
+        for k in range(1, self.z_max + 1):
+            if self.abortar():
+                return "abortado"
+            self.tecla("z")
+            self.dormir(self.z_cada)
+            if recogido(self.capturar()):
+                self.avisar(f"Objeto recogido (Z x{k}).")
+                return "recogido"
+        self.avisar(f"Apreté Z {self.z_max} veces y no confirmé que se recogiera el objeto.")
+        return "sin_confirmar"
+
+    def _exito(self) -> str:
+        self.avisar("La veta ya no está: minada.")
+        self.recoger()
+        return "minada"
+
+    def _roca_estable(self) -> Optional[Tuple[int, int]]:
+        """La roca, una vez que la cámara se asentó (tras la G sigue moviéndose un rato): dos lecturas seguidas
+        a 0,5 s con la misma posición. None si no hay roca."""
+        self.dormir(self.asentar)
+        anterior = None
+        for _ in range(8):
+            roca = buscar_roca(self.capturar(), self.centro)
+            if roca is None:
+                return None
+            if anterior is not None and abs(roca[0] - anterior[0]) <= 3 and abs(roca[1] - anterior[1]) <= 3:
+                return roca
+            anterior = roca
+            self.dormir(0.5)
+        return anterior
+
+    def _apuntar(self) -> Tuple[Optional[Tuple[int, int]], str]:
+        """Busca la roca, espera si hay un mob cerca y pone el mouse encima para confirmar el nombre de la veta.
+        Devuelve (roca, "") o (None, motivo)."""
+        esperas_mob = 0
+        while True:
+            if self.abortar():
+                return None, "abortado"
+            roca = self._roca_estable()
+            if roca is None:
+                self.avisar("No veo una roca de veta junto al personaje: no mino.")
+                return None, "sin_veta"
+            if not vista.detectar(self.capturar()).hay_alguien_cerca():
+                break
+            esperas_mob += 1
+            if esperas_mob > self.max_esperas_mob:
+                self.avisar("Hay un mob o alguien cerca y no se va: no mino.")
+                return None, "mob"
+            self.avisar("Hay un mob o alguien cerca: espero para minar.")
+            self.dormir(self.espera_mob)
+        return self._posar(roca)
+
+    def _posar(self, roca: Tuple[int, int]) -> Tuple[Optional[Tuple[int, int]], str]:
+        self.mover(*roca)                                       # mouse encima: aparece el nombre
+        self._mouse = roca
+        self.dormir(0.6)
+        nombre = leer_nombre(self.capturar(), roca)
+        if nombre is None:
+            self.avisar(f"Pongo el mouse sobre la roca en {roca} y el cartel no es el de una veta: no mino.")
+            return None, "no_es_veta"
+        if self.nombre_esperado and nombre != "Veta de ?" and nombre != self.nombre_esperado:
+            self.avisar(f"El cartel dice «{nombre}» y buscaba «{self.nombre_esperado}»: no mino.")
+            return None, "no_es_veta"
+        if nombre != self.ultimo_nombre:
+            self.avisar(f"Veta confirmada por el nombre: {nombre}.")
+            self.ultimo_nombre = nombre
+        return roca, ""
+
+    def _refrescar(self) -> Tuple[Optional[Tuple[int, int]], str]:
+        """(posición actual de la roca, "") o (None, motivo): 'agotada' o 'mob'.
+
+        Si el mouse sigue sobre la veta (su nombre a la vista), esa es la posición. Si no, la cámara pudo moverse y
+        la roca quedó en otro lado: se la busca de nuevo y se vuelve a poner el mouse encima.
+
+        Una roca que no se ve NO es una veta agotada si hay un mob o un jugador cerca: se puede haber parado encima
+        y taparla. Con alguien cerca se espera (hasta `max_esperas_mob`); recién sin nadie cerca y con la roca ausente
+        tres veces seguidas (con 2 s entre una y otra) se da por agotada."""
+        ausencias, esperas_mob = 0, 0
+        while ausencias < 3:
+            if self.abortar():
+                return None, "abortado"
+            frame = self.capturar()
+            if self._mouse is not None and confirma_nombre(frame, self._mouse):
+                return self._mouse, ""
+            roca = buscar_roca(frame, self.centro)
+            if roca is not None:
+                nueva, _m = self._posar(roca)
+                if nueva is not None:
+                    return nueva, ""
+            if vista.detectar(frame).hay_alguien_cerca(250):
+                esperas_mob += 1
+                if esperas_mob > self.max_esperas_mob:
+                    self.avisar("Hay un mob o alguien sobre la veta y no se va: no la doy por agotada.")
+                    return None, "mob"
+                self.avisar("No veo la roca pero hay un mob o alguien cerca (puede estar encima): espero.")
+                self.dormir(self.espera_mob)
+                continue
+            ausencias += 1
+            if ausencias < 3:
+                self.dormir(2.0)
+        return None, "agotada"
+
+    def _esperar_resultado(self, marca: Optional[int], marca_f: Optional[int], anterior: np.ndarray) -> str:
+        """Espera, sin tocar nada, uno de los dos mensajes: 'exito', 'fallo', 'timeout' o 'abortado'.
+
+        Minar lleva su tiempo y un clic de más lo corta. «Satisfactoria» y «falló» son los dos resultados del azar
+        (si da o no el mineral). Si el texto de falla no se conoce, cualquier texto nuevo que no sea el de éxito
+        cuenta como resultado (y se guarda para aprenderlo)."""
+        transcurrido = 0.0
+        while transcurrido < self.espera:
+            if self.abortar():
+                return "abortado"
+            self.dormir(self.paso_espera)
+            transcurrido += self.paso_espera
+            frame = self.capturar()
+            if chat.nuevo(frame, "satisfactoria", marca):
+                self.avisar(f"«La minería ha resultado satisfactoria.» ({transcurrido:g} s)")
+                return "exito"
+            conocido = chat.nuevo(frame, self.nombre_fallo, marca_f)
+            if conocido or chat.crecio(anterior, frame):
+                ruta = ""
+                if not conocido and self.guardar_desconocido:
+                    ruta = self.guardar_desconocido(chat.recorte(frame))
+                self.avisar(f"La minería no dio mineral ({transcurrido:g} s)"
+                            f"{f': texto nuevo guardado en {ruta}' if ruta else ''}.")
+                return "fallo"
+            anterior = frame
+        self.avisar(f"{self.espera:g} s sin mensaje en el chat: sigo con otro clic.")
+        return "timeout"
+
+    def minar(self) -> str:
+        """Mina la veta hasta que se agota: clic -> espera el mensaje -> clic de nuevo.
+
+        Con «satisfactoria», además del clic aprieta Z (hasta `z_max` veces) hasta «Recibido Mineral …».
+        Devuelve 'minada' (se agotó la veta), 'sin_veta', 'no_es_veta', 'mob', 'abortado' o 'tope' (se llegó a
+        `reintentos` clics)."""
+        if self.preparar is not None:
+            self.preparar()
+        roca, motivo = self._apuntar()
+        if roca is None:
+            return motivo
+        clics, resultado, recogidos = 0, None, 0
+        while clics < self.reintentos:
+            if self.abortar():
+                return "abortado"
+            if resultado is not None:
+                nueva, motivo = self._refrescar()
+                if nueva is None:
+                    if motivo == "mob":
+                        return "mob"
+                    if motivo == "abortado":
+                        return "abortado"
+                    if resultado == "exito":
+                        self.recoger()
+                    self.avisar(f"La veta ya no está: se agotó tras {clics} clics, {recogidos + (resultado == 'exito')} con mineral.")
+                    return "minada"
+                roca = nueva
+            frame = self.capturar()
+            marca, marca_f = chat.marcar(frame, "satisfactoria"), chat.marcar(frame, self.nombre_fallo)
+            clics += 1
+            self.avisar(f"Mino: clic en {roca}, clic {clics}.")
+            self.clic(*roca)
+            self._mouse = roca
+            if resultado == "exito":                            # con mineral: se vuelve a minar y se levanta lo que cayó
+                recogidos += 1
+                self.recoger()
+            resultado = self._esperar_resultado(marca, marca_f, self.capturar())
+            if resultado == "abortado":
+                return "abortado"
+        self.avisar(f"Llegué al tope de {self.reintentos} clics.")
+        return "tope"

@@ -1,0 +1,583 @@
+"""Caminar hasta una coordenada del mapa con WASD, guiándose por la posición del minimapa.
+
+En este cliente W avanza hacia donde mira el personaje y A/D lo hacen GIRAR (no se
+desplaza de costado). Como no se sabe hacia dónde mira en coordenadas del mapa, se mide:
+  - al calibrar: se avanza con W (rumbo y velocidad) y se gira con D un rato para medir
+    cuántos grados por segundo gira y para qué lado;
+  - al caminar: se gira hacia el destino, se avanza un tramo corto, y con lo que se movió
+    se vuelve a medir el rumbo. Así se corrige solo.
+
+Seguridad: si la ruta recta cruza una zona prohibida (portal, escalera, acantilado) se planifica un rodeo
+sobre la grilla del mapa (A*, `planificar`) y se camina por tramos; si no hay rodeo, se rechaza. Mientras camina
+se frena si el próximo tramo entra en una zona.
+Si no avanza (árbol, estructura), anota la celda como bloqueada y rodea. Pero si en ese momento hay un
+mob o un jugador cerca (`cerca()`, que mira la vista 3D), no lo anota: el que lo frenó fue él, no el terreno.
+Espera unos segundos y reintenta; solo se rinde ("trabado_por_mob") si sigue trabado tras varias esperas.
+"""
+import heapq
+import math
+import time
+from typing import Callable, Dict, List, Optional, Set, Tuple
+
+Punto = Tuple[float, float]
+
+
+def _norma(v: Punto) -> float:
+    return math.hypot(v[0], v[1])
+
+
+def _angulo(v: Punto) -> float:
+    return math.atan2(v[1], v[0])
+
+
+def _envolver(a: float) -> float:
+    """Ángulo en (-π, π]."""
+    while a > math.pi:
+        a -= 2 * math.pi
+    while a <= -math.pi:
+        a += 2 * math.pi
+    return a
+
+
+class Camino:
+    def __init__(self, leer: Callable[[], Optional[Tuple[int, int]]], apretar: Callable[[str], None],
+                 soltar: Callable[[str], None], mapa=None, dormir: Callable[[float], None] = time.sleep,
+                 reloj: Callable[[], float] = time.monotonic, abortar: Callable[[], bool] = lambda: False,
+                 avisar: Callable[[str], None] = print, cerca: Callable[[], bool] = lambda: False,
+                 espera_mob: float = 3.0, max_esperas_mob: int = 5) -> None:
+        self.cerca, self.espera_mob, self.max_esperas_mob = cerca, espera_mob, max_esperas_mob
+        self.leer, self._apretar, self._soltar, self.mapa = leer, apretar, soltar, mapa
+        self.dormir, self.reloj, self.abortar, self.avisar = dormir, reloj, abortar, avisar
+        self.rumbo: Optional[float] = None      # hacia dónde mira, en radianes del mapa
+        self._t_rumbo = -1e9                    # cuándo se midió el rumbo por última vez
+        self.teclas_marcha: Optional[Tuple[str, str]] = None   # (derecha, izquierda): giran personaje y cámara con la W apretada
+        self.giro_marcha = 0.0                  # rad/s con la tecla derecha de `teclas_marcha` (con signo, + = como D)
+        self.giro_d = 0.0                       # rad/s con D apretada (con signo)
+        self.velocidad = 0.0                    # unidades por segundo con W
+        self._presionadas: Set[str] = set()
+
+    @property
+    def adelante(self):   # compatibilidad: «calibrado» si ya hay rumbo
+        return self.rumbo
+
+    # -- teclas -------------------------------------------------------------
+
+    def _teclas(self, quiero: Set[str]) -> None:
+        for t in self._presionadas - quiero:
+            self._soltar(t)
+        for t in quiero - self._presionadas:
+            self._apretar(t)
+        self._presionadas = set(quiero)
+
+    def soltar_todo(self) -> None:
+        self._teclas(set())
+
+    def _mantener(self, teclas: Set[str], segundos: float) -> None:
+        self._teclas(teclas)
+        self.dormir(segundos)
+        self.soltar_todo()
+
+    def _leer_estable(self, intentos: int = 6) -> Optional[Tuple[int, int]]:
+        for _ in range(intentos):
+            p = self.leer()
+            if p is not None:
+                return p
+            self.dormir(0.1)
+        return None
+
+    def _avanzar(self, segundos: float) -> Optional[Tuple[Optional[Tuple[int, int]], Optional[Tuple[int, int]]]]:
+        """Avanza con W y devuelve (antes, después); None si no se leyó la posición."""
+        a = self._leer_estable()
+        if a is None:
+            return None
+        self._mantener({"w"}, segundos)
+        self.dormir(0.2)
+        return a, self._leer_estable()
+
+    # -- calibración --------------------------------------------------------
+
+    def calibrar(self, avance: float = 1.2, giro: float = 0.6) -> bool:
+        """Avanza (rumbo y velocidad), gira un poco con D y vuelve a avanzar (cuánto y para dónde gira)."""
+        try:
+            r1 = self._avanzar(avance)
+            if not r1 or r1[1] is None:
+                self.avisar("Calibración: no leo la posición")
+                return False
+            v1 = (r1[1][0] - r1[0][0], r1[1][1] - r1[0][1])
+            if _norma(v1) < 4:
+                self.avisar(f"Calibración: casi no avanzó con W ({v1}). ¿Hay algo adelante, o el personaje está frenado?")
+                return False
+            self._mantener({"d"}, giro)
+            self.dormir(0.2)
+            r2 = self._avanzar(avance)
+            if not r2 or r2[1] is None:
+                return False
+            v2 = (r2[1][0] - r2[0][0], r2[1][1] - r2[0][1])
+            if _norma(v2) < 4:
+                self.avisar(f"Calibración: no avanzó la segunda vez ({v2}).")
+                return False
+        finally:
+            self.soltar_todo()
+        a1, a2 = _angulo(v1), _angulo(v2)
+        delta = _envolver(a2 - a1)
+        if abs(delta) < math.radians(8):
+            self.avisar(f"Calibración: D casi no giró al personaje ({math.degrees(delta):.0f}°). Repetí en un lugar despejado.")
+            return False
+        self.rumbo, self._t_rumbo = a2, self.reloj()
+        self.giro_d = delta / giro
+        self.velocidad = (_norma(v1) + _norma(v2)) / 2 / avance
+        self.avisar(f"Calibrado: ~{self.velocidad:.0f} unidades/s · D gira {math.degrees(self.giro_d):+.0f}°/s")
+        return True
+
+    # -- ruta ---------------------------------------------------------------
+
+    def _prohibida_en(self, p: Punto) -> Optional[str]:
+        return self.mapa.en_zona_prohibida(p[0], p[1]) if self.mapa else None
+
+    def ruta_cruza_zona(self, a: Punto, b: Punto) -> Optional[str]:
+        """Nombre de la zona prohibida que cruza el tramo recto a→b, o None."""
+        largo = _norma((b[0] - a[0], b[1] - a[1]))
+        # cada 1,5 unidades: una zona angosta (la línea de un acantilado, de 3 a 5 unidades) no se puede saltar
+        for i in range(int(largo // 1.5) + 2):
+            t = min(1.0, i * 1.5 / largo) if largo else 1.0
+            z = self._prohibida_en((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+            if z:
+                return z
+        return None
+
+    def _despejado(self, a: Punto, b: Punto, margen: float = 10.0) -> bool:
+        """El tramo a→b y una franja de `margen` unidades a cada lado no tocan ninguna zona prohibida ni celda bloqueada."""
+        largo = _norma((b[0] - a[0], b[1] - a[1]))
+        if largo < 1e-6:
+            return True
+        ux, uy = (b[0] - a[0]) / largo, (b[1] - a[1]) / largo
+        for i in range(int(largo // 3) + 2):
+            d = min(largo, i * 3.0)
+            cx, cy = a[0] + ux * d, a[1] + uy * d
+            for lado in (-margen, 0.0, margen):
+                x, y = cx - uy * lado, cy + ux * lado
+                if self._prohibida_en((x, y)) or (self.mapa and self.mapa.celdas.get((int(x // self.mapa.celda), int(y // self.mapa.celda))) == "b"):
+                    return False
+        return True
+
+    def _hay_alguien_cerca(self) -> bool:
+        try:
+            return bool(self.cerca())
+        except Exception:        # un fallo de la vista nunca debe frenar el camino ni marcar a ciegas
+            return False
+
+    def _girar(self, radianes: float) -> None:
+        """Gira `radianes` (positivo = como D) apretando A o D el tiempo que corresponda."""
+        if abs(self.giro_d) < 1e-6:
+            return
+        tiempo = min(abs(radianes / self.giro_d), 1.6)
+        tecla = "d" if (radianes > 0) == (self.giro_d > 0) else "a"
+        self._mantener({tecla}, tiempo)
+        self.rumbo = _envolver(self.rumbo + math.copysign(tiempo * abs(self.giro_d), radianes))
+
+    # -- caminar ------------------------------------------------------------
+
+    # -- planificación de rodeos ---------------------------------------------
+
+    def _celda_libre(self, cx: int, cy: int) -> bool:
+        """Una celda es transitable si ninguna de 9 muestras dentro de ella cae en una zona prohibida (así una línea
+        angosta no se cuela entre centros de celdas) y no está marcada como bloqueada."""
+        c = self.mapa.celda
+        for fx in (0.5, 2.0, 3.5):
+            for fy in (0.5, 2.0, 3.5):
+                if self.mapa.en_zona_prohibida(cx * c + fx * c / 4, cy * c + fy * c / 4):
+                    return False
+        return self.mapa.celdas.get((cx, cy)) != "b"
+
+    def planificar(self, a: Punto, b: Punto, max_nodos: int = 40000) -> Optional[List[Punto]]:
+        """Puntos intermedios para ir de a a b sin entrar en una zona prohibida (el último es b), o None."""
+        if not self.mapa:
+            return None
+        c = self.mapa.celda
+        ini, fin = (int(a[0] // c), int(a[1] // c)), (int(b[0] // c), int(b[1] // c))
+        if not self._celda_libre(*fin):
+            return None
+        xs = [k[0] for k in self.mapa.celdas] + [ini[0], fin[0]]
+        ys = [k[1] for k in self.mapa.celdas] + [ini[1], fin[1]]
+        for poli in self.mapa.zonas.values():
+            xs += [int(p[0] // c) for p in poli]
+            ys += [int(p[1] // c) for p in poli]
+        x0, x1, y0, y1 = min(xs) - 6, max(xs) + 6, min(ys) - 6, max(ys) + 6
+        libre: Dict[Tuple[int, int], bool] = {}
+
+        def ok(k: Tuple[int, int]) -> bool:
+            if k not in libre:
+                libre[k] = x0 <= k[0] <= x1 and y0 <= k[1] <= y1 and (k == ini or self._celda_libre(*k))
+            return libre[k]
+
+        vecinos = ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))
+
+        def paso(k: Tuple[int, int]) -> float:     # lo ya caminado es lo más seguro; pegado a una zona, lo menos
+            base = 1.0 if self.mapa.celdas.get(k) == "p" else 1.6
+            pegada = any(x0 <= k[0] + dx <= x1 and y0 <= k[1] + dy <= y1 and not ok((k[0] + dx, k[1] + dy))
+                         for dx, dy in vecinos)
+            return base + (2.5 if pegada else 0.0)      # el rumbo se desvía: conviene dejar un margen
+
+        abierto = [(0.0, 0.0, ini)]
+        costo = {ini: 0.0}
+        padre: Dict[Tuple[int, int], Tuple[int, int]] = {}
+        while abierto and len(costo) < max_nodos:
+            _, g, k = heapq.heappop(abierto)
+            if k == fin:
+                break
+            if g > costo.get(k, 1e18):
+                continue
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+                n = (k[0] + dx, k[1] + dy)
+                if not ok(n) or (dx and dy and not (ok((k[0] + dx, k[1])) and ok((k[0], k[1] + dy)))):
+                    continue                                             # nada de cortar esquinas
+                g2 = g + paso(n) * (1.414 if dx and dy else 1.0)
+                if g2 < costo.get(n, 1e18):
+                    costo[n], padre[n] = g2, k
+                    h = math.hypot(fin[0] - n[0], fin[1] - n[1])
+                    heapq.heappush(abierto, (g2 + h, g2, n))
+        if fin not in padre and fin != ini:
+            return None
+        celdas = [fin]
+        while celdas[-1] != ini:
+            celdas.append(padre[celdas[-1]])
+        celdas.reverse()
+        pts = [(k[0] * c + c / 2, k[1] * c + c / 2) for k in celdas[1:]]
+        pts = pts[:-1] + [b] if pts else [b]
+        # atajos: de cada punto, saltar al más lejano que se vea en línea recta sin tocar una zona
+        out, ancla, i = [], a, 0
+        while i < len(pts):
+            j = len(pts) - 1
+            while j > i and (self.ruta_cruza_zona(ancla, pts[j]) or not self._despejado(ancla, pts[j], 3.0)):
+                j -= 1                                      # el atajo no puede rozar una esquina: margen de 3 unidades
+            out.append(pts[j])
+            ancla, i = pts[j], j + 1
+        return out
+
+    def ir_a(self, destino: Punto, tolerancia: float = 6.0, tiempo_max: float = 90.0, max_trabas: int = 4) -> str:
+        """'llego', 'ruta_prohibida', 'trabado', 'trabado_por_mob', 'sin_posicion', 'timeout', 'abortado' o 'sin_calibrar'.
+
+        Si la recta cruza una zona prohibida, rodea por la ruta que planifica; si no hay rodeo, 'ruta_prohibida'."""
+        if self.rumbo is None:
+            return "sin_calibrar"
+        pos = self._leer_estable()
+        if pos is None:
+            return "sin_posicion"
+        inicio = self.reloj()
+        for ronda in range(3):
+            zona = self.ruta_cruza_zona(pos, destino)
+            if not zona:
+                return self._ir_recto(destino, tolerancia, tiempo_max - (self.reloj() - inicio), max_trabas)
+            pasos = self.planificar(pos, destino)
+            if not pasos:
+                self.avisar(f"La ruta recta cruza «{zona}» y no encuentro cómo rodearla: no salgo.")
+                return "ruta_prohibida"
+            self.avisar(f"La recta cruza «{zona}»: rodeo en {len(pasos)} tramos." if ronda == 0
+                        else f"Replanifico desde donde quedé: {len(pasos)} tramos.")
+            for k, wp in enumerate(pasos):
+                ultimo = k == len(pasos) - 1
+                r = self._ir_recto(wp, tolerancia if ultimo else 5.0, tiempo_max - (self.reloj() - inicio), max_trabas)
+                if r == "llego":
+                    continue
+                if r == "ruta_prohibida" and ronda < 2:         # el rumbo se desvió hacia la zona: se replanifica
+                    pos = self._leer_estable()
+                    if pos is None:
+                        return "sin_posicion"
+                    break
+                return r
+            else:
+                return "llego"
+        return "ruta_prohibida"
+
+    def liberar(self, intentos: int = 6) -> bool:
+        """Salir de una esquina o de un choque: prueba avanzar y, si no se mueve, gira cada vez más y reintenta.
+        True si logró moverse al menos 3 unidades."""
+        giro = 0.45
+        for _ in range(intentos):
+            if self.abortar():
+                return False
+            a = self._leer_estable()
+            if a is None:
+                return False
+            self._mantener({"w"}, 0.8)
+            self.dormir(0.15)
+            b = self._leer_estable()
+            if b is not None and _norma((b[0] - a[0], b[1] - a[1])) >= 3.0:
+                self.rumbo, self._t_rumbo = _angulo((b[0] - a[0], b[1] - a[1])), self.reloj()
+                return True
+            self._mantener({"d"}, giro)                     # sin avanzar: se gira un poco más cada vez
+            giro += 0.25
+        return False
+
+    def calibrar_marcha(self, derecha: str = "e", izquierda: str = "q", dur: float = 0.6) -> bool:
+        """Mide cuánto giran Q/E con la W apretada (personaje y cámara) y para qué lado. Si no se puede, queda apagado."""
+        try:
+            r1 = self._avanzar(1.0)
+            if not r1 or r1[1] is None:
+                return False
+            v1 = (r1[1][0] - r1[0][0], r1[1][1] - r1[0][1])
+            if _norma(v1) < 3:
+                return False
+            self._mantener({"w", derecha}, dur)
+            self.dormir(0.2)
+            r2 = self._avanzar(1.0)
+            if not r2 or r2[1] is None:
+                return False
+            v2 = (r2[1][0] - r2[0][0], r2[1][1] - r2[0][1])
+            if _norma(v2) < 3:
+                return False
+        finally:
+            self.soltar_todo()
+        delta = _envolver(_angulo(v2) - _angulo(v1))
+        if abs(delta) < math.radians(8):
+            self.avisar(f"Calibración Q/E: casi no giró ({math.degrees(delta):.0f}°): sigo con A/D.")
+            return False
+        self.teclas_marcha, self.giro_marcha = (derecha, izquierda), delta / dur
+        self.rumbo, self._t_rumbo = _angulo(v2), self.reloj()
+        self.avisar(f"Calibrado Q/E con la W apretada: {derecha.upper()} gira {math.degrees(self.giro_marcha):+.0f}°/s")
+        return True
+
+    def _tecla_marcha(self, radianes: float) -> str:
+        """La tecla (de `teclas_marcha`) que gira `radianes` (positivo = como D)."""
+        derecha, izquierda = self.teclas_marcha
+        return derecha if (radianes > 0) == (self.giro_marcha > 0) else izquierda
+
+    def _girar_marcha(self, radianes: float, con_w: bool = False) -> None:
+        """Gira con Q/E el ángulo pedido; con `con_w` sigue avanzando mientras gira."""
+        if not self.teclas_marcha or abs(self.giro_marcha) < 1e-6:
+            return
+        tiempo = min(abs(radianes / self.giro_marcha), 1.6)
+        self._teclas({self._tecla_marcha(radianes)} | ({"w"} if con_w else set()))
+        self.dormir(tiempo)
+        self._teclas({"w"} if con_w else set())
+        self.rumbo = _envolver(self.rumbo + math.copysign(tiempo * abs(self.giro_marcha), radianes))
+
+    def _ir_guiado(self, destino: Punto, tolerancia: float, tiempo_max: float) -> str:
+        """Camino despejado con Q/E: gira hacia el destino y camina con la W SIEMPRE apretada, corrigiendo el rumbo
+        con toques cortos de Q/E (como se juega a mano), sin frenar. Lee la posición cada ~0,5 s solo para saber
+        el rumbo real. Frena al llegar o apenas se aleja (se pasó de largo).
+        'llego', 'abortado', 'sin_posicion', 'timeout' o 'trabado_directo'."""
+        inicio = self.reloj()
+        pos = self._leer_estable()
+        if pos is None:
+            return "sin_posicion"
+        try:
+            if self.rumbo is None or self.reloj() - self._t_rumbo > 15.0:      # rumbo viejo: un paso corto para medirlo
+                if not self._caminar_tiempo(0.8):
+                    return "abortado"
+                self.dormir(0.15)
+                b = self._leer_estable()
+                if b is None:
+                    return "sin_posicion"
+                self._visitar_tramo(pos, b)
+                if _norma((b[0] - pos[0], b[1] - pos[1])) < 2.0:
+                    return "trabado_directo"
+                self.rumbo, self._t_rumbo, pos = _angulo((b[0] - pos[0], b[1] - pos[1])), self.reloj(), b
+            v = (destino[0] - pos[0], destino[1] - pos[1])
+            mejor = _norma(v)
+            if mejor <= tolerancia:
+                return "llego"
+            error = _envolver(_angulo(v) - self.rumbo)
+            if abs(error) > math.radians(25):                  # un giro grande se hace parado, antes de arrancar
+                self._girar_marcha(error)
+            self._teclas({"w"})
+            historia, sin_avance = [(self.reloj(), pos)], 0
+            while True:
+                if self.abortar():
+                    return "abortado"
+                if self.reloj() - inicio > tiempo_max:
+                    return "timeout"
+                self.dormir(0.5)
+                p = self.leer() or self._leer_estable(4)
+                if p is None:
+                    return "sin_posicion"
+                if self.mapa:
+                    self.mapa.visitar(*p)
+                historia.append((self.reloj(), p))
+                historia = historia[-4:]
+                dist = _norma((destino[0] - p[0], destino[1] - p[1]))
+                if dist <= tolerancia:
+                    return "llego"
+                if dist > mejor + 2.5 and mejor <= tolerancia * 2.5:
+                    return "llego"
+                mejor = min(mejor, dist)
+                t0, p0 = historia[0]
+                if self.reloj() - t0 < 0.9:
+                    continue
+                mov = (p[0] - p0[0], p[1] - p0[1])
+                if _norma(mov) < max(1.5, self.velocidad * (self.reloj() - t0) * 0.3):
+                    sin_avance += 1
+                    if sin_avance >= 2:
+                        return "trabado_directo"
+                    continue
+                sin_avance = 0
+                real = _angulo(mov)
+                self.rumbo, self._t_rumbo = real, self.reloj()
+                err = _envolver(_angulo((destino[0] - p[0], destino[1] - p[1])) - real)
+                if abs(err) > math.radians(4) and dist > tolerancia * 1.5:
+                    self._girar_marcha(max(-1.0, min(1.0, err)), con_w=True)          # un toque de Q/E sin soltar la W
+                    historia = [(self.reloj(), p)]
+        finally:
+            self.soltar_todo()
+
+    def _visitar_tramo(self, a: Punto, b: Punto) -> None:
+        """Marca como pisadas las celdas del tramo recto a→b (entre dos lecturas no se lee nada)."""
+        if not self.mapa:
+            return
+        largo = _norma((b[0] - a[0], b[1] - a[1]))
+        for i in range(int(largo // 2) + 2):
+            t = min(1.0, i * 2.0 / largo) if largo else 1.0
+            self.mapa.visitar(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+
+    def _caminar_tiempo(self, segundos: float) -> bool:
+        """Mantiene la W `segundos` sin leer nada (mirando solo si lo mandan a frenar). False si abortaron."""
+        self._teclas({"w"})
+        try:
+            falta = segundos
+            while falta > 1e-6:
+                if self.abortar():
+                    return False
+                paso = min(0.5, falta)
+                self.dormir(paso)
+                falta -= paso
+        finally:
+            self.soltar_todo()
+        return True
+
+    def _ir_directo(self, destino: Punto, tolerancia: float, tiempo_max: float, rondas: int = 4) -> str:
+        """Camino despejado: la ruta se calcula ANTES de moverse y se recorre sin medir todo el tiempo.
+
+        Con la posición actual y el destino saca el rumbo y cuánto caminar (distancia / velocidad calibrada),
+        gira una vez y camina con la W sostenida, midiendo la posición UNA vez por tramo: el primero es corto (un
+        giro nunca es exacto), el resto es el camino que falta. Si quedó lejos, un tramo de corrección con la velocidad ya medida; si quedó cerca, termina (no gira ni vuelve).
+        'llego', 'abortado', 'sin_posicion', 'timeout' o 'trabado_directo' (no avanzó: lo resuelve `_ir_recto`)."""
+        inicio = self.reloj()
+        pos = self._leer_estable()
+        if pos is None:
+            return "sin_posicion"
+        cerca = tolerancia * 1.5                                # después del 1.er tramo, a esto o menos se da por llegado
+        for ronda in range(rondas):
+            v = (destino[0] - pos[0], destino[1] - pos[1])
+            dist = _norma(v)
+            if dist <= tolerancia or (ronda > 0 and dist <= cerca):
+                return "llego"
+            if self.reloj() - inicio > tiempo_max:
+                return "timeout"
+            if self.rumbo is None or self.reloj() - self._t_rumbo > 15.0:      # rumbo viejo: se mide con un paso corto
+                if not self._caminar_tiempo(0.8):
+                    return "abortado"
+                self.dormir(0.15)
+                b = self._leer_estable()
+                if b is None:
+                    return "sin_posicion"
+                self._visitar_tramo(pos, b)
+                mov = (b[0] - pos[0], b[1] - pos[1])
+                if _norma(mov) < 2.0:
+                    return "trabado_directo"
+                self.rumbo, self._t_rumbo, pos = _angulo(mov), self.reloj(), b
+                v = (destino[0] - pos[0], destino[1] - pos[1])
+                dist = _norma(v)
+                if dist <= tolerancia:
+                    return "llego"
+            rumbo_buscado = _angulo(v)
+            error = _envolver(rumbo_buscado - self.rumbo)
+            rumbo_previo, giro_pedido = self.rumbo, 0.0
+            if abs(error) > math.radians(3):
+                self._girar(error)
+                giro_pedido = error
+            tiempo = min(12.0, max(0.4, (dist - (0 if ronda == 0 else tolerancia * 0.5)) / self.velocidad))
+            if ronda == 0 and dist > 25:
+                tiempo *= 0.35        # el giro nunca es exacto: un primer tramo corto, se mide una vez y se reapunta
+            if not self._caminar_tiempo(tiempo):
+                return "abortado"
+            self.dormir(0.2)
+            nueva = self._leer_estable()
+            if nueva is None:
+                return "sin_posicion"
+            self._visitar_tramo(pos, nueva)
+            mov = (nueva[0] - pos[0], nueva[1] - pos[1])
+            hecho = _norma(mov)
+            if hecho < max(2.0, self.velocidad * tiempo * 0.3):
+                return "trabado_directo"
+            real = _angulo(mov)
+            if abs(giro_pedido) > math.radians(25):             # cuánto giró de verdad vs. cuánto se pidió: se aprende
+                ratios = [(_envolver(real - rumbo_previo) + k * 2 * math.pi) / giro_pedido for k in (-1, 0, 1)]
+                ratios = [r for r in ratios if 0.5 <= r <= 2.0]
+                if ratios:
+                    self.giro_d *= min(ratios, key=lambda r: abs(r - 1))
+            self.rumbo, self._t_rumbo = real, self.reloj()                  # el rumbo real, medido
+            self.velocidad = 0.5 * self.velocidad + 0.5 * hecho / (tiempo + 0.2)
+            pos = nueva
+        return "llego" if _norma((destino[0] - pos[0], destino[1] - pos[1])) <= cerca else "trabado_directo"
+
+    def _ir_recto(self, destino: Punto, tolerancia: float = 6.0, tiempo_max: float = 90.0, max_trabas: int = 4) -> str:
+        """Camina en línea recta hasta `destino`, corrigiendo el rumbo; no rodea zonas (eso es `ir_a`)."""
+        pos = self._leer_estable()
+        if pos is None:
+            return "sin_posicion"
+        zona = self.ruta_cruza_zona(pos, destino)
+        if zona:
+            self.avisar(f"La ruta recta cruza «{zona}»: no salgo.")
+            return "ruta_prohibida"
+        if (self.velocidad > 0 and _norma((destino[0] - pos[0], destino[1] - pos[1])) > tolerancia + 3
+                and self._despejado(pos, destino) and not self._hay_alguien_cerca()):
+            r = (self._ir_guiado(destino, tolerancia, tiempo_max) if self.teclas_marcha and self.giro_marcha
+                 else self._ir_directo(destino, tolerancia, tiempo_max))
+            if r != "trabado_directo":
+                return r
+            self.avisar("El camino directo no avanza: sigo con el modo de corrección.")
+        inicio, trabas, esperas = self.reloj(), 0, 0
+        try:
+            while True:
+                if self.abortar():
+                    return "abortado"
+                if self.reloj() - inicio > tiempo_max:
+                    return "timeout"
+                pos = self._leer_estable(8)
+                if pos is None:
+                    return "sin_posicion"
+                if self.mapa:
+                    self.mapa.visitar(*pos)
+                v = (destino[0] - pos[0], destino[1] - pos[1])
+                dist = _norma(v)
+                if dist <= tolerancia:
+                    return "llego"
+                u = (v[0] / dist, v[1] / dist)
+                seg = 0.9 if dist > 30 else 0.5
+                # camino despejado: tramos largos con la W sostenida (menos frena-arranca, más natural)
+                libre = (self.velocidad > 0 and dist > 14 and self._despejado(pos, destino)
+                         and not self._hay_alguien_cerca())
+                if libre:
+                    seg = min(4.0, max(0.9, (dist - tolerancia) / self.velocidad * 0.85))
+                zona = self.ruta_cruza_zona(pos, (pos[0] + u[0] * self.velocidad * (seg + 0.3),
+                                                  pos[1] + u[1] * self.velocidad * (seg + 0.3)))
+                if zona:
+                    self.avisar(f"Me frené: el próximo tramo entra en «{zona}».")
+                    return "ruta_prohibida"
+                error = _envolver(_angulo(v) - self.rumbo)
+                if abs(error) > math.radians(6 if libre else 14):
+                    self._girar(error)
+                r = self._avanzar(seg)
+                if r is None or r[1] is None:
+                    return "sin_posicion"
+                mov = (r[1][0] - r[0][0], r[1][1] - r[0][1])
+                if _norma(mov) >= max(1.5, self.velocidad * seg * 0.3):
+                    self.rumbo = _angulo(mov)          # rumbo real, medido
+                    continue
+                if self._hay_alguien_cerca():
+                    esperas += 1
+                    self.avisar(f"Trabado por mob en {pos} ({esperas}/{self.max_esperas_mob}): no marco bloqueo, espero y reintento.")
+                    if esperas >= self.max_esperas_mob:
+                        return "trabado_por_mob"
+                    self.dormir(self.espera_mob)
+                    continue
+                trabas += 1
+                if self.mapa:
+                    self.mapa.bloquear(pos[0] + u[0] * 6, pos[1] + u[1] * 6)
+                self.avisar(f"Trabado en {pos} ({trabas}/{max_trabas}): giro y rodeo.")
+                if trabas >= max_trabas:
+                    return "trabado"
+                self._girar(math.radians(75) * (1 if trabas % 2 else -1))
+                self._mantener({"w"}, 1.0)
+        finally:
+            self.soltar_todo()
