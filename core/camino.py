@@ -373,6 +373,50 @@ class Camino:
         self._teclas({"w"} if con_w else set())
         self.rumbo = _envolver(self.rumbo + math.copysign(tiempo * abs(self.giro_marcha), radianes))
 
+    def _frenado(self, tolerancia: float) -> float:
+        """Distancia al destino desde la que se frena a pulsos: la tolerancia más lo que se avanza mientras la lectura
+        llega (la posición leída ya es vieja, ~1 s a 6 u/s) y se decide."""
+        return tolerancia + max(self.velocidad, 1.0) * 2.2
+
+    def _aproximar(self, destino: Punto, tolerancia: float, tiempo_max: float) -> str:
+        """Último tramo a pulsos: suelta la W, lee y camina solo lo que falta (con margen). La lectura tarda ~1 s y a 6 u/s
+        eso son 6 u de más: con la W apretada se pasaba de largo, chocaba con la roca y daba vueltas.
+        'llego', 'abortado', 'sin_posicion', 'timeout' o 'trabado_directo'."""
+        inicio, sin_avance, previa, pulso = self.reloj(), 0, None, None
+        self.soltar_todo()
+        for _ in range(12):
+            if self.abortar():
+                return "abortado"
+            if self.reloj() - inicio > tiempo_max:
+                return "timeout"
+            self.dormir(0.15)
+            p = self._leer_estable()
+            if p is None:
+                return "sin_posicion"
+            if self.mapa:
+                self.mapa.visitar(*p)
+            if previa is not None and pulso:               # lo que avanzó el último pulso da el rumbo real
+                mov = (p[0] - previa[0], p[1] - previa[1])
+                if _norma(mov) < 1.0:
+                    sin_avance += 1
+                    if sin_avance >= 2:
+                        return "trabado_directo"
+                else:
+                    sin_avance = 0
+                    self.rumbo, self._t_rumbo = _angulo(mov), self.reloj()
+            v = (destino[0] - p[0], destino[1] - p[1])
+            dist = _norma(v)
+            if dist <= tolerancia:
+                return "llego"
+            err = _envolver(_angulo(v) - self.rumbo)
+            if abs(err) > math.radians(12):
+                self._girar_marcha(err)
+            pulso = min(0.8, max(0.2, 0.7 * (dist - tolerancia * 0.8) / max(self.velocidad, 1.0)))
+            previa = p
+            if not self._caminar_tiempo(pulso):
+                return "abortado"
+        return "trabado_directo"
+
     def _ir_guiado(self, destino: Punto, tolerancia: float, tiempo_max: float) -> str:
         """Camino despejado con Q/E: gira hacia el destino y camina con la W SIEMPRE apretada, corrigiendo el rumbo
         con toques cortos de Q/E (como se juega a mano), sin frenar. Lee la posición cada ~0,5 s solo para saber
@@ -422,6 +466,8 @@ class Camino:
                 if dist > mejor + 2.5 and mejor <= tolerancia * 2.5:
                     return "llego"
                 mejor = min(mejor, dist)
+                if dist <= self._frenado(tolerancia):          # cerca: el resto, a pulsos, para no pasarse
+                    return self._aproximar(destino, tolerancia, tiempo_max - (self.reloj() - inicio))
                 t0, p0 = historia[0]
                 if self.reloj() - t0 < 0.9:
                     continue
@@ -503,6 +549,8 @@ class Camino:
                 if dist > mejor + 2.5 and mejor <= tolerancia * 2.5:
                     return "llego"
                 mejor = min(mejor, dist)
+                if dist <= self._frenado(tolerancia):          # cerca: el resto, a pulsos, para no pasarse
+                    return self._aproximar(destino, tolerancia, tiempo_max - (self.reloj() - inicio))
                 while i < len(ruta) - 1 and _norma((ruta[i][0] - p[0], ruta[i][1] - p[1])) <= max(tolerancia, 6.0):
                     i += 1                                     # pasó cerca de un punto intermedio: sigue sin frenar
                 t0, p0 = historia[0]

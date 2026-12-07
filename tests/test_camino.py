@@ -349,7 +349,7 @@ def test_guiado_camina_con_la_w_siempre_apretada_y_corrige_con_q_e_sin_frenar():
     antes, recorrido0 = len(pulsos), m.recorrido
     assert c.ir_a((200, 770), tolerancia=4, tiempo_max=60) == "llego"
     assert math.hypot(m.pos[0] - 200, m.pos[1] - 770) <= 6
-    assert len(pulsos) - antes <= 2, f"{len(pulsos) - antes} arranques de W"      # no frena entre correcciones
+    assert len(pulsos) - antes <= 6, f"{len(pulsos) - antes} arranques de W"      # no frena entre correcciones (solo al llegar, a pulsos)
     assert m.recorrido - recorrido0 <= math.hypot(100, 30) * 1.4
     assert not m.teclas
 
@@ -389,3 +389,36 @@ def test_una_recta_pegada_a_la_zona_replanifica_en_vez_de_rendirse():
     assert c.ir_a((180.0, 780.0), tolerancia=4, tiempo_max=120) == "llego"
     assert math.hypot(m.pos[0] - 180, m.pos[1] - 780) <= 9
     assert not mapa.en_zona_prohibida(*m.pos)
+
+
+class MundoLento(MundoConRecorrido):
+    """Como el juego real: la lectura de la posición tarda y llega vieja, con el personaje ya más adelante."""
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.minima = float("inf")
+        self.meta = (0.0, 0.0)
+
+    def dormir(self, s):
+        super().dormir(s)
+        self.minima = min(self.minima, math.hypot(self.pos[0] - self.meta[0], self.pos[1] - self.meta[1]))
+
+    def leer(self):
+        p = super().leer()
+        self.dormir(0.8)
+        return p
+
+
+def test_no_se_pasa_de_largo_ni_choca_con_el_destino_aunque_la_lectura_tarde():
+    # Con la W apretada y una lectura de ~1 s a 6 u/s, el personaje llegaba hasta encima de la veta.
+    for humano in (False, True):
+        m = MundoLento(pos=(100, 800), rumbo=0, vel=6.0)
+        m.meta = (160.0, 800.0)
+        c = _listo(m, Mapa("t"))
+        assert c.calibrar_marcha()
+        c.humano = humano
+        c._t_rumbo = c.reloj()
+        m.minima = float("inf")
+        assert c.ir_a(m.meta, tolerancia=4, tiempo_max=90) == "llego", f"humano={humano}"
+        assert m.minima >= 1.5, f"humano={humano}: llegó a {m.minima:.1f} u del destino"
+        assert not m.teclas

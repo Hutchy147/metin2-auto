@@ -512,8 +512,8 @@ class Bot:
                         abortar=lambda: run.stop.is_set() or not game_focused(), avisar=avisar)
         camino.humano = bool(cfg.get("caminar_humano", True))   # pure pursuit con deriva; false = el modo de siempre
         self._radar_ctx = {"radar": radar}
-        llegada = float(cfg.get("llegada", 4))      # pegado a la veta: hay que estar al lado para minar
-        parada = float(cfg.get("parada", 5))        # se frena a estas unidades ANTES de la veta: encima de la roca el clic no entra
+        llegada = float(cfg.get("llegada", 3))      # pegado a la veta: hay que estar al lado para minar
+        parada = float(cfg.get("parada", 3))        # se frena a estas unidades ANTES de la veta: encima de la roca el clic no entra
 
         def punto_de_parada(v) -> tuple:
             """El punto a `parada` unidades de la veta, sobre la línea desde donde está el personaje."""
