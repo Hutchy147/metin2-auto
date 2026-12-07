@@ -18,6 +18,7 @@ from typing import Any, Callable, Dict, Optional
 
 import keyboard
 
+from auto_m2.guardia import registrar_parada
 from core.config import BASE_DIR, TEMPLATES_DIR
 from core.detection import load_template, match_template
 from core.vitals import read_bar
@@ -192,6 +193,7 @@ class Vigia:
                 if ev["id"] in STOP_EVENTS:
                     modo_id = getattr(self.bot, "active_id", None)
                     if self.bot:
+                        registrar_parada(f"vigía: el personaje {STOP_EVENTS[ev['id']]}", getattr(self.bot, "active", None))
                         self.bot.stop()  # primero cortar: en el respawn no tiene que seguir tirando teclas
                     self.guardar_captura(_frame, ev["id"])
                     self.avisar(ev["id"], f"🛑 Frené el automatizador: tu personaje {STOP_EVENTS[ev['id']]}.",

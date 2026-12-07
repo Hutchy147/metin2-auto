@@ -25,6 +25,7 @@ import keyboard
 
 from core import windows
 from auto_m2 import vigia as vigia_mod
+from auto_m2.guardia import Guardia, registrar_parada
 from core.config import BASE_DIR, load_config, update_config_keys
 
 log = logging.getLogger("automatizador")
@@ -70,6 +71,8 @@ MODES = {
 
 HOTKEYS = {mode.hotkey: mode_id for mode_id, mode in MODES.items()}
 STOP_HOTKEY = "0"
+# Corta todo, suelta las teclas y anota la causa (se cambia con `guardia.tecla_panico` en config.json).
+PANICO_HOTKEY = "pause"
 # Guarda una muestra de la pantalla del juego (ver core/samples.py).
 SAMPLE_HOTKEY = str(load_config().get("sample_hotkey", "f10")).lower()
 
@@ -78,8 +81,20 @@ def game_hwnd() -> Optional[int]:
     return windows.find_window(GAME_WINDOW) if GAME_WINDOW else None
 
 
+# Teclas que el bot dejó apretadas: el guardia las suelta si algo se cuelga (ver auto_m2/guardia.py).
+_APRETADAS: set = set()
+_APRETADAS_LOCK = threading.Lock()
+
+
+def apretadas() -> set:
+    with _APRETADAS_LOCK:
+        return set(_APRETADAS)
+
+
 def key_down(key: str) -> None:
     vigia_mod.marcar_envio()
+    with _APRETADAS_LOCK:
+        _APRETADAS.add(key)
     if BACKGROUND:
         windows.post_key(game_hwnd(), key, True)
     else:
@@ -92,6 +107,17 @@ def key_up(key: str) -> None:
         windows.post_key(game_hwnd(), key, False)
     else:
         keyboard.release(key)
+    with _APRETADAS_LOCK:
+        _APRETADAS.discard(key)
+
+
+def soltar_todo() -> None:
+    """Suelta toda tecla que el bot haya apretado y no soltó (W/A/D/Q/E, espacio...)."""
+    for k in apretadas():
+        try:
+            key_up(k)
+        except Exception:
+            log.exception("No pude soltar %r", k)
 
 
 def game_focused() -> bool:
@@ -646,6 +672,23 @@ class Bot:
         self._run = None
         self._release("space")
 
+    def parar(self, causa: str) -> None:
+        """Corte de seguridad: anota la causa, frena, suelta todas las teclas y avisa."""
+        registrar_parada(causa, self.active)
+        self.stop()
+        soltar_todo()
+        if self.vigia:
+            self.vigia.avisar("guardia", f"🛑 Frené el automatizador: {causa}.", cooldown=0, grave=True)
+
+    def panico(self) -> None:
+        """Hotkey de pánico: lo mismo que `frenar` (que además apaga el auto caza), con causa anotada."""
+        registrar_parada("pánico (hotkey)", self.active)
+        soltar_todo()
+        self.frenar()
+        soltar_todo()
+        if self.vigia:
+            self.vigia.avisar("guardia", "🛑 Pánico: frené todo.", cooldown=0, grave=True)
+
 
 # -- HUD ----------------------------------------------------------------------
 
@@ -818,6 +861,17 @@ def main() -> None:
     for key, mode_id in HOTKEYS.items():
         keyboard.add_hotkey(key, bot.toggle, args=(mode_id,))
     keyboard.add_hotkey(STOP_HOTKEY, bot.frenar)
+    cfg_guardia = cfg.get("guardia") if isinstance(cfg.get("guardia"), dict) else {}
+    guardia = None
+    if cfg_guardia.get("activo", True):
+        panico = str(cfg_guardia.get("tecla_panico", PANICO_HOTKEY)).lower()
+        keyboard.add_hotkey(panico, bot.panico)
+        guardia = Guardia(activo=lambda: bot.active_id, es_radar=lambda i: MODES[i].radar, foco=game_focused,
+                          apretadas=apretadas, soltar=soltar_todo, parar=bot.parar,
+                          periodo=float(cfg_guardia.get("periodo", 0.5)), lecturas=int(cfg_guardia.get("lecturas", 2)),
+                          gracia=float(cfg_guardia.get("gracia", 10.0)))
+        guardia.iniciar()
+        log.info("Guardia activo · %s → pánico.", panico.upper())
     sample_requested = threading.Event()
     keyboard.add_hotkey(SAMPLE_HOTKEY, sample_requested.set)
     teclas = " · ".join(f"{m.hotkey} → {m.name}" for m in sorted(MODES.values(), key=lambda m: m.hotkey))
@@ -826,7 +880,10 @@ def main() -> None:
     try:
         create_hud(bot, sample_requested).mainloop()
     finally:
+        if guardia:
+            guardia.cerrar()
         bot.stop()
+        soltar_todo()
         keyboard.unhook_all_hotkeys()
 
 
