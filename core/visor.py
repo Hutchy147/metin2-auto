@@ -36,6 +36,10 @@ class Visor:
         self.lock = lock or contextlib.nullcontext()
         self.pos: Optional[Tuple[int, int]] = None
         self.grabando = False
+        self.trazado: List[Tuple[float, float]] = []   # ruta trazada por el bot (desde `ruta_desde` hasta la veta)
+        self.ruta_desde: Optional[Tuple[float, float]] = None
+        self.veta: Optional[Tuple[float, float]] = None
+        self.ruta_texto = ""
         self.mensaje, self.mensaje_t = "", 0.0
         self.escala, self.alpha = 3.0, 0.85
         self.cx = self.cy = 0.0
@@ -68,9 +72,9 @@ class Visor:
         if m is not None and getattr(m, "cuenta", None) is not None and m.cuenta.size:
             xs += [m.x0, m.x0 + m.cuenta.shape[1]]
             ys += [m.y0, m.y0 + m.cuenta.shape[0]]
-        if self.pos:
-            xs.append(self.pos[0])
-            ys.append(self.pos[1])
+        for q in ([self.pos] if self.pos else []) + list(self.trazado) + ([self.veta] if self.veta else []):
+            xs.append(q[0])
+            ys.append(q[1])
         if not xs:
             self.cx, self.cy, self.escala = 0.0, 0.0, 3.0
             return
@@ -237,6 +241,17 @@ class Visor:
                 cv2.line(lienzo, pts[-1], self.pantalla(*self.cursor), (0, 160, 190), 1)
             for p in pts:
                 cv2.circle(lienzo, p, 4, (0, 220, 255), -1)
+        ruta, desde, veta = list(self.trazado), self.ruta_desde, self.veta
+        if ruta and desde:                                       # la línea que va a seguir el bot
+            pts = [self.pantalla(*q) for q in [desde] + ruta]
+            cv2.polylines(lienzo, [np.array(pts, np.int32)], False, (0, 0, 0), 5)
+            cv2.polylines(lienzo, [np.array(pts, np.int32)], False, (255, 0, 255), 2)
+            for q in pts[1:-1]:
+                cv2.circle(lienzo, q, 4, (255, 0, 255), -1)
+        if veta:                                                 # la veta: una cruz amarilla
+            v = self.pantalla(*veta)
+            cv2.drawMarker(lienzo, v, (0, 0, 0), cv2.MARKER_TILTED_CROSS, 16, 4)
+            cv2.drawMarker(lienzo, v, (0, 255, 255), cv2.MARKER_TILTED_CROSS, 16, 2)
         if self.pos:
             p = self.pantalla(*self.pos)
             cv2.circle(lienzo, p, 5, (255, 255, 255), -1)
@@ -247,7 +262,9 @@ class Visor:
         with self.lock:
             resumen = self.mapa.resumen()
         cv2.putText(barra, resumen[:100], (6, 16), 0, 0.45, (230, 230, 230), 1)
-        if self.mensaje and time.time() - self.mensaje_t < 5:
+        if self.ruta_texto and self.trazado:
+            txt, col = self.ruta_texto, (255, 0, 255)
+        elif self.mensaje and time.time() - self.mensaje_t < 5:
             txt, col = self.mensaje, (0, 200, 255)
         elif self.poligono:
             txt, col = f"Zona en curso: {len(self.poligono)} vértices · Enter cierra · clic der. saca uno · Esc cancela", (0, 220, 255)

@@ -461,3 +461,76 @@ def test_sin_medidor_o_sin_giro_medible_deja_la_calibracion_como_estaba():
     assert not c.calibrar_giro_imagen()
     c.medir_giro = lambda t, s: None
     assert not c.calibrar_giro_imagen() and c.giro_d == antes
+
+
+# ---- ruta primero, después el viaje (W + Q/E) ------------------------------------------------------
+
+def _viajero(m, mapa, pos, **kw):
+    c = camino(m, mapa, **kw)
+    assert c.calibrar() and c.calibrar_marcha()
+    m.pos, m.rumbo = list(pos), 0.0                  # la calibración mueve al personaje: se lo vuelve a poner
+    c.rumbo, c._t_rumbo = 0.0, c.reloj()
+    c.ruta_primero = True
+    c.humano = True
+    c.azar = __import__("random").Random(7)
+    return c
+
+
+class _SinAD(Mundo):
+    """Anota si alguna vez se apretó A o D, y las posiciones donde ya se movió."""
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.usadas, self.moviendo_desde = set(), None
+    def apretar(self, t):
+        self.usadas.add(t)
+        if t == "w" and self.moviendo_desde is None:
+            self.moviendo_desde = self.t
+        super().apretar(t)
+
+
+def test_traza_y_muestra_la_ruta_antes_de_apretar_la_primera_tecla():
+    mapa = _portal()
+    m = _SinAD(pos=(100, 800), rumbo=0)
+    c = _viajero(m, mapa, (100, 780))
+    m.usadas.clear(); m.moviendo_desde = None
+    vistas = []
+    c.espera_ruta = 2.0
+    c.al_planear = lambda pos, ruta: vistas.append((m.t, pos, list(ruta), set(m.usadas)))
+    assert c.ir_a((180, 780), tolerancia=4, tiempo_max=120) == "llego"
+    assert vistas, "no se mostró la ruta"
+    t_ruta, pos, ruta, teclas_antes = vistas[0]
+    assert ruta and ruta[-1] == (180, 780)
+    assert not teclas_antes, f"ya había apretado {teclas_antes} antes de mostrar la ruta"
+    assert m.moviendo_desde >= t_ruta + 2.0 - 1e-6, "arrancó sin esperar a que se vea la ruta"
+    assert not (m.usadas & {"a", "d"}), f"usó {m.usadas & {'a', 'd'}}: solo W y Q/E"
+    assert not mapa.en_zona_prohibida(*m.pos)
+
+
+def test_rodea_la_zona_con_w_y_q_e_sin_recalcular_en_el_camino():
+    mapa = _portal()
+    m = _SinAD(pos=(100, 800), rumbo=0)
+    c = _viajero(m, mapa, (100, 780))
+    n = []
+    c.al_planear = lambda pos, ruta: n.append(len(ruta))
+    assert c.ir_a((180, 780), tolerancia=4, tiempo_max=120) == "llego"
+    assert len(n) == 1, f"recalculó la ruta {len(n)} veces"
+    assert len(n) and n[0] >= 2
+
+
+def test_si_arranca_dentro_de_una_zona_sale_y_vuelve_a_empezar():
+    mapa = _portal()
+    m = _SinAD(pos=(100, 780), rumbo=0)
+    c = _viajero(m, mapa, (140, 780))               # en el medio del portal
+    m.usadas.clear()
+    assert mapa.en_zona_prohibida(*m.pos)
+    assert c.ir_a((200, 780), tolerancia=4, tiempo_max=120) == "llego"
+    assert not (m.usadas & {"a", "d"})
+
+
+def test_sin_calibrar_q_e_no_camina():
+    m = Mundo(pos=(100, 800), rumbo=0)
+    c = camino(m, Mapa("t"))
+    assert c.calibrar()
+    c.ruta_primero = True
+    inicio = list(m.pos)
+    assert c.ir_a((200, 800)) == "sin_calibrar" and m.pos == inicio

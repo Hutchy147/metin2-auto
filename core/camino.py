@@ -58,6 +58,12 @@ class Camino:
         self._presionadas: Set[str] = set()
         # Caminar «humano» (ver _ir_humano): apunta a un punto adelantado de la ruta, con deriva en el rumbo.
         self.humano = False
+        # «Ruta primero» (ver viajar): se traza la ruta entera, se muestra, y recién ahí se camina con W + Q/E.
+        self.ruta_primero = False
+        self.al_planear: Optional[Callable[[Optional[Punto], List[Punto]], None]] = None   # (pos, ruta): para dibujarla
+        self.espera_ruta = 0.0                  # segundos que la ruta queda a la vista antes de arrancar
+        self.margen_atajo = 3.0                 # unidades que un atajo de la ruta deja a las esquinas de las zonas
+        self.max_reinicios = 3                  # veces que se vuelve a empezar (zona prohibida, traba)
         self.medir_giro: Optional[Callable[[str, float], Optional[float]]] = None   # (tecla, segundos) → rad girados (+ como D)
         self.azar = random.Random()
         self.viento_rad = 0.45                  # amplitud de la deriva del rumbo (rad); ~6 u de desvío cada 100
@@ -255,7 +261,7 @@ class Camino:
         out, ancla, i = [], a, 0
         while i < len(pts):
             j = len(pts) - 1
-            while j > i and (self.ruta_cruza_zona(ancla, pts[j]) or not self._despejado(ancla, pts[j], 3.0)):
+            while j > i and (self.ruta_cruza_zona(ancla, pts[j]) or not self._despejado(ancla, pts[j], self.margen_atajo)):
                 j -= 1                                      # el atajo no puede rozar una esquina: margen de 3 unidades
             out.append(pts[j])
             ancla, i = pts[j], j + 1
@@ -267,6 +273,8 @@ class Camino:
         Si la recta cruza una zona prohibida, rodea por la ruta que planifica; si no hay rodeo, 'ruta_prohibida'."""
         if self.rumbo is None:
             return "sin_calibrar"
+        if self.ruta_primero:
+            return self.viajar(destino, tolerancia, tiempo_max)
         pos = self._leer_estable()
         if pos is None:
             return "sin_posicion"
@@ -409,6 +417,97 @@ class Camino:
         self._teclas({"w"} if con_w else set())
         self.rumbo = _envolver(self.rumbo + math.copysign(tiempo * abs(self.giro_marcha), radianes))
 
+    def _marcha_lista(self) -> bool:
+        return bool(self.teclas_marcha and abs(self.giro_marcha) > 1e-6 and self.velocidad > 0 and self.rumbo is not None)
+
+    def viajar(self, destino: Punto, tolerancia: float = 6.0, tiempo_max: float = 90.0) -> str:
+        """Ruta primero, después el viaje. Traza la ruta ENTERA (A* con las zonas prohibidas), se la pasa a `al_planear`
+        para que se dibuje, espera `espera_ruta` s y recién ahí camina con la W apretada y Q/E para girar (nada de A/D,
+        nada de recalcular en el camino). Si entra en una zona prohibida o se traba, sale, y vuelve a empezar desde
+        donde quedó (hasta `max_reinicios` veces).
+        'llego', 'ruta_prohibida', 'trabado', 'sin_posicion', 'timeout', 'abortado' o 'sin_calibrar'."""
+        if not self._marcha_lista():
+            self.avisar("Falta calibrar W + Q/E: no camino.")
+            return "sin_calibrar"
+        inicio, resultado = self.reloj(), "trabado"
+        for intento in range(self.max_reinicios + 1):
+            if self.abortar():
+                return "abortado"
+            pos = self._leer_estable()
+            if pos is None:
+                return "sin_posicion"
+            if _norma((destino[0] - pos[0], destino[1] - pos[1])) <= tolerancia:
+                return "llego"
+            if self._prohibida_en(pos):
+                self.avisar(f"Estoy dentro de «{self._prohibida_en(pos)}»: salgo antes de seguir.")
+                if not self._salir_de_zona(pos):
+                    return "ruta_prohibida"
+                pos = self._leer_estable()
+                if pos is None:
+                    return "sin_posicion"
+            ruta = self._trazar(pos, destino)
+            if self.al_planear:
+                try:
+                    self.al_planear(pos, ruta or [])
+                except Exception:        # el dibujo nunca debe frenar el viaje
+                    pass
+            if not ruta:
+                self.avisar("No encuentro una ruta que evite las zonas prohibidas: no salgo.")
+                return "ruta_prohibida"
+            self.avisar(f"Ruta lista: {len(ruta)} tramo{'s' if len(ruta) != 1 else ''}, "
+                        f"{sum(_norma((b[0] - a[0], b[1] - a[1])) for a, b in zip([pos] + ruta, ruta)):.0f} u."
+                        + (f" Arranco en {self.espera_ruta:.0f} s." if self.espera_ruta else ""))
+            falta = self.espera_ruta
+            while falta > 1e-6:                  # la ruta queda a la vista; se puede abortar mientras tanto
+                if self.abortar():
+                    return "abortado"
+                paso = min(0.25, falta)
+                self.dormir(paso)
+                falta -= paso
+            resultado = self._ir_humano(ruta, tolerancia, tiempo_max - (self.reloj() - inicio))
+            self.soltar_todo()
+            if resultado in ("llego", "abortado", "timeout", "sin_posicion"):
+                return resultado
+            self.avisar(f"El viaje terminó en «{resultado}»: vuelvo a empezar desde donde quedé ({intento + 1}/{self.max_reinicios}).")
+            if resultado == "trabado_directo" and self.mapa:
+                p = self._leer_estable()
+                if p is not None and self.rumbo is not None:
+                    self.mapa.bloquear(p[0] + math.cos(self.rumbo) * 5, p[1] + math.sin(self.rumbo) * 5)
+        return "ruta_prohibida" if resultado == "ruta_prohibida" else "trabado"
+
+    def _trazar(self, a: Punto, b: Punto) -> Optional[List[Punto]]:
+        """La ruta de `a` a `b`: recta si está despejada, si no la del planificador. None si no hay."""
+        if not self.mapa:
+            return [b]
+        if not self.ruta_cruza_zona(a, b) and self._despejado(a, b, 4.0):
+            return [b]
+        try:
+            for margen in (7.0, 5.0, 3.0):         # con la deriva del rumbo, cuanto más lejos de las esquinas mejor
+                self.margen_atajo = margen
+                ruta = self.planificar(a, b)
+                if ruta and all(self._despejado(x, y, min(margen, 4.0)) for x, y in zip([a] + ruta, ruta)):
+                    return ruta
+            return self.planificar(a, b)
+        finally:
+            self.margen_atajo = 3.0
+
+    def _salir_de_zona(self, pos: Punto) -> bool:
+        """Sale de una zona prohibida por el camino más corto al exterior (gira con Q/E y camina con la W)."""
+        for radio in (3.0, 5.0, 8.0, 12.0, 18.0, 26.0):
+            candidatos = []
+            for k in range(16):
+                ang = k * math.pi / 8
+                q = (pos[0] + math.cos(ang) * radio, pos[1] + math.sin(ang) * radio)
+                if not self._prohibida_en(q) and not self.ruta_cruza_zona(q, (q[0] + math.cos(ang) * 3, q[1] + math.sin(ang) * 3)):
+                    candidatos.append((abs(_envolver(ang - (self.rumbo or 0.0))), q))   # el que menos obliga a girar
+            if candidatos:
+                _, q = min(candidatos)
+                r = self._ir_humano([q], 3.0, 25.0, permitir_zona=True)
+                self.soltar_todo()
+                p = self._leer_estable()
+                return r in ("llego",) or (p is not None and not self._prohibida_en(p))
+        return False
+
     def _frenado(self, tolerancia: float) -> float:
         """Distancia al destino desde la que se frena a pulsos: la tolerancia más lo que se avanza mientras la lectura
         llega (la posición leída ya es vieja, ~1 s a 6 u/s) y se decide."""
@@ -537,7 +636,7 @@ class Camino:
             actual = ruta[k]
         return ruta[-1]
 
-    def _ir_humano(self, ruta: List[Punto], tolerancia: float, tiempo_max: float) -> str:
+    def _ir_humano(self, ruta: List[Punto], tolerancia: float, tiempo_max: float, permitir_zona: bool = False) -> str:
         """Camina la ruta como una persona con el teclado: la W sigue apretada de punta a punta (también al pasar por
         los puntos intermedios) y el rumbo se corrige hacia un punto ADELANTADO de la ruta (pure pursuit), con una deriva
         suave y una zona muerta variable, no con giros exactos a intervalos fijos. A veces suelta la W un instante.
@@ -606,8 +705,10 @@ class Camino:
                 # Deriva del rumbo (la idea de WindMouse aplicada al ángulo): ruido suave que se apaga al llegar.
                 amortiguar = min(1.0, dist / 14.0)
                 viento = viento / s3 + self.azar.uniform(-1.0, 1.0) * self.viento_rad * amortiguar / s5
+                if self.mapa and not self._despejado(p, objetivo, 5.0):
+                    viento = 0.0                               # pegado a una zona la deriva no se usa: es lo que lo metía adentro
                 apuntado = _envolver(_angulo((objetivo[0] - p[0], objetivo[1] - p[1])) + viento - real)
-                if self.mapa:                                  # nunca hacia una zona prohibida
+                if self.mapa and not permitir_zona:            # nunca hacia una zona prohibida (salvo para salir de una)
                     adelante = (p[0] + math.cos(real) * self.velocidad * 0.9, p[1] + math.sin(real) * self.velocidad * 0.9)
                     zona = self.ruta_cruza_zona(p, adelante)
                     if zona:

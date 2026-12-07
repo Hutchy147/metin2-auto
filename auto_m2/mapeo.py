@@ -50,6 +50,13 @@ class Mapeador:
         self.visor.mensaje, self.visor.mensaje_t = txt, self.mensaje_t
         self.avisar(txt)
 
+    def mostrar_ruta(self, desde, ruta, veta=None, texto: str = "") -> None:
+        """Deja la ruta del bot a la vista en el visor (línea magenta hasta la veta). Lista vacía = la borra."""
+        v = self.visor
+        v.trazado, v.ruta_desde, v.ruta_texto = [tuple(p) for p in ruta], desde, texto
+        if veta is not None:
+            v.veta = veta
+
     # -- lo que pasa con cada posición leída ---------------------------------
 
     def terreno(self, pos: Tuple[int, int], frame) -> None:

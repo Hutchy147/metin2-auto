@@ -487,8 +487,12 @@ class Bot:
         mapa = Mapa.cargar(ruta_mapa, mapa_nombre)
         traza: list = []      # (segundos, posición, teclas apretadas) de cada lectura al caminar: sesión/camino_*.csv
 
+        mapeador = None       # el visor del mapa (ventana «Mapa»): muestra la ruta antes de caminarla
+
         def leer_con_traza():
             p = leer_posicion(cap.capture())
+            if mapeador is not None and p is not None:
+                mapeador.pos = p
             traza.append((round(time.monotonic(), 2), p, "+".join(sorted(apretadas()))))
             return p
 
@@ -527,6 +531,22 @@ class Bot:
 
         camino.medir_giro = medir_giro
         camino.humano = bool(cfg.get("caminar_humano", True))   # pure pursuit con deriva; false = el modo de siempre
+        # Ruta primero: se traza entera, se ve en el visor y recién ahí se camina con W + Q/E (sin A/D, sin recalcular).
+        camino.ruta_primero = bool(cfg.get("ruta_primero", True))
+        camino.espera_ruta = float(cfg.get("espera_ruta", 2.5))
+        if cfg.get("visor", True):
+            from auto_m2.mapeo import Mapeador, correr_visor
+            from core.mosaico import Mosaico
+            mapeador = Mapeador(mapa, ruta_mapa, lambda t: None, Mosaico.cargar(ruta_mapa.with_name(f"{mapa_nombre}_terreno.png")))
+            pos_visor = cfg.get("mapa_visor_pos") or [810, 0]       # a la derecha del juego: que no lo tape
+            threading.Thread(target=correr_visor, args=(mapeador, run.stop, tuple(pos_visor)), daemon=True).start()
+            run.stop.wait(1.5)
+            rev.traer_juego()                                       # la ventana nueva no se queda con el foco del juego
+
+            def mostrar_ruta(pos, ruta) -> None:
+                if mapeador is not None:
+                    mapeador.mostrar_ruta(pos, ruta, texto="Ruta lista: arranca en unos segundos" if ruta else "Sin ruta")
+            camino.al_planear = mostrar_ruta
         self._radar_ctx = {"radar": radar}
         llegada = float(cfg.get("llegada", 3))      # pegado a la veta: hay que estar al lado para minar
         parada = float(cfg.get("parada", 3))        # se frena a estas unidades ANTES de la veta: encima de la roca el clic no entra
@@ -676,6 +696,8 @@ class Bot:
                 return
             mover(*casa)                         # mouse sobre la flecha: así se lee la posición mientras camina
             run.stop.wait(0.5)
+            if mapeador is not None:
+                mapeador.mostrar_ruta(None, [], veta=(v.x, v.y))      # la cruz amarilla marca a dónde va
             try:
                 if camino.adelante is None:
                     for k in range(3):                  # la calibración mide con ±1 de ruido: se repite antes de rendirse
@@ -691,6 +713,10 @@ class Bot:
                         avisar("Q/E no giran con la W apretada o no se pudo medir: uso A/D.")
                     if cfg.get("giro_por_imagen", True):
                         camino.calibrar_giro_imagen()
+                if camino.ruta_primero and not camino.teclas_marcha:
+                    avisar("Para caminar necesito W + Q/E calibrados y no se pudo medir: no camino (cerrá y reintentá en un lugar despejado).")
+                    camino.rumbo = None                       # se vuelve a calibrar en el próximo intento
+                    return
                 avisar(f"Camino hasta {v.nombre} en ({v.x}, {v.y})")
                 abajo, cruce_y = cfg.get("punto_abajo", [191, 981]), float(cfg.get("escalera_cruce_y", 880))
                 aqui = leer_posicion(cap.capture())
