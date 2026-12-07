@@ -246,8 +246,9 @@ class Minero:
     RADIO_JUGADOR = 60                  # px: un jugador que mina al lado no molesta; solo si está casi encima de la roca
 
     @staticmethod
-    def _alguien_cerca(frame: np.ndarray, radio: float = vista.RADIO_CERCA) -> bool:
-        """Un mob a menos de `radio`, o un jugador a menos de `RADIO_JUGADOR`. Con los nombres encendidos hay etiquetas
+    def _alguien_cerca(frame: np.ndarray, radio: float = 90) -> bool:
+        """Un mob a menos de `radio` px (90: lo que alcanza a tapar la roca; en esta zona los mobs no atacan, así que uno
+        más lejos no es motivo para esperar), o un jugador a menos de `RADIO_JUGADOR`. Con los nombres encendidos hay etiquetas
         de otros jugadores minando al lado todo el tiempo, y esos no son un obstáculo."""
         v = vista.detectar(frame)
         return bool(v.mobs_cerca(radio)) or any(d.distancia() <= Minero.RADIO_JUGADOR for d in v.desconocidos)

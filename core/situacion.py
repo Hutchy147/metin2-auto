@@ -38,7 +38,7 @@ class Situacion:
     cartel_en_mouse: bool = False         # hay un cartel «Veta de …» cerca del mouse (se lee por color, aunque se pisen textos)
     cartel: Optional[Punto] = None        # el cartel de veta más cercano al personaje (si está a menos de 220 px)
     roca: Optional[Punto] = None          # la roca por forma estricta
-    alguien_cerca: bool = False           # un mob a <250 px o un jugador casi encima
+    alguien_cerca: bool = False           # un mob a <90 px o un jugador casi encima
 
     @property
     def veta_en_el_mouse(self) -> bool:
@@ -49,7 +49,7 @@ class Situacion:
         return None if self.cartel is None else (self.cartel[0], self.cartel[1] + BAJO_EL_CARTEL)
 
 
-def leer(frame: np.ndarray, centro: Punto = vista.YO, mouse: Optional[Punto] = None, radio_alguien: float = 250) -> Situacion:
+def leer(frame: np.ndarray, centro: Punto = vista.YO, mouse: Optional[Punto] = None, radio_alguien: float = 90) -> Situacion:
     """La situación de un cuadro. Un solo lugar donde se interpreta la pantalla."""
     from core import minado          # (minado importa este módulo: se importa acá para evitar el ciclo)
     s = Situacion(mouse=mouse)
