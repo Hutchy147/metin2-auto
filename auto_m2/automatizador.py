@@ -510,6 +510,22 @@ class Bot:
 
         camino = Camino(leer_con_traza, key_down, key_up, mapa,
                         abortar=lambda: run.stop.is_set() or not game_focused(), avisar=avisar)
+        def medir_giro(tecla: str, seg: float):
+            """Aprieta `tecla` `seg` segundos y devuelve cuánto giró la vista (rad, positivo = como D); None si no se pudo medir."""
+            from core.giro import rotacion_entre
+            if not game_focused():
+                return None
+            antes = cap.capture()
+            key_down(tecla)
+            try:
+                run.stop.wait(seg)
+            finally:
+                key_up(tecla)
+            run.stop.wait(0.3)
+            r = rotacion_entre(antes, cap.capture())
+            return None if r is None else -r             # la imagen gira al revés que el personaje
+
+        camino.medir_giro = medir_giro
         camino.humano = bool(cfg.get("caminar_humano", True))   # pure pursuit con deriva; false = el modo de siempre
         self._radar_ctx = {"radar": radar}
         llegada = float(cfg.get("llegada", 3))      # pegado a la veta: hay que estar al lado para minar
@@ -673,6 +689,8 @@ class Bot:
                         return
                     if cfg.get("giro_qe", True) and not camino.calibrar_marcha():
                         avisar("Q/E no giran con la W apretada o no se pudo medir: uso A/D.")
+                    if cfg.get("giro_por_imagen", True):
+                        camino.calibrar_giro_imagen()
                 avisar(f"Camino hasta {v.nombre} en ({v.x}, {v.y})")
                 abajo, cruce_y = cfg.get("punto_abajo", [191, 981]), float(cfg.get("escalera_cruce_y", 880))
                 aqui = leer_posicion(cap.capture())

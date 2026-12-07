@@ -433,3 +433,31 @@ def test_con_alguien_cerca_aprende_el_giro_real_y_llega_en_vez_de_dar_vueltas():
         c.rumbo, c.velocidad, c.giro_d = m.rumbo, 7.0, math.radians(43)
         assert c.ir_a(m.meta, tolerancia=3, tiempo_max=60) == "llego", f"giro real x{factor}"
         assert not m.teclas
+
+
+def test_calibra_el_giro_por_imagen_sin_leer_posiciones():
+    m = Mundo(pos=(100, 800), rumbo=0, giro_d=43.0, giro_e=92.0)
+    c = camino(m)
+    assert c.calibrar() and c.calibrar_marcha()
+    c.giro_d = math.radians(23)                      # lo que dio una calibración ruidosa por posición
+
+    def medir(tecla, seg):                           # la «imagen» gira lo que gira el personaje, con 0,05 s de demora de la tecla
+        g = {"d": m.giro_d, "e": m.giro_e}[tecla] * max(0.0, seg - 0.05)
+        m.rumbo += g
+        m.t += seg
+        return g
+
+    c.medir_giro = medir
+    assert c.calibrar_giro_imagen()
+    assert abs(math.degrees(c.giro_d) - 43) < 2
+    assert c.teclas_marcha == ("e", "q") and abs(math.degrees(c.giro_marcha) - 92) < 3
+
+
+def test_sin_medidor_o_sin_giro_medible_deja_la_calibracion_como_estaba():
+    m = Mundo(pos=(100, 800), rumbo=0)
+    c = camino(m)
+    assert c.calibrar()
+    antes = c.giro_d
+    assert not c.calibrar_giro_imagen()
+    c.medir_giro = lambda t, s: None
+    assert not c.calibrar_giro_imagen() and c.giro_d == antes

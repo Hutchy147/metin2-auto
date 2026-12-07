@@ -58,6 +58,7 @@ class Camino:
         self._presionadas: Set[str] = set()
         # Caminar «humano» (ver _ir_humano): apunta a un punto adelantado de la ruta, con deriva en el rumbo.
         self.humano = False
+        self.medir_giro: Optional[Callable[[str, float], Optional[float]]] = None   # (tecla, segundos) → rad girados (+ como D)
         self.azar = random.Random()
         self.viento_rad = 0.45                  # amplitud de la deriva del rumbo (rad); ~6 u de desvío cada 100
         self.hesitacion = 0.05                  # probabilidad por vuelta de soltar la W un instante
@@ -356,6 +357,41 @@ class Camino:
         self.teclas_marcha, self.giro_marcha = (derecha, izquierda), delta / dur
         self.rumbo, self._t_rumbo = _angulo(v2), self.reloj()
         self.avisar(f"Calibrado Q/E con la W apretada: {derecha.upper()} gira {math.degrees(self.giro_marcha):+.0f}°/s")
+        return True
+
+    def calibrar_giro_imagen(self) -> bool:
+        """Mide cuánto giran D y E PARADO, con la rotación de la imagen (`medir_giro`), sin leer posiciones. Cada tecla se
+        prueba con dos duraciones: la diferencia cancela la demora de la tecla. Pisa `giro_d` y, si Q/E giran, `giro_marcha`.
+        Después mide el rumbo con un paso corto. False si no hay medidor o no se pudo medir (todo queda como estaba)."""
+        if self.medir_giro is None:
+            return False
+        corto, largo = 0.3, 0.6
+
+        def tasa(tecla: str) -> Optional[float]:
+            a = self.medir_giro(tecla, corto)
+            self.dormir(0.3)
+            b = self.medir_giro(tecla, largo)
+            self.dormir(0.3)
+            if a is None or b is None:
+                return None
+            t = (b - a) / (largo - corto)
+            return t if abs(math.degrees(t)) >= 15 else None
+
+        d, e = tasa("d"), tasa("e")
+        if d is None:
+            self.avisar("Giro por imagen: no pude medir D; sigo con la calibración por posición.")
+            return False
+        self.giro_d = d
+        msg = f"Giro medido por imagen: D {math.degrees(d):+.0f}°/s"
+        if e is not None:
+            self.teclas_marcha, self.giro_marcha = ("e", "q"), e
+            msg += f" · E {math.degrees(e):+.0f}°/s"
+        self.avisar(msg)
+        r = self._avanzar(1.0)                               # el giro cambió el rumbo: se vuelve a medir
+        if r and r[1] is not None and _norma((r[1][0] - r[0][0], r[1][1] - r[0][1])) >= 3:
+            self.rumbo, self._t_rumbo = _angulo((r[1][0] - r[0][0], r[1][1] - r[0][1])), self.reloj()
+        else:
+            self._t_rumbo = float("-inf")                    # rumbo viejo: los modos suaves lo miden con un paso corto
         return True
 
     def _tecla_marcha(self, radianes: float) -> str:
