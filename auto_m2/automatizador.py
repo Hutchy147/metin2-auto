@@ -414,7 +414,7 @@ class Bot:
         # Defensa ante mobs mientras se mina (core/defensa.py): enciende el auto caza, espera y lo apaga.
         cfg_def = load_config().get("defensa", {})
         cfg_def = cfg_def if isinstance(cfg_def, dict) else {}
-        defender_on = bool(cfg_def.get("activo", True))
+        defender_on = bool(cfg_def.get("activo", False))   # apagada: se decidió resolver con el giro de cámara
         cfg_eq = load_config().get("equipo", {})
         cfg_eq = cfg_eq if isinstance(cfg_eq, dict) else {}
         from auto_m2 import equipo as equipo_mod

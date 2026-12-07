@@ -33,11 +33,10 @@ def main() -> int:
         linea(OK if read_exp(frame) else AVISO, "barra de EXP a la vista (ancla del HUD)")
         v = vista.detectar(frame)
         linea(OK, f"detector de mobs funciona ({len(v.mobs)} mobs, {len(v.desconocidos)} desconocidos en pantalla)")
-    for nombre in ("arma", "pico"):
-        linea(OK if os.path.exists(os.path.join(TEMPLATES_DIR, "equipo", f"{nombre}.png")) else AVISO,
-              f"captura del {nombre} (python -m tools.capturar_equipo {nombre}) — sin ella la defensa queda apagada")
-    linea(OK if isinstance(cfg.get("equipo"), dict) and cfg["equipo"].get("region") else AVISO,
-          "zona del inventario (python -m tools.capturar_equipo inventario)")
+    if (cfg.get("defensa") or {}).get("activo"):     # la defensa con arma está apagada por defecto
+        for nombre in ("arma", "pico"):
+            linea(OK if os.path.exists(os.path.join(TEMPLATES_DIR, "equipo", f"{nombre}.png")) else MAL,
+                  f"captura del {nombre} (python -m tools.capturar_equipo {nombre})")
     ruta_mapa = os.path.join(BASE_DIR, "mapas", f"{cfg.get('mapa', 'templo_hwang')}.json")
     linea(OK if os.path.exists(ruta_mapa) else MAL, f"mapa {os.path.basename(ruta_mapa)}")
     linea(OK if (cfg.get("control") or {}).get("activo") else AVISO, "control por archivo activo (para que Claude pueda probar)")
