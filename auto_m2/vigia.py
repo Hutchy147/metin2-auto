@@ -184,12 +184,16 @@ class Vigia:
 
     # -- un ciclo de vigilancia ---------------------------------------------
 
+    cambiando_canal = False     # lo prende el automatizador mientras cambia de canal (core/canal.py)
+
     def procesar(self, frame, tapada: bool = False) -> None:
         ahora = self._clock()
         modo = self.bot.active if self.bot else None
 
         if self.detector is not None and not tapada:
             def cb(ev, score, _frame):  # noqa: D401
+                if ev["id"] == "desconexion_menu" and self.cambiando_canal:
+                    return          # la pantalla de servidores es esperada: el bot está cambiando de canal a propósito
                 if ev["id"] in STOP_EVENTS:
                     modo_id = getattr(self.bot, "active_id", None)
                     if self.bot:

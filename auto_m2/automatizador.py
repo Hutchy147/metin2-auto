@@ -1067,7 +1067,11 @@ class Bot:
             u.mouse_event(0x0004, 0, 0, 0, 0)
 
         cap = self.vigia.capture.capture
-        ok = Cambiador(cap, clic, self.tocar, avisar, time.sleep, cancelar=cancelar).cambiar(n)
+        self.vigia.cambiando_canal = True            # el vigía no debe frenar todo al ver «Elegir Servidor»
+        try:
+            ok = Cambiador(cap, clic, self.tocar, avisar, time.sleep, cancelar=cancelar).cambiar(n)
+        finally:
+            self.vigia.cambiando_canal = False
         if ok:
             aprender_canal(cap(), n)
         return ok
