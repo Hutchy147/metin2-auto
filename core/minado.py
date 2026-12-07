@@ -223,7 +223,8 @@ class Minero:
                  donde: Optional[Callable[[], Optional[Tuple[int, int]]]] = None,
                  eventos: Optional[Callable[[str, dict], None]] = None,
                  espera_confirmar: float = 45.0, max_sin_confirmar: int = 2,
-                 max_gente_roca: int = 4, radio_gente_roca: float = 70.0):
+                 max_gente_roca: int = 4, radio_gente_roca: float = 70.0,
+                 camara: Optional[Callable[[str, float], None]] = None, zoom_revision: bool = False):
         self.capturar, self.mover, self.clic, self.dormir = capturar, mover, clic, dormir
         self.avisar, self.abortar = avisar, abortar
         self.espera, self.reintentos, self.espera_mob, self.max_esperas_mob = espera, reintentos, espera_mob, max_esperas_mob
@@ -237,6 +238,7 @@ class Minero:
         # Si no sale tras `max_sin_confirmar` clics, el personaje no llega a la roca (gente encima, obstáculo): 'bloqueada'.
         self.espera_confirmar, self.max_sin_confirmar = espera_confirmar, max_sin_confirmar
         self.max_gente_roca, self.radio_gente_roca = max_gente_roca, radio_gente_roca
+        self.camara, self.zoom_revision = camara, zoom_revision      # camara(tecla, segundos): R acerca, F aleja, G sube, T baja
         self.eventos = eventos                  # (nombre, datos): cada transición queda en el diario (eventos.csv)
         self.donde = donde                      # dónde debería verse la veta en pantalla (por posición y rumbo), si se sabe
         self.registrar = registrar              # (motivo, cuadro, contexto): deja el caso en el diario (core/diario.py)
@@ -490,6 +492,24 @@ class Minero:
         v = vista.detectar(frame)
         return sum(1 for e in (*v.mobs, *v.desconocidos) if e.distancia(roca) <= self.radio_gente_roca)
 
+    def _revisar_de_cerca(self) -> None:
+        """Acerca la cámara (R 0,6 s ≈ 2×), anota cuánta gente hay alrededor y deja las capturas en el diario; después
+        vuelve a la vista de siempre (F y G tienen tope: siempre queda igual). Por ahora solo observa."""
+        self.avisar("Reviso el lugar de cerca: acerco la cámara.")
+        try:
+            self.camara("r", 0.6)
+            self.dormir(0.9)
+            frame = self.capturar()
+            v = vista.detectar(frame)
+            cerca = sum(1 for e in (*v.mobs, *v.desconocidos) if e.distancia(self.centro) <= 160)
+            self._caso("zoom_cerca", gente_160px=cerca)
+            self.evento("zoom", gente=cerca)
+            self.avisar(f"De cerca hay {cerca} personajes alrededor.")
+        finally:
+            self.camara("f", 3.0)
+            self.camara("g", 2.0)
+            self.dormir(self.asentar)
+
     def _animacion(self, a: np.ndarray, b: np.ndarray, radio: int = 45) -> float:
         """Cuánto cambió la imagen alrededor del personaje entre dos cuadros (fracción de píxeles, 0..1): picar mueve el
         cuerpo y el pico; parado, casi nada. Por ahora solo se mide y se anota (eventos.csv, «anim») para fijar un umbral."""
@@ -543,6 +563,8 @@ class Minero:
         self.stats = self._stats_nuevas()
         if self.preparar is not None:
             self.preparar()
+        if self.zoom_revision and self.camara is not None:
+            self._revisar_de_cerca()
         roca, motivo = self._apuntar()
         if roca is None:
             if motivo in ("sin_veta", "no_es_veta") and self.max_gente_roca > 0:

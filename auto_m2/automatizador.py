@@ -691,6 +691,16 @@ class Bot:
                 return None
             return esperada_en_pantalla(aqui, (v.x, v.y), camino.rumbo)
 
+        def mantener_camara(tecla: str, seg: float) -> None:
+            """R acerca, F aleja, G sube, T baja: la tecla se mantiene `seg` s (un toque corto de R abre la Alquimia)."""
+            if not game_focused():
+                return
+            key_down(tecla)
+            try:
+                run.stop.wait(seg)
+            finally:
+                key_up(tecla)
+
         def minar_veta(nombre: Optional[str] = None) -> str:
             """Vista aérea, nombres apagados: roca oscura junto al personaje, mouse encima para ver el nombre, clic."""
             minero = Minero(lambda: cap.capture(), mover_en_juego, clic_en_juego, run.stop.wait, avisar,
@@ -702,6 +712,7 @@ class Bot:
                             nombre_esperado=nombre, max_esperas_mob=int(cfg_def.get("esperas_mob", 4)) if defender_on else 10,
                             espera=float(cfg.get("espera_minado", 120)), reintentos=int(cfg.get("reintentos_minado", 60)),
                             preparar=vista_aerea, guardar_desconocido=guardar_chat, donde=donde_esta_la_veta,
+                            camara=mantener_camara, zoom_revision=bool(cfg.get("zoom_revision", False)),
                             eventos=(lambda n, d: diario.evento(n, veta=nombre, **d)) if diario else None, tecla=tocar_tecla, z_max=int(cfg.get("z_max", 20)), z_cada=float(cfg.get("z_cada", 0.7)))
             inicio_minado = time.monotonic()
             resultado_minado = minero.minar()
