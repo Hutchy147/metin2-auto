@@ -27,6 +27,7 @@ CROP_CARTEL = (540, 0, 260, 160)  # minimapa + cartel + «Iberia, CHn»
 MISMA_VETA = 14                  # unidades: dos lecturas más cerca que esto son la misma veta
 ESPERA_ENTRE_HOVERS = 8.0         # s mínimos entre dos pasadas del mouse por el minimapa
 MISMA_VETA_EXACTA = 24           # una veta ya leída del cartel: el cálculo desde el minimapa difiere unas unidades
+MAX_INTENTOS_LECTURA = 4         # veces que se reintenta leer el nombre de una veta antes de dejarla
 AUSENTE_TRAS = 3                 # escaneos seguidos sin verla para darla por desaparecida
 
 
@@ -83,6 +84,7 @@ class Veta:
     nombre: str = ""
     visitada: bool = False   # el bot ya fue (o lo intentó) hasta ella
     exacta: bool = False     # x, y salen del cartel y no del cálculo desde el minimapa
+    intentos: int = 0        # veces que se pasó el mouse para leer su nombre
 
 
 # Cuánto vale cada veta para elegir a cuál ir primero (por parte del nombre, sin mayúsculas ni tildes). Se pisa con
@@ -198,11 +200,15 @@ class Radar:
         base = self.ultimo_jugador or (0, 0)   # sin posición, coordenadas relativas a (0, 0)
         puntos = puntos_verdes(frame)
         nuevas, idas = self.registro.actualizar(base, [a_mundo(base, p) for p in puntos], ahora)
-        for v in nuevas:
-            dnde = f"en ({v.x}, {v.y})" if self.ultimo_jugador else f"en ({v.x}, {v.y}) relativo a vos (no leo tu posición)"
-            self.avisar(f"VETA nueva #{v.id} {dnde}")
+        # Las que quedaron sin leer (otra apareció a menos de ESPERA_ENTRE_HOVERS, o el cartel no salió) se reintentan.
+        sin_leer = [v for v in self.registro.vetas if not v.exacta and v not in nuevas and v.intentos < MAX_INTENTOS_LECTURA]
+        for v in nuevas + sin_leer:
+            if v in nuevas:
+                dnde = f"en ({v.x}, {v.y})" if self.ultimo_jugador else f"en ({v.x}, {v.y}) relativo a vos (no leo tu posición)"
+                self.avisar(f"VETA nueva #{v.id} {dnde}")
             if self.hover and puntos and ahora - self.ultimo_hover >= ESPERA_ENTRE_HOVERS:
                 self.ultimo_hover = ahora
+                v.intentos += 1
                 px = min(puntos, key=lambda p: math.hypot(a_mundo(base, p)[0] - v.x, a_mundo(base, p)[1] - v.y))
                 img = self.hover(px)
                 if img is None:

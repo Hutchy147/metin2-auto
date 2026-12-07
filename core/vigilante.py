@@ -74,7 +74,8 @@ class Vigilante:
 
     def lectura_lista(self, ahora: float, sin_leer: int) -> bool:
         """Pasó el tiempo de lectura del minimapa y no queda ningún punto sin nombre."""
-        return ahora - self.llegada >= self.lectura and sin_leer == 0
+        espera = ahora - self.llegada
+        return espera >= self.lectura and (sin_leer == 0 or espera >= 3 * self.lectura)   # tope: una que no se lee no traba
 
     def fallo(self, canal: int) -> None:
         """No se pudo entrar a ese canal (lleno, error): se saltea en esta vuelta."""

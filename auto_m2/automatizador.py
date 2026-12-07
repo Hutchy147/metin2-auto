@@ -788,13 +788,13 @@ class Bot:
                 for v in list(radar.pendientes):
                     if not vig.es_top(v.nombre):
                         radar.pendientes.remove(v)
-                        if v.nombre and not v.nombre.startswith("("):
+                        if v.nombre and not v.nombre.startswith("(") and vig.valor(v.nombre) > 0:
                             vig.anotar(v.nombre, v.x, v.y, time.time())
                             avisar(f"Anoto {v.nombre} en ({v.x}, {v.y}) del CH{vig.canal}: sigo buscando lágrima.")
 
         def siguiente_canal() -> None:
             ahora = time.time()
-            sin_leer = sum(1 for v in radar.registro.vetas if not v.exacta)
+            sin_leer = sum(1 for v in radar.registro.vetas if not v.exacta and v.intentos < 4)
             if radar.pendientes or not vig.lectura_lista(ahora, sin_leer):
                 return
             if peligro():

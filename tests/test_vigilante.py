@@ -59,3 +59,9 @@ def test_un_canal_que_falla_se_saltea_y_no_se_anotan_las_que_no_sirven():
 def test_lectura_lista_pide_tiempo_y_ningun_punto_sin_nombre():
     v = _v()
     assert not v.lectura_lista(5.0, 0) and not v.lectura_lista(20.0, 1) and v.lectura_lista(20.0, 0)
+
+
+def test_una_veta_que_no_se_lee_no_traba_el_cambio_de_canal():
+    v = _v()
+    assert not v.lectura_lista(20.0, 1)           # espera un rato a que se lea
+    assert v.lectura_lista(43.0, 1)               # pero hay tope: 3 veces el tiempo de lectura
