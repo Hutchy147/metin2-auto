@@ -84,6 +84,28 @@ class Veta:
     exacta: bool = False     # x, y salen del cartel y no del cálculo desde el minimapa
 
 
+# Cuánto vale cada veta para elegir a cuál ir primero (por parte del nombre, sin mayúsculas). Se pisa con
+# `radar.prioridad` en config.json. Lo no listado (y «(nombre nuevo)») vale 1.
+VALORES = {"diamante": 4, "oro blanco": 3, "cristal": 2, "amatista": 2}
+BONUS_POR_VALOR = 150.0   # unidades de mapa que «compensa» recorrer por cada punto de valor
+
+
+def valor_de(nombre: str, valores: Optional[Dict[str, float]] = None) -> float:
+    nombre = (nombre or "").lower()
+    for clave, valor in (VALORES if valores is None else valores).items():
+        if clave.lower() in nombre:
+            return float(valor)
+    return 1.0
+
+
+def elegir_veta(pendientes: List["Veta"], pos: Tuple[float, float], valores: Optional[Dict[str, float]] = None,
+                bonus: float = BONUS_POR_VALOR) -> "Veta":
+    """La veta a la que conviene ir: puntaje = valor × bonus − distancia. Con valores iguales es la más cercana."""
+    def puntaje(v: "Veta") -> float:
+        return valor_de(v.nombre, valores) * bonus - ((v.x - pos[0]) ** 2 + (v.y - pos[1]) ** 2) ** 0.5
+    return max(pendientes, key=puntaje)
+
+
 class Registro:
     """Sigue las vetas entre escaneos y escribe `vetas.csv` (aparece / desaparece)."""
 

@@ -98,3 +98,37 @@ def test_separa_dos_vetas_pegadas_en_diagonal():
     f = np.zeros((600, 800, 3), np.uint8)
     f[:pantalla.shape[0], :min(800, pantalla.shape[1])] = pantalla[:, :800]
     assert len(puntos_verdes(f)) == 2
+
+
+from core.radar import Veta, elegir_veta, valor_de
+
+
+def _v(nombre, x, y):
+    v = Veta.__new__(Veta)
+    v.nombre, v.x, v.y = nombre, x, y
+    return v
+
+
+def test_el_valor_se_busca_por_parte_del_nombre():
+    assert valor_de("Veta de Diamante") == 4 and valor_de("veta de oro blanco") == 3
+    assert valor_de("Veta de Conchas fósiles") == 1 and valor_de("(nombre nuevo)") == 1
+
+
+def test_sin_diferencia_de_valor_va_a_la_mas_cercana():
+    cerca, lejos = _v("Veta de Cristal", 10, 10), _v("Veta de Cristal", 200, 200)
+    assert elegir_veta([lejos, cerca], (0, 0)) is cerca
+
+
+def test_un_diamante_gana_a_un_cristal_algo_mas_cerca():
+    cristal, diamante = _v("Veta de Cristal", 20, 0), _v("Veta de Diamante", 200, 0)
+    assert elegir_veta([cristal, diamante], (0, 0)) is diamante
+
+
+def test_un_diamante_demasiado_lejos_pierde_contra_una_veta_pegada():
+    conchas, diamante = _v("Veta de Conchas fósiles", 5, 0), _v("Veta de Diamante", 900, 0)
+    assert elegir_veta([conchas, diamante], (0, 0)) is conchas
+
+
+def test_los_valores_se_pueden_pisar_desde_la_config():
+    cristal, diamante = _v("Veta de Cristal", 20, 0), _v("Veta de Diamante", 200, 0)
+    assert elegir_veta([cristal, diamante], (0, 0), {"cristal": 10}) is cristal
