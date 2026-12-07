@@ -12,6 +12,7 @@ stop, así que apagar y prender rápido nunca deja timers viejos vivos.
 Las teclas solo se mandan mientras la ventana del juego tiene el foco.
 """
 import logging
+import math
 import os
 import random
 import sys
@@ -511,7 +512,19 @@ class Bot:
                         abortar=lambda: run.stop.is_set() or not game_focused(), avisar=avisar)
         camino.humano = bool(cfg.get("caminar_humano", True))   # pure pursuit con deriva; false = el modo de siempre
         self._radar_ctx = {"radar": radar}
-        llegada = float(cfg.get("llegada", 3))      # pegado a la veta: hay que estar al lado para minar
+        llegada = float(cfg.get("llegada", 2))      # pegado a la veta: hay que estar al lado para minar
+        parada = float(cfg.get("parada", 4))        # se frena a estas unidades ANTES de la veta: encima de la roca el clic no entra
+
+        def punto_de_parada(v) -> tuple:
+            """El punto a `parada` unidades de la veta, sobre la línea desde donde está el personaje."""
+            aqui = leer_posicion(cap.capture()) or estado["pos"]
+            if not aqui or parada <= 0:
+                return (v.x, v.y)
+            dx, dy = aqui[0] - v.x, aqui[1] - v.y
+            d = math.hypot(dx, dy)
+            if d <= parada + llegada:
+                return (aqui[0], aqui[1])                 # ya está a tiro: no camina de más
+            return (v.x + dx / d * parada, v.y + dy / d * parada)
 
         from auto_m2.mouse import clic as hacer_clic
         from core.minado import Minero
@@ -622,7 +635,7 @@ class Bot:
                               picar=lambda: rev.traer_juego() and equipo.picar())
 
             def volver_a_la_veta() -> bool:
-                r = camino.ir_a((v.x, v.y), tolerancia=llegada, tiempo_max=float(cfg.get("tiempo_max", 90)))
+                r = camino.ir_a(punto_de_parada(v), tolerancia=llegada, tiempo_max=float(cfg.get("tiempo_max", 90)))
                 camino.soltar_todo()
                 avisar(f"Vuelta a la veta tras defender: {r}")
                 return r == "llego"
@@ -669,11 +682,11 @@ class Bot:
                     avisar(f"Resultado de bajar a {tuple(abajo)}: {previo}")
                     if previo in ("abortado", "sin_posicion"):
                         return
-                resultado = camino.ir_a((v.x, v.y), tolerancia=llegada, tiempo_max=float(cfg.get("tiempo_max", 90)))
+                resultado = camino.ir_a(punto_de_parada(v), tolerancia=llegada, tiempo_max=float(cfg.get("tiempo_max", 90)))
                 if resultado in ("trabado", "timeout"):
                     avisar(f"Resultado de caminar a ({v.x}, {v.y}): {resultado}. Salgo de la esquina y reintento una vez.")
                     camino.liberar()
-                    resultado = camino.ir_a((v.x, v.y), tolerancia=llegada, tiempo_max=float(cfg.get("tiempo_max", 90)))
+                    resultado = camino.ir_a(punto_de_parada(v), tolerancia=llegada, tiempo_max=float(cfg.get("tiempo_max", 90)))
                 avisar(f"Resultado de caminar a ({v.x}, {v.y}): {resultado}")
                 if resultado == "llego" and cfg.get("minar", True) and not getattr(v, "solo_ir", False):
                     camino.soltar_todo()
