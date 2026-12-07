@@ -222,7 +222,8 @@ class Minero:
                  registrar: Optional[Callable[[str, np.ndarray, dict], None]] = None,
                  donde: Optional[Callable[[], Optional[Tuple[int, int]]]] = None,
                  eventos: Optional[Callable[[str, dict], None]] = None,
-                 espera_confirmar: float = 45.0, max_sin_confirmar: int = 2):
+                 espera_confirmar: float = 45.0, max_sin_confirmar: int = 2,
+                 max_gente_roca: int = 4, radio_gente_roca: float = 70.0):
         self.capturar, self.mover, self.clic, self.dormir = capturar, mover, clic, dormir
         self.avisar, self.abortar = avisar, abortar
         self.espera, self.reintentos, self.espera_mob, self.max_esperas_mob = espera, reintentos, espera_mob, max_esperas_mob
@@ -235,6 +236,7 @@ class Minero:
         # Hay que CONFIRMAR que está minando: el primer mensaje de minería (éxito o falla) tiene que salir en `espera_confirmar` s.
         # Si no sale tras `max_sin_confirmar` clics, el personaje no llega a la roca (gente encima, obstáculo): 'bloqueada'.
         self.espera_confirmar, self.max_sin_confirmar = espera_confirmar, max_sin_confirmar
+        self.max_gente_roca, self.radio_gente_roca = max_gente_roca, radio_gente_roca
         self.eventos = eventos                  # (nombre, datos): cada transición queda en el diario (eventos.csv)
         self.donde = donde                      # dónde debería verse la veta en pantalla (por posición y rumbo), si se sabe
         self.registrar = registrar              # (motivo, cuadro, contexto): deja el caso en el diario (core/diario.py)
@@ -480,6 +482,11 @@ class Minero:
         self._caso("agotada")
         return None, "agotada"
 
+    def _gente_alrededor(self, frame: np.ndarray, roca: Tuple[int, int]) -> int:
+        """Cuántos personajes (jugadores o mobs) hay pegados a la roca: si la rodean no hay lugar para entrar a picar."""
+        v = vista.detectar(frame)
+        return sum(1 for e in (*v.mobs, *v.desconocidos) if e.distancia(roca) <= self.radio_gente_roca)
+
     def _animacion(self, a: np.ndarray, b: np.ndarray, radio: int = 45) -> float:
         """Cuánto cambió la imagen alrededor del personaje entre dos cuadros (fracción de píxeles, 0..1): picar mueve el
         cuerpo y el pico; parado, casi nada. Por ahora solo se mide y se anota (eventos.csv, «anim») para fijar un umbral."""
@@ -537,6 +544,12 @@ class Minero:
         if roca is None:
             return motivo
         clics, resultado, recogidos, sin_confirmar, confirmado = 0, None, 0, 0, False
+        gente = self._gente_alrededor(self.capturar(), roca)
+        self.evento("gente_alrededor", n=gente)
+        if self.max_gente_roca > 0 and gente >= self.max_gente_roca:
+            self.avisar(f"Hay {gente} personajes pegados a la roca: no hay lugar para entrar a picar.")
+            self._caso("roca_rodeada", gente=gente)
+            return "bloqueada"
         while clics < self.reintentos:
             if self.abortar():
                 return "abortado"
