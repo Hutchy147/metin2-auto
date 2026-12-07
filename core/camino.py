@@ -382,10 +382,19 @@ class Camino:
             self.dormir(0.3)
             if a is None or b is None:
                 return None
+            if abs(b) <= abs(a) or a * b <= 0:              # el giro largo tiene que ser mayor y del mismo lado que el corto
+                return None
             t = (b - a) / (largo - corto)
             return t if abs(math.degrees(t)) >= 15 else None
 
-        d, e = tasa("d"), tasa("e")
+        def creible(medido: Optional[float], previo: float) -> Optional[float]:
+            """La imagen puede fallar (empedrado repetido, cámara en movimiento): si contradice en signo o en más de
+            2,5 veces a lo que ya se midió por posición, se descarta."""
+            if medido is None or abs(previo) < 1e-6:
+                return medido
+            return medido if medido * previo > 0 and 0.4 <= medido / previo <= 2.5 else None
+
+        d, e = creible(tasa("d"), self.giro_d), creible(tasa("e"), self.giro_marcha)
         if d is None:
             self.avisar("Giro por imagen: no pude medir D; sigo con la calibración por posición.")
             return False

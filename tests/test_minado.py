@@ -386,3 +386,60 @@ def test_un_registrar_que_explota_no_corta_el_minado():
 
     m, _a = _minero(j, registrar=explota)
     assert m.minar() == "minada"
+
+
+# ---- veta que la forma estricta no ve: se predice por posición y rumbo, y se confirma con el cartel ------------
+
+def _roca_clara_en_su_lugar():
+    import os
+
+    import cv2
+    import numpy as np
+    crop = cv2.imread(os.path.join(os.path.dirname(__file__), "fixtures", "roca_clara_sobre_piedra.png"))
+    lienzo = np.full((600, 800, 3), 120, np.uint8)
+    lienzo[0:140, 230:480] = crop                 # roca sobre empedrado (caso real del 07/12), pegada a un mob
+    return lienzo
+
+
+def test_prediccion_de_donde_se_ve_la_veta_por_posicion_y_rumbo():
+    import math
+
+    from core.minado import esperada_en_pantalla
+    # delante: arriba del personaje; a la derecha: a la derecha
+    x, y = esperada_en_pantalla((100, 100), (100 + 5, 100), 0.0)
+    assert abs(x - 400) <= 1 and y < 305 - 150
+    x, y = esperada_en_pantalla((100, 100), (100, 100 + 5), 0.0)
+    assert x > 400 + 150 and abs(y - 305) <= 1
+    # el caso real: personaje (188,799), veta (193,796), venía mirando ~-24°: la roca se ve a ~(340,52)
+    x, y = esperada_en_pantalla((188, 799), (193, 796), math.radians(-24.3))
+    assert math.hypot(x - 340, y - 52) < 45
+
+
+def test_la_forma_estricta_no_ve_la_roca_clara_pero_la_busqueda_cerca_de_lo_previsto_si():
+    import math
+
+    from core.minado import buscar_roca, buscar_roca_cerca
+    frame = _roca_clara_en_su_lugar()
+    assert buscar_roca(frame) is None
+    for previsto in ((370, 44), (328, 53), (418, 43)):          # aunque el rumbo esté algo corrido
+        r = buscar_roca_cerca(frame, previsto)
+        assert r is not None and math.hypot(r[0] - 340, r[1] - 52) < 30, (previsto, r)
+    assert buscar_roca_cerca(frame, (600, 450)) is None         # lejos de la roca no inventa nada
+
+
+def test_busca_con_el_mouse_alrededor_de_lo_previsto_hasta_ver_el_cartel(monkeypatch):
+    import math
+
+    import core.minado as mod
+    frame = _roca_clara_en_su_lugar()
+    mouse = []
+    # el juego solo muestra el cartel «Veta de …» cuando el mouse está sobre la roca (radio ~30 px de (340,52))
+    monkeypatch.setattr(mod, "leer_nombre", lambda f, p, radio=45: "Veta de Amatista" if math.hypot(p[0] - 340, p[1] - 52) < 30 else None)
+    m = mod.Minero(lambda: frame, lambda x, y: mouse.append((x, y)), lambda x, y: None, lambda s: None,
+                   donde=lambda: (400, 90))                       # previsto con 60 px de error
+    r = m._buscar_con_mouse()
+    assert r is not None and math.hypot(r[0] - 340, r[1] - 52) < 30
+    assert len(mouse) <= 20
+
+    m2 = mod.Minero(lambda: frame, lambda x, y: None, lambda x, y: None, lambda s: None, donde=lambda: None)
+    assert m2._buscar_con_mouse() is None                         # sin predicción no inventa

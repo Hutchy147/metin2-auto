@@ -11,6 +11,8 @@ Con un mob o un texto desconocido cerca no hace clic: espera.
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Tuple
 
+import math
+
 import cv2
 import numpy as np
 
@@ -85,6 +87,48 @@ def buscar_roca(frame: np.ndarray, cerca_de: Tuple[int, int] = vista.YO, radio: 
     return mejor
 
 
+PX_POR_UNIDAD = 45.0                 # px de pantalla por unidad del minimapa con la G sostenida (medido: 5,8 u ≈ 262 px)
+
+
+def esperada_en_pantalla(pos: Tuple[int, int], veta: Tuple[float, float], rumbo: float,
+                         centro: Tuple[int, int] = vista.YO, px_por_u: float = PX_POR_UNIDAD) -> Tuple[int, int]:
+    """Dónde debería verse la veta en pantalla: la cámara mira hacia donde mira el personaje, así que lo que está
+    adelante queda arriba y lo que está a la derecha, a la derecha. `rumbo` en rad, como lo mide `Camino`."""
+    dx, dy = veta[0] - pos[0], veta[1] - pos[1]
+    d = math.hypot(dx, dy)
+    rel = math.atan2(dy, dx) - rumbo
+    return int(round(centro[0] + math.sin(rel) * d * px_por_u)), int(round(centro[1] - math.cos(rel) * d * px_por_u))
+
+
+def buscar_roca_cerca(frame: np.ndarray, previsto: Tuple[int, int], radio: int = 100) -> Optional[Tuple[int, int]]:
+    """La roca cerca de donde debería estar, más permisiva que `buscar_roca`: varios umbrales de brillo (la roca sobre
+    piedra o con otra luz es más clara y se parte o se pega a un mob) y proporciones más flojas. Se queda con el
+    bloque más cercano al punto previsto. El cartel con el mouse la confirma después."""
+    if frame is None or frame.ndim != 3:
+        return None
+    alto, ancho = frame.shape[:2]
+    mejor, mejor_d = None, 1e9
+    for umbral in (55, 70, 85):
+        oscuro = (frame.max(axis=2) < umbral).astype(np.uint8)
+        if alto >= 560 and ancho >= 780:
+            oscuro[530:, :] = 0
+            oscuro[:170, 655:] = 0
+        n, _, st, cen = cv2.connectedComponentsWithStats(oscuro)
+        for i in range(1, n):
+            x, y, w, h, area = (int(v) for v in st[i])
+            if x <= 1 or y <= 1 or x + w >= ancho - 1 or y + h >= alto - 1:
+                continue
+            if not (28 <= w <= 100 and 28 <= h <= 100) or area < 350 or area < 0.15 * w * h or not 0.55 <= w / h <= 1.8:
+                continue
+            cx, cy = x + w // 2, y + h // 2
+            if abs(cx - frame.shape[1] // 2) < 30 and abs(cy - vista.YO[1]) < 40:
+                continue                                        # el personaje mismo
+            d = math.hypot(cx - previsto[0], cy - previsto[1])
+            if d <= radio and d < mejor_d:
+                mejor, mejor_d = (cx, cy), d
+    return mejor
+
+
 PREFIJO = 30                         # columnas de «Veta de » en el texto (iguales en todas las vetas «Veta de …»)
 DIF_NOMBRE = 0.08                    # fracción de píxeles del texto que pueden diferir
 
@@ -146,7 +190,8 @@ class Minero:
                  asentar: float = 1.5, nombre_esperado: Optional[str] = None, nombre_fallo: str = "fallo", guardar_desconocido: Optional[Callable[[np.ndarray], str]] = None,
                  girar: Optional[Callable[[str], None]] = None, max_giros: int = 3, teclas_giro: Tuple[str, ...] = ("e", "q"),
                  reposo: Optional[Tuple[int, int]] = None,
-                 registrar: Optional[Callable[[str, np.ndarray, dict], None]] = None):
+                 registrar: Optional[Callable[[str, np.ndarray, dict], None]] = None,
+                 donde: Optional[Callable[[], Optional[Tuple[int, int]]]] = None):
         self.capturar, self.mover, self.clic, self.dormir = capturar, mover, clic, dormir
         self.avisar, self.abortar = avisar, abortar
         self.espera, self.reintentos, self.espera_mob, self.max_esperas_mob = espera, reintentos, espera_mob, max_esperas_mob
@@ -156,6 +201,7 @@ class Minero:
         self.nombre_fallo, self.guardar_desconocido = nombre_fallo, guardar_desconocido
         # Un mob parado encima de la veta la tapa o se lleva el clic: girar un poco la cámara la destapa.
         self.girar, self.max_giros, self.teclas_giro, self.reposo = girar, max_giros, teclas_giro, reposo
+        self.donde = donde                      # dónde debería verse la veta en pantalla (por posición y rumbo), si se sabe
         self.registrar = registrar              # (motivo, cuadro, contexto): deja el caso en el diario (core/diario.py)
         self.stats = self._stats_nuevas()
         self._sin_cartel = False                # el último _posar no vio ningún cartel de veta (no es que sea otra veta)
@@ -219,6 +265,33 @@ class Minero:
             self.dormir(0.5)
         return anterior
 
+    def _buscar_con_mouse(self) -> Optional[Tuple[int, int]]:
+        """Si la forma no alcanza (roca más clara, pegada a un mob), usa el hit-test del juego: pasa el mouse por los
+        puntos alrededor de donde debería estar la veta y se queda con el primero que muestra un cartel «Veta de …»."""
+        previsto = self.donde() if self.donde else None
+        if previsto is None:
+            return None
+        ancho, alto = 800, 600
+        puntos = [previsto]
+        for radio, n in ((28, 8), (56, 12), (84, 16)):
+            puntos += [(int(previsto[0] + radio * math.cos(2 * math.pi * k / n)),
+                        int(previsto[1] + radio * math.sin(2 * math.pi * k / n))) for k in range(n)]
+        puntos = [p for p in puntos if 20 <= p[0] <= ancho - 20 and 20 <= p[1] <= alto - 80]
+        cerca = buscar_roca_cerca(self.capturar(), previsto)       # lo visual primero: un bloque oscuro cerca de lo previsto
+        if cerca is not None:
+            puntos = [cerca] + puntos
+        self.avisar(f"La forma no encuentra la roca: busco cerca de {previsto}" + (f" (bloque en {cerca})." if cerca else " con el mouse."))
+        for p in puntos:
+            if self.abortar():
+                return None
+            self.mover(*p)
+            self._mouse = p
+            self.dormir(0.35)
+            if leer_nombre(self.capturar(), p) is not None:
+                self.avisar(f"Cartel de veta con el mouse en {p}.")
+                return p
+        return None
+
     def _girar(self, giros: int) -> bool:
         """Gira un poco la cámara (alternando el sentido) para despejar una veta tapada. False si no hay con qué
         o ya se giró el máximo de veces en este intento."""
@@ -244,7 +317,7 @@ class Minero:
         while True:
             if self.abortar():
                 return None, "abortado"
-            roca = self._roca_estable()
+            roca = self._roca_estable() or self._buscar_con_mouse()
             if roca is None:
                 self.avisar("No veo una roca de veta junto al personaje: no mino.")
                 self._caso("sin_veta")

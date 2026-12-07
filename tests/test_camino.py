@@ -534,3 +534,18 @@ def test_sin_calibrar_q_e_no_camina():
     c.ruta_primero = True
     inicio = list(m.pos)
     assert c.ir_a((200, 800)) == "sin_calibrar" and m.pos == inicio
+
+
+def test_giro_por_imagen_que_contradice_a_la_posicion_se_descarta():
+    m = Mundo(pos=(100, 800), rumbo=0, giro_d=43.0, giro_e=92.0)
+    c = camino(m)
+    assert c.calibrar() and c.calibrar_marcha()
+    antes_d, antes_e = c.giro_d, c.giro_marcha
+
+    def al_reves(tecla, seg):                        # lo que dio la medición del 07/12: D con el signo contrario
+        m.t += seg
+        return -math.radians(43) * max(0.0, seg - 0.05)
+
+    c.medir_giro = al_reves
+    assert not c.calibrar_giro_imagen()
+    assert c.giro_d == antes_d and c.giro_marcha == antes_e

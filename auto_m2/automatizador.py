@@ -637,6 +637,16 @@ class Bot:
             finally:
                 key_up(tecla)
 
+        veta_actual: dict = {"v": None}
+
+        def donde_esta_la_veta():
+            """Dónde debería verse la veta en pantalla: por la posición del personaje, su rumbo y la posición de la veta."""
+            from core.minado import esperada_en_pantalla
+            v, aqui = veta_actual["v"], leer_posicion(cap.capture())
+            if v is None or aqui is None or camino.rumbo is None:
+                return None
+            return esperada_en_pantalla(aqui, (v.x, v.y), camino.rumbo)
+
         def minar_veta(nombre: Optional[str] = None) -> str:
             """Vista aérea, nombres apagados: roca oscura junto al personaje, mouse encima para ver el nombre, clic."""
             minero = Minero(lambda: cap.capture(), mover_en_juego, clic_en_juego, run.stop.wait, avisar,
@@ -647,7 +657,7 @@ class Bot:
                             registrar=(lambda motivo, frame, ctx: diario.caso(motivo, frame, veta=nombre, pos=estado["pos"], **ctx)) if diario else None,
                             nombre_esperado=nombre, max_esperas_mob=int(cfg_def.get("esperas_mob", 4)) if defender_on else 10,
                             espera=float(cfg.get("espera_minado", 120)), reintentos=int(cfg.get("reintentos_minado", 60)),
-                            preparar=vista_aerea, guardar_desconocido=guardar_chat, tecla=tocar_tecla, z_max=int(cfg.get("z_max", 20)), z_cada=float(cfg.get("z_cada", 0.7)))
+                            preparar=vista_aerea, guardar_desconocido=guardar_chat, donde=donde_esta_la_veta, tecla=tocar_tecla, z_max=int(cfg.get("z_max", 20)), z_cada=float(cfg.get("z_cada", 0.7)))
             inicio_minado = time.monotonic()
             resultado_minado = minero.minar()
             avisar(f"Minado: {resultado_minado}")
@@ -660,6 +670,7 @@ class Bot:
         def minar_con_defensa(v) -> str:
             """Mina; si un mob se queda encima de la veta, pelea con el auto caza, vuelve y reintenta."""
             nombre = v.nombre if v.nombre and not v.nombre.startswith("(") else None
+            veta_actual["v"] = v
             if not defender_on:
                 return minar_veta(nombre)
             equipo = self.hacer_equipo(avisar, run.stop.wait, a_reposo)
