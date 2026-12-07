@@ -1,3 +1,4 @@
+import math
 from pathlib import Path
 
 import cv2
@@ -442,4 +443,23 @@ def test_busca_con_el_mouse_alrededor_de_lo_previsto_hasta_ver_el_cartel(monkeyp
     assert len(mouse) <= 20
 
     m2 = mod.Minero(lambda: frame, lambda x, y: None, lambda x, y: None, lambda s: None, donde=lambda: None)
-    assert m2._buscar_con_mouse() is None                         # sin predicción no inventa
+    r2 = m2._buscar_con_mouse()                                   # sin predicción igual prueba los bloques candidatos
+    assert r2 is not None and math.hypot(r2[0] - 340, r2[1] - 52) < 30
+    vacio = np.full((600, 800, 3), 120, np.uint8)
+    m3 = mod.Minero(lambda: vacio, lambda x, y: None, lambda x, y: None, lambda s: None, donde=lambda: None)
+    assert m3._buscar_con_mouse() is None                         # sin candidatos ni predicción, no inventa
+
+
+def test_candidatas_incluyen_la_roca_clara_cerca_de_mobs_y_la_primera_es_la_mas_cercana(monkeypatch):
+    import os
+
+    import cv2
+
+    from core.minado import buscar_roca, candidatas_roca
+    crop = cv2.imread(os.path.join(os.path.dirname(__file__), "fixtures", "roca_clara_con_mobs.png"))
+    lienzo = np.full((600, 800, 3), 120, np.uint8)
+    lienzo[0:260, 250:560] = crop                              # caso real de las 11:13: roca a (319,178), mobs arriba
+    assert buscar_roca(lienzo) is None                         # la forma estricta la descartaba por 9 px de área
+    c = candidatas_roca(lienzo)
+    assert c and math.hypot(c[0][0] - 319, c[0][1] - 178) < 15, c   # la más cercana al personaje es la roca
+    assert any(math.hypot(x - 419, y - 26) < 25 for x, y in c)       # los mobs también son candidatos (los descarta el cartel)

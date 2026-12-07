@@ -709,6 +709,9 @@ class Camino:
                 sin_avance = 0
                 real = _angulo(mov)
                 self.rumbo, self._t_rumbo = real, self.reloj()
+                medida = _norma(mov) / max(0.3, self.reloj() - t0)    # velocidad real con la W apretada, tramo recto
+                if 0.3 * self.velocidad <= medida <= 3.0 * self.velocidad:
+                    self.velocidad = 0.8 * self.velocidad + 0.2 * medida   # la calibración inicial puede salir al doble
                 ld = min(max(self.velocidad * 0.9 + 4.0, 6.0), 24.0)
                 objetivo = self._punto_adelantado(p, ruta, i, min(ld, dist))
                 # Deriva del rumbo (la idea de WindMouse aplicada al ángulo): ruido suave que se apaga al llegar.

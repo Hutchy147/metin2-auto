@@ -100,6 +100,35 @@ def esperada_en_pantalla(pos: Tuple[int, int], veta: Tuple[float, float], rumbo:
     return int(round(centro[0] + math.sin(rel) * d * px_por_u)), int(round(centro[1] - math.cos(rel) * d * px_por_u))
 
 
+def candidatas_roca(frame: np.ndarray, centro: Tuple[int, int] = vista.YO, radio: int = RADIO_ROCA, max_n: int = 6
+                    ) -> List[Tuple[int, int]]:
+    """Todos los bloques oscuros con tamaño de roca a menos de `radio` del personaje, del más cercano al más lejano.
+    Varios umbrales de brillo: la roca sobre piedra o con otra luz es más clara (la forma estricta la descartaba por
+    9 px de área). Los mobs también pasan; los descarta el cartel con el mouse. Se acerca a la veta, así que la roca
+    suele ser la más cercana."""
+    if frame is None or frame.ndim != 3:
+        return []
+    alto, ancho = frame.shape[:2]
+    halladas: List[Tuple[float, Tuple[int, int]]] = []
+    for umbral in (55, 70, 85, 100):
+        oscuro = (frame.max(axis=2) < umbral).astype(np.uint8)
+        if alto >= 560 and ancho >= 780:
+            oscuro[530:, :] = 0
+            oscuro[:170, 655:] = 0
+        n, _, st, _c = cv2.connectedComponentsWithStats(oscuro)
+        for i in range(1, n):
+            x, y, w, h, area = (int(v) for v in st[i])
+            if x <= 1 or y <= 1 or x + w >= ancho - 1 or y + h >= alto - 1:
+                continue
+            if not (28 <= w <= 100 and 28 <= h <= 100) or area < 350 or area < 0.15 * w * h or not 0.55 <= w / h <= 1.8:
+                continue
+            c = (x + w // 2, y + h // 2)
+            d = math.hypot(c[0] - centro[0], c[1] - centro[1])
+            if 30 <= d <= radio and all(math.hypot(c[0] - o[0], c[1] - o[1]) > 25 for _, o in halladas):
+                halladas.append((d, c))                    # el personaje (d < 30) no cuenta; un duplicado de otro umbral, tampoco
+    return [c for _, c in sorted(halladas)][:max_n]
+
+
 def buscar_roca_cerca(frame: np.ndarray, previsto: Tuple[int, int], radio: int = 100) -> Optional[Tuple[int, int]]:
     """La roca cerca de donde debería estar, más permisiva que `buscar_roca`: varios umbrales de brillo (la roca sobre
     piedra o con otra luz es más clara y se parte o se pega a un mob) y proporciones más flojas. Se queda con el
@@ -269,18 +298,18 @@ class Minero:
         """Si la forma no alcanza (roca más clara, pegada a un mob), usa el hit-test del juego: pasa el mouse por los
         puntos alrededor de donde debería estar la veta y se queda con el primero que muestra un cartel «Veta de …»."""
         previsto = self.donde() if self.donde else None
-        if previsto is None:
-            return None
         ancho, alto = 800, 600
-        puntos = [previsto]
-        for radio, n in ((28, 8), (56, 12), (84, 16)):
-            puntos += [(int(previsto[0] + radio * math.cos(2 * math.pi * k / n)),
-                        int(previsto[1] + radio * math.sin(2 * math.pi * k / n))) for k in range(n)]
+        puntos = []
+        if previsto is not None:
+            puntos = [previsto]
+            for radio, n in ((28, 8), (56, 12), (84, 16)):
+                puntos += [(int(previsto[0] + radio * math.cos(2 * math.pi * k / n)),
+                            int(previsto[1] + radio * math.sin(2 * math.pi * k / n))) for k in range(n)]
         puntos = [p for p in puntos if 20 <= p[0] <= ancho - 20 and 20 <= p[1] <= alto - 80]
-        cerca = buscar_roca_cerca(self.capturar(), previsto)       # lo visual primero: un bloque oscuro cerca de lo previsto
-        if cerca is not None:
-            puntos = [cerca] + puntos
-        self.avisar(f"La forma no encuentra la roca: busco cerca de {previsto}" + (f" (bloque en {cerca})." if cerca else " con el mouse."))
+        candidatas = candidatas_roca(self.capturar(), self.centro)   # lo visual primero: los bloques con tamaño de roca
+        puntos = candidatas + puntos                              # y recién después, lo previsto por la geometría
+        self.avisar(f"La forma estricta no encuentra la roca: pruebo con el mouse {len(candidatas)} bloques candidatos"
+                    f" {candidatas} y después alrededor de {previsto}.")
         for p in puntos:
             if self.abortar():
                 return None
