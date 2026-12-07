@@ -386,6 +386,9 @@ class Minero:
             if self.abortar():
                 return None, "abortado"
             roca = self._roca_estable() or self._buscar_con_mouse()
+            if roca is None and self._girar(giros):             # un árbol o un mob la tapa: otro ángulo la destapa
+                giros += 1
+                continue
             if roca is None:
                 self.avisar("No veo una roca de veta junto al personaje: no mino.")
                 self._caso("sin_veta")
