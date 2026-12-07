@@ -564,6 +564,23 @@ class Bot:
             if d <= parada + llegada:
                 return (aqui[0], aqui[1])                 # ya está a tiro: no camina de más
             punto = (v.x + dx / d * parada, v.y + dy / d * parada)
+            c = mapa.celda
+            if not camino._celda_libre(int(punto[0] // c), int(punto[1] // c)):
+                # la veta está pegada a una zona prohibida (p. ej. la escalera norte): se para en el punto libre más cercano
+                mejor = None
+                for r in (3.0, 4.5, 6.0, 8.0, 10.0, 12.0):
+                    for k in range(24):
+                        a = k * math.pi / 12
+                        q = (v.x + math.cos(a) * r, v.y + math.sin(a) * r)
+                        if camino._celda_libre(int(q[0] // c), int(q[1] // c)):
+                            dq = math.hypot(q[0] - aqui[0], q[1] - aqui[1])
+                            if mejor is None or dq < mejor[0]:
+                                mejor = (dq, q)
+                    if mejor:
+                        break
+                if mejor:
+                    avisar(f"El punto de parada cae en una zona prohibida: me paro en ({mejor[1][0]:.0f}, {mejor[1][1]:.0f}).")
+                    return mejor[1]
             avisar(f"Parada en ({punto[0]:.0f}, {punto[1]:.0f}), a {parada:.0f} u de la veta; salgo de ({aqui[0]}, {aqui[1]}).")
             return punto
 
