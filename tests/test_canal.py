@@ -1,0 +1,51 @@
+from pathlib import Path
+
+import cv2
+import pytest
+
+from core.canal import ZONAS, Cambiador, fila_canal, pantalla
+
+F = Path(__file__).parent / "fixtures" / "canal"
+IM = {n: cv2.imread(str(F / f"{n}.png")) for n in ("menu", "servidores", "personajes", "mundo_con_menu")}
+
+
+def test_cada_pantalla_se_reconoce_y_no_se_confunde_con_las_otras():
+    esperado = {"menu": {"menu", "mundo"}, "servidores": {"servidores"}, "personajes": {"personajes"}}
+    for fx, validas in esperado.items():
+        for n in ZONAS:
+            p = pantalla(IM[fx], n)
+            assert (p >= 0.6) == (n in validas), (fx, n, p)
+
+
+def test_filas_de_canal():
+    assert fila_canal(1) == (500, 178) and fila_canal(6) == (500, 263)
+    with pytest.raises(ValueError):
+        fila_canal(7)
+
+
+def _simulador(salta=None):
+    """Una secuencia de pantallas: cada clic/tecla avanza a la siguiente."""
+    orden = ["mundo_con_menu", "menu", "servidores", "personajes", "mundo_con_menu"]
+    est = {"i": 0, "log": [], "t": 0.0}
+    sig = {"esc": 1, "salir": 2, "ok": 3, "jugar": 4}
+
+    def ir(que):
+        if salta != que:
+            est["i"] = sig[que]
+    capt = lambda: IM[orden[est["i"]]] if est["i"] != 0 else IM["servidores"] * 0
+    return est, capt, ir
+
+
+def test_recorrido_feliz_y_corta_si_no_llega():
+    from core import canal
+    est, capt, ir = _simulador()
+    def clic(x, y):
+        est["log"].append((x, y))
+        ir({canal.SALIR: "salir", canal.OK: "ok", canal.JUGAR: "jugar"}.get((x, y), "nada")) if (x, y) in (canal.SALIR, canal.OK, canal.JUGAR) else None
+    c = Cambiador(capt, clic, lambda k: ir("esc"), lambda s: None, lambda s: est.__setitem__("t", est["t"] + s),
+                  lambda: est["t"])
+    assert c.cambiar(4) and (500, 229) in est["log"] and est["log"][0] == canal.SALIR
+    est2, capt2, ir2 = _simulador(salta="salir")
+    c2 = Cambiador(capt2, lambda x, y: ir2("salir") if (x, y) == canal.SALIR else None, lambda k: ir2("esc"),
+                   lambda s: None, lambda s: est2.__setitem__("t", est2["t"] + s), lambda: est2["t"])
+    assert not c2.cambiar(2) and "Elegir Servidor" in c2.motivo

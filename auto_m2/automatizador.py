@@ -958,6 +958,27 @@ class Bot:
             self.tocar("i")
             return "apreté i"
 
+        def canal(a):
+            """Cambia de canal (1 a 6): Esc, Salir, Elegir Servidor, OK, Jugar. Frena el modo activo antes."""
+            from core.canal import Cambiador
+            n = int(a)
+            rev = self.vigia.reviver()
+            if not rev.traer_juego():
+                return "no pude traer el juego al frente"
+            if self.active:
+                self.stop()
+            from auto_m2.mouse import clic as hacer_clic
+
+            def clic(x, y):
+                d = rev.a_pantalla(int(x), int(y))
+                if d:
+                    hacer_clic(*d)
+
+            def correr():
+                Cambiador(self.vigia.capture.capture, clic, self.tocar, avisar, time.sleep).cambiar(n)
+            threading.Thread(target=correr, daemon=True).start()
+            return f"cambiando al CH{n} (mirá el log)"
+
         def salir(_a):
             """Cierra el bot entero (suelta las teclas y frena antes). Sin esto, un bot abierto como administrador no se puede cerrar desde afuera."""
             def cerrar():
@@ -969,7 +990,7 @@ class Bot:
             return "cerrando"
 
         return {"salir": salir, "estado": estado, "prender": prender, "apagar": apagar, "panico": panico, "captura": captura,
-                "equipo": equipo, "giro": giro, "inventario": inventario, "ir": ir}
+                "equipo": equipo, "giro": giro, "inventario": inventario, "ir": ir, "canal": canal}
 
     def parar(self, causa: str) -> None:
         """Corte de seguridad: anota la causa, frena, suelta todas las teclas y avisa."""

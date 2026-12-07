@@ -1,0 +1,100 @@
+"""Cambio de canal: Esc → Salir → «Elegir Servidor» → CHn → OK → «Seleccionar personaje» → Jugar → mundo.
+
+Cada paso se confirma mirando la pantalla (plantillas de core_templates/canal/); si algo no aparece, corta y avisa.
+Las coordenadas son del cliente de 800×600 (medidas del video del 07/12)."""
+import time
+from pathlib import Path
+from typing import Callable, Dict, Optional, Tuple
+
+import cv2
+
+CARPETA = Path(__file__).resolve().parent.parent / "core_templates" / "canal"
+# (x0, y0, x1, y1) de donde se recortó cada plantilla: se busca ahí, con un margen.
+ZONAS: Dict[str, Tuple[int, int, int, int]] = {
+    "menu": (305, 160, 495, 215), "servidores": (200, 130, 600, 165),
+    "personajes": (10, 30, 140, 55), "mundo": (650, 25, 690, 135),
+}
+UMBRAL = 0.6
+MARGEN = 25
+SALIR = (400, 353)           # botón «Salir» del menú de Esc (no «Fin del Juego», que cierra el juego)
+OK = (523, 490)
+JUGAR = (355, 547)           # «Entrar» en Seleccionar personaje (se deja el personaje ya elegido)
+CANALES = 6
+
+
+def fila_canal(n: int) -> Tuple[int, int]:
+    """Clic sobre CHn en «Elegir Servidor»: las filas van cada 17 px desde CH1."""
+    if not 1 <= n <= CANALES:
+        raise ValueError(f"canal de 1 a {CANALES}")
+    return 500, 178 + 17 * (n - 1)
+
+
+def pantalla(frame, nombre: str, plantillas: Optional[Dict[str, "cv2.Mat"]] = None) -> float:
+    """Parecido (0..1) de la plantilla `nombre` con su zona del cuadro."""
+    t = (plantillas or cargar())[nombre]
+    x0, y0, x1, y1 = ZONAS[nombre]
+    h, w = frame.shape[:2]
+    a, b = max(0, y0 - MARGEN), max(0, x0 - MARGEN)
+    zona = frame[a:min(h, y1 + MARGEN), b:min(w, x1 + MARGEN)]
+    if zona.shape[0] < t.shape[0] or zona.shape[1] < t.shape[1]:
+        return 0.0
+    return float(cv2.matchTemplate(zona, t, cv2.TM_CCOEFF_NORMED).max())
+
+
+_cache: Dict[str, "cv2.Mat"] = {}
+
+
+def cargar() -> Dict[str, "cv2.Mat"]:
+    if not _cache:
+        for n in ZONAS:
+            _cache[n] = cv2.imread(str(CARPETA / f"{n}.png"))
+    return _cache
+
+
+class Cambiador:
+    def __init__(self, capturar: Callable, clic: Callable[[int, int], None], tecla: Callable[[str], None],
+                 avisar: Callable[[str], None] = print, dormir: Callable[[float], None] = time.sleep,
+                 reloj: Callable[[], float] = time.time, cancelar: Callable[[], bool] = lambda: False) -> None:
+        self.capturar, self.clic, self.tecla, self.avisar = capturar, clic, tecla, avisar
+        self.dormir, self.reloj, self.cancelar = dormir, reloj, cancelar
+        self.motivo = ""
+
+    def esperar(self, nombre: str, tope: float, umbral: float = UMBRAL) -> bool:
+        fin = self.reloj() + tope
+        while self.reloj() < fin and not self.cancelar():
+            if pantalla(self.capturar(), nombre) >= umbral:
+                return True
+            self.dormir(0.5)
+        return False
+
+    def _falla(self, texto: str) -> bool:
+        self.motivo = texto
+        self.avisar(f"Cambio de canal: {texto}")
+        return False
+
+    def cambiar(self, canal: int) -> bool:
+        """Hace todo el recorrido. Devuelve True si terminó en el mundo."""
+        x, y = fila_canal(canal)
+        self.avisar(f"Cambio de canal: voy al CH{canal}.")
+        for _ in range(2):                                        # Esc abre el menú; un reintento por si se perdió la tecla
+            self.tecla("esc")
+            if self.esperar("menu", 3):
+                break
+        else:
+            return self._falla("no se abrió el menú de Esc.")
+        self.clic(*SALIR)
+        if not self.esperar("servidores", 30):                    # 10 s de cuenta regresiva y la carga
+            return self._falla("no llegué a «Elegir Servidor».")
+        self.dormir(0.8)
+        self.clic(x, y)
+        self.dormir(0.6)
+        self.clic(*OK)
+        if not self.esperar("personajes", 40):
+            return self._falla("no llegué a «Seleccionar personaje».")
+        self.dormir(0.8)
+        self.clic(*JUGAR)
+        if not self.esperar("mundo", 60):
+            return self._falla("no terminó de cargar el mundo.")
+        self.dormir(2.0)
+        self.avisar(f"Cambio de canal: listo, estoy en el CH{canal}.")
+        return True
