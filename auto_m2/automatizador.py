@@ -807,12 +807,12 @@ class Bot:
                 return
             avisar(f"Vigilante: {'cosecha en' if vig.fase == COSECHAR else 'sigo buscando en'} el CH{destino}.")
             if self.cambiar_canal(destino, avisar, run.stop.is_set):
+                vig.llego(destino, time.time())
                 radar.registro.vetas.clear()
                 radar.pendientes.clear()
                 radar.ultimo_hover = float("-inf")
                 radar.registro.canal = f"CH{destino}"
-                camino.adelante = None                      # el personaje entra mirando para otro lado: se recalibra
-                vig.llego(destino, time.time())
+                camino.rumbo = None                         # el personaje entra mirando para otro lado: se recalibra
             else:
                 vig.fallo(destino)
                 avisar(f"No pude entrar al CH{destino}: lo salteo en esta vuelta.")
