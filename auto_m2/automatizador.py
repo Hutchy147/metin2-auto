@@ -612,6 +612,28 @@ class Bot:
 
         base = cfg.get("punto_base", [161, 849])         # desde acá se ve todo el terreno y cualquier veta nueva
 
+        def pasar_escalera(destino_y: float) -> bool:
+            """Cruzar la línea del acantilado (norte ↔ sur) solo se puede por la escalera: si el destino queda del otro lado,
+            primero se va al pie (o a la cabeza) de la escalera ya marcada y recién ahí se sigue. False si no se pudo."""
+            cruce = float(cfg.get("escalera_cruce_y", 872))
+            pie, cabeza = cfg.get("escalera_pie", [162, 886]), cfg.get("escalera_cabeza", [162, 860])
+            aqui = leer_posicion(cap.capture())
+            if not aqui:
+                return True
+            if aqui[1] < cruce <= destino_y:
+                paso, que = pie, "bajar"
+            elif aqui[1] >= cruce > destino_y:
+                paso, que = cabeza, "subir"
+            else:
+                return True
+            avisar(f"Para {que} uso la escalera: paso primero por {tuple(paso)}.")
+            r = camino.ir_a((float(paso[0]), float(paso[1])), tolerancia=4.0, tiempo_max=float(cfg.get("tiempo_max", 90)))
+            if r in ("trabado", "timeout"):
+                camino.liberar()
+                r = camino.ir_a((float(paso[0]), float(paso[1])), tolerancia=4.0, tiempo_max=float(cfg.get("tiempo_max", 90)))
+            avisar(f"Resultado de {que} por la escalera: {r}")
+            return r == "llego"
+
         def volver_a_base() -> None:
             """Con la veta agotada, vuelve al punto de vigilancia."""
             casa = rev.a_pantalla(*CURSOR_CASA)
@@ -620,6 +642,8 @@ class Bot:
             mover(*casa)                                 # el mouse sobre la flecha: así se lee la posición al caminar
             run.stop.wait(0.5)
             avisar(f"Vuelvo al punto de vigilancia {tuple(base)}.")
+            if not pasar_escalera(float(base[1])):
+                return
             res = camino.ir_a((float(base[0]), float(base[1])), tolerancia=float(cfg.get("tolerancia_base", 3)),
                               tiempo_max=float(cfg.get("tiempo_max", 90)))
             if res in ("trabado", "timeout"):
@@ -733,16 +757,8 @@ class Bot:
                     camino.rumbo = None                       # se vuelve a calibrar en el próximo intento
                     return
                 avisar(f"Camino hasta {v.nombre} en ({v.x}, {v.y})")
-                abajo, cruce_y = cfg.get("punto_abajo", [191, 981]), float(cfg.get("escalera_cruce_y", 880))
-                aqui = leer_posicion(cap.capture())
-                if abajo and aqui and v.y > cruce_y and aqui[1] < cruce_y:
-                    # la veta queda abajo de la escalera: primero se baja hasta un punto conocido y de ahí a la veta
-                    avisar(f"La veta está abajo de la escalera: paso primero por {tuple(abajo)}.")
-                    previo = camino.ir_a((float(abajo[0]), float(abajo[1])), tolerancia=5.0,
-                                         tiempo_max=float(cfg.get("tiempo_max", 90)))
-                    avisar(f"Resultado de bajar a {tuple(abajo)}: {previo}")
-                    if previo in ("abortado", "sin_posicion"):
-                        return
+                if not pasar_escalera(float(v.y)):
+                    return
                 resultado = camino.ir_a(punto_de_parada(v), tolerancia=llegada, tiempo_max=float(cfg.get("tiempo_max", 90)))
                 if resultado in ("trabado", "timeout"):
                     avisar(f"Resultado de caminar a ({v.x}, {v.y}): {resultado}. Salgo de la esquina y reintento una vez.")
