@@ -549,3 +549,31 @@ def test_giro_por_imagen_que_contradice_a_la_posicion_se_descarta():
     c.medir_giro = al_reves
     assert not c.calibrar_giro_imagen()
     assert c.giro_d == antes_d and c.giro_marcha == antes_e
+
+
+def test_calibracion_solo_w_da_rumbo_y_velocidad_sin_tocar_a_d():
+    m = _SinAD(pos=(100, 800), rumbo=30.0, vel=7.0)
+    c = camino(m)
+    c.solo_marcha = True
+    assert c.calibrar_solo_w()
+    assert abs(c.velocidad - 7.0) < 1.5 and abs(math.degrees(c.rumbo) - 30) < 12
+    assert not (m.usadas & {"a", "d", "q", "e"}) and not m.teclas
+
+
+def test_con_solo_marcha_el_giro_por_imagen_no_necesita_medir_d():
+    m = Mundo(pos=(100, 800), rumbo=0, giro_e=92.0)
+    c = camino(m)
+    c.solo_marcha = True
+    assert c.calibrar_solo_w()
+    llamadas = []
+
+    def medir(tecla, seg):
+        llamadas.append(tecla)
+        g = {"d": 0.0, "e": m.giro_e}[tecla] * max(0.0, seg - 0.05)
+        m.rumbo += g
+        m.t += seg
+        return g
+
+    c.medir_giro = medir
+    assert c.calibrar_giro_imagen() and set(llamadas) == {"e"}
+    assert c.teclas_marcha == ("e", "q") and abs(math.degrees(c.giro_marcha) - 92) < 3

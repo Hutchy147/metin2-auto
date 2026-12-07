@@ -58,6 +58,7 @@ class Camino:
         self._presionadas: Set[str] = set()
         # Caminar «humano» (ver _ir_humano): apunta a un punto adelantado de la ruta, con deriva en el rumbo.
         self.humano = False
+        self.solo_marcha = False                # solo W + Q/E: no se mide ni se usa A/D
         # «Ruta primero» (ver viajar): se traza la ruta entera, se muestra, y recién ahí se camina con W + Q/E.
         self.ruta_primero = False
         self.al_planear: Optional[Callable[[Optional[Punto], List[Punto]], None]] = None   # (pos, ruta): para dibujarla
@@ -108,6 +109,25 @@ class Camino:
         return a, self._leer_estable()
 
     # -- calibración --------------------------------------------------------
+
+    def calibrar_solo_w(self, avance: float = 1.2) -> bool:
+        """Calibración mínima para caminar con W + Q/E: un tramo con la W apretada da el rumbo y la velocidad. No toca A/D
+        (la calibración por D fallaba con «D casi no giró» y daba la velocidad al doble cuando la lectura salía mal)."""
+        try:
+            r = self._avanzar(avance)
+            if not r or r[1] is None:
+                self.avisar("Calibración: no leo la posición")
+                return False
+            v = (r[1][0] - r[0][0], r[1][1] - r[0][1])
+            if _norma(v) < 4:
+                self.avisar(f"Calibración: casi no avanzó con W ({v}). ¿Hay algo adelante, o el personaje está frenado?")
+                return False
+        finally:
+            self.soltar_todo()
+        self.rumbo, self._t_rumbo = _angulo(v), self.reloj()
+        self.velocidad = _norma(v) / avance
+        self.avisar(f"Calibrado con W: ~{self.velocidad:.0f} unidades/s, rumbo {math.degrees(self.rumbo):.0f}°.")
+        return True
 
     def calibrar(self, avance: float = 1.2, giro: float = 0.6) -> bool:
         """Avanza (rumbo y velocidad), gira un poco con D y vuelve a avanzar (cuánto y para dónde gira)."""
@@ -394,15 +414,18 @@ class Camino:
                 return medido
             return medido if medido * previo > 0 and 0.4 <= medido / previo <= 2.5 else None
 
-        d, e = creible(tasa("d"), self.giro_d), creible(tasa("e"), self.giro_marcha)
-        if d is None:
-            self.avisar("Giro por imagen: no pude medir D; sigo con la calibración por posición.")
+        e = creible(tasa("e"), self.giro_marcha)
+        d = creible(tasa("d"), self.giro_d) if not self.solo_marcha else None
+        if d is None and e is None:
+            self.avisar("Giro por imagen: no pude medir; sigo con la calibración por posición.")
             return False
-        self.giro_d = d
-        msg = f"Giro medido por imagen: D {math.degrees(d):+.0f}°/s"
+        msg = "Giro medido por imagen:"
+        if d is not None:
+            self.giro_d = d
+            msg += f" D {math.degrees(d):+.0f}°/s"
         if e is not None:
             self.teclas_marcha, self.giro_marcha = ("e", "q"), e
-            msg += f" · E {math.degrees(e):+.0f}°/s"
+            msg += f" E {math.degrees(e):+.0f}°/s"
         self.avisar(msg)
         r = self._avanzar(1.0)                               # el giro cambió el rumbo: se vuelve a medir
         if r and r[1] is not None and _norma((r[1][0] - r[0][0], r[1][1] - r[0][1])) >= 3:

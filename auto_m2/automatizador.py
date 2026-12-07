@@ -491,8 +491,10 @@ class Bot:
 
         def leer_con_traza():
             p = leer_posicion(cap.capture())
-            if mapeador is not None and p is not None:
-                mapeador.pos = p
+            if p is not None:
+                estado["pos"] = p                      # la que usa el diario: no la vieja de antes de caminar
+                if mapeador is not None:
+                    mapeador.pos = p
             traza.append((round(time.monotonic(), 2), p, "+".join(sorted(apretadas()))))
             return p
 
@@ -533,6 +535,7 @@ class Bot:
         camino.humano = bool(cfg.get("caminar_humano", True))   # pure pursuit con deriva; false = el modo de siempre
         # Ruta primero: se traza entera, se ve en el visor y recién ahí se camina con W + Q/E (sin A/D, sin recalcular).
         camino.ruta_primero = bool(cfg.get("ruta_primero", True))
+        camino.solo_marcha = camino.ruta_primero          # ruta primero camina solo con W + Q/E: no se calibra A/D
         camino.espera_ruta = float(cfg.get("espera_ruta", 2.5))
         if cfg.get("visor", True):
             from auto_m2.mapeo import Mapeador, correr_visor
@@ -712,7 +715,7 @@ class Bot:
             try:
                 if camino.adelante is None:
                     for k in range(3):                  # la calibración mide con ±1 de ruido: se repite antes de rendirse
-                        if camino.calibrar():
+                        if (camino.calibrar_solo_w() if camino.solo_marcha else camino.calibrar()):
                             break
                         avisar("Pruebo salir de donde estoy (puede ser una esquina o un choque).")
                         camino.liberar()
@@ -720,10 +723,10 @@ class Bot:
                     else:
                         avisar("No pude calibrar el movimiento tras 3 intentos: no camino hasta la veta.")
                         return
-                    if cfg.get("giro_qe", True) and not camino.calibrar_marcha():
-                        avisar("Q/E no giran con la W apretada o no se pudo medir: uso A/D.")
                     if cfg.get("giro_por_imagen", True):
-                        camino.calibrar_giro_imagen()
+                        camino.calibrar_giro_imagen()            # lo primero: Q/E por la rotación de la imagen
+                    if not camino.teclas_marcha and cfg.get("giro_qe", True) and not camino.calibrar_marcha():
+                        avisar("Q/E no giran con la W apretada o no se pudo medir.")
                 if camino.ruta_primero and not camino.teclas_marcha:
                     avisar("Para caminar necesito W + Q/E calibrados y no se pudo medir: no camino (cerrá y reintentá en un lugar despejado).")
                     camino.rumbo = None                       # se vuelve a calibrar en el próximo intento
