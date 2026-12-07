@@ -48,3 +48,14 @@ def test_detecta_la_muerte_aunque_el_recorte_este_a_otra_escala():
     frame[250:250 + chica.shape[0], 300:300 + chica.shape[1]] = chica
     fired = EventDetector().process_frame(frame, 0.0, lambda *a: None)
     assert fired == ["muerte"]
+
+
+def test_el_cache_de_escala_no_confunde_plantillas_que_reusan_el_id():
+    """El cache no puede devolver la plantilla de otra imagen aunque CPython le reasigne el mismo id()."""
+    scale = TemplateScale()
+    scale.value = 0.8
+    for i in range(300):
+        plantilla = np.full((20, 30, 3), i % 250, dtype=np.uint8)
+        esperada = resize(plantilla, 0.8)
+        assert np.array_equal(scale.apply(plantilla), esperada), f"vuelta {i}"
+        del plantilla

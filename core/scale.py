@@ -87,7 +87,7 @@ class TemplateScale:
         self._lock = threading.Lock()
         self._shape: Optional[Tuple[int, int]] = None
         self._last_try = float("-inf")
-        self._cache: Dict[Tuple[int, float], np.ndarray] = {}
+        self._cache: Dict[Tuple[int, float], Tuple[np.ndarray, np.ndarray]] = {}
         self.value: Optional[float] = None
 
     @property
@@ -115,8 +115,10 @@ class TemplateScale:
     def apply(self, template: np.ndarray) -> np.ndarray:
         key = (id(template), self.factor)
         if key not in self._cache:
-            self._cache[key] = resize(template, self.factor)
-        return self._cache[key]
+            # Se guarda la plantilla junto al resultado: mientras la entrada viva, el id() no se puede
+            # reasignar a otro array (si no, devolvía la plantilla reescalada de otra imagen).
+            self._cache[key] = (template, resize(template, self.factor))
+        return self._cache[key][1]
 
     def reset(self) -> None:
         with self._lock:

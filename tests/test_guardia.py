@@ -34,11 +34,6 @@ class Mundo:
         return causa
 
 
-@pytest.fixture(autouse=True)
-def sin_archivo(monkeypatch, tmp_path):
-    monkeypatch.setattr(g, "PARADAS_LOG", str(tmp_path / "paradas.log"))
-
-
 def test_sin_foco_en_radar_suelta_las_teclas_y_frena():
     m = Mundo()
     gd = m.guardia(gracia=0)
