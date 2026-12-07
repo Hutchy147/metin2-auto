@@ -27,6 +27,7 @@ from core import windows
 from auto_m2 import vigia as vigia_mod
 from auto_m2.guardia import Guardia, registrar_parada
 from core.defensa import Defensa, minar_defendiendo
+from auto_m2.control import Control
 from core.diario import nueva_sesion
 from core.radar import BONUS_POR_VALOR, elegir_veta
 from core.config import BASE_DIR, load_config, update_config_keys
@@ -585,13 +586,7 @@ class Bot:
             nombre = v.nombre if v.nombre and not v.nombre.startswith("(") else None
             if not defender_on:
                 return minar_veta(nombre)
-            from auto_m2.mouse import clic_derecho, doble_clic
-            zona = cfg_eq.get("region")
-            equipo = equipo_mod.Equipo(
-                lambda: cap.capture(), rev.a_pantalla, {"clic_derecho": clic_derecho, "doble_clic": doble_clic},
-                self.tocar, a_reposo, run.stop.wait, avisar, plantillas_eq,
-                region=tuple(int(n) for n in zona) if zona else None, orden=cfg_eq.get("acciones"),
-                umbral=float(cfg_eq.get("umbral", equipo_mod.UMBRAL)), tecla=str(cfg_eq.get("tecla_inventario", "i")))
+            equipo = self.hacer_equipo(avisar, run.stop.wait, a_reposo)
             defensa = Defensa(lambda: cap.capture(),
                               lambda: rev.traer_juego() and rev.encender_autocaza(tecla_autocaza),
                               lambda: rev.detener_autocaza(tecla_autocaza), run.stop.wait, avisar,
@@ -762,6 +757,91 @@ class Bot:
             log.info("%s desactivado", run.mode.name)
         self._run = None
         self._release("space")
+
+    def hacer_equipo(self, avisar, dormir, apartar):
+        """El `Equipo` (arma/pico) con la config actual. Lo usan la defensa y las órdenes de control."""
+        from auto_m2 import equipo as equipo_mod
+        from auto_m2.mouse import clic_derecho, doble_clic
+        cfg_eq = load_config().get("equipo", {})
+        cfg_eq = cfg_eq if isinstance(cfg_eq, dict) else {}
+        zona = cfg_eq.get("region")
+        rev = self.vigia.reviver()
+        return equipo_mod.Equipo(
+            lambda: self.vigia.capture.capture(), rev.a_pantalla,
+            {"clic_derecho": clic_derecho, "doble_clic": doble_clic}, self.tocar, apartar, dormir, avisar,
+            equipo_mod.cargar_plantillas(), region=tuple(int(n) for n in zona) if zona else None,
+            orden=cfg_eq.get("acciones"), umbral=float(cfg_eq.get("umbral", equipo_mod.UMBRAL)),
+            tecla=str(cfg_eq.get("tecla_inventario", "i")))
+
+    def manejadores_de_control(self) -> dict:
+        """Las únicas órdenes que acepta `auto_m2/control.py`. Todas pasan por el bot: foco, guardia y pánico siguen valiendo."""
+        from auto_m2.mouse import mover
+
+        def avisar(t: str) -> None:
+            log.info("Control: %s", t)
+
+        def reposo() -> None:
+            destino = self.vigia.reviver().a_pantalla(400, 330)
+            if destino and game_focused():
+                mover(*destino)
+
+        def estado(_a):
+            hp = self.vigia.hp_actual() if self.vigia else None
+            return {"modo": self.active, "foco": game_focused(), "teclas_apretadas": sorted(apretadas()), "vida": hp}
+
+        def prender(a):
+            if a not in MODES or not MODES[a].listo:
+                raise ValueError(f"modo desconocido o sin armar: {a!r}")
+            if self.active_id != a:
+                self.toggle(a)
+            return f"{MODES[a].name} prendido"
+
+        def apagar(_a):
+            self.frenar()
+            return "frenado"
+
+        def panico(_a):
+            self.panico()
+            return "pánico"
+
+        def captura(_a):
+            import cv2
+            os.makedirs(os.path.join(BASE_DIR, "control"), exist_ok=True)
+            ruta = os.path.join(BASE_DIR, "control", "captura.png")
+            cv2.imwrite(ruta, self.vigia.capture.capture())
+            return ruta
+
+        def equipo(a):
+            if a not in ("armar", "picar"):
+                raise ValueError("equipo: 'armar' o 'picar'")
+            rev = self.vigia.reviver()
+            if not rev.traer_juego():
+                return "no pude traer el juego al frente"
+            e = self.hacer_equipo(avisar, time.sleep, reposo)
+            if not e.listo():
+                return "faltan las capturas del arma o del pico (tools.capturar_equipo)"
+            return "ok" if (e.armar() if a == "armar" else e.picar()) else "no se pudo"
+
+        def giro(a):
+            if a not in ("e", "q", "a", "d"):
+                raise ValueError("giro: e, q, a o d")
+            if not self.vigia.reviver().traer_juego():
+                return "no pude traer el juego al frente"
+            key_down(a)
+            try:
+                time.sleep(0.35)
+            finally:
+                key_up(a)
+            return f"giré con {a.upper()}"
+
+        def inventario(_a):
+            if not self.vigia.reviver().traer_juego():
+                return "no pude traer el juego al frente"
+            self.tocar("i")
+            return "apreté i"
+
+        return {"estado": estado, "prender": prender, "apagar": apagar, "panico": panico, "captura": captura,
+                "equipo": equipo, "giro": giro, "inventario": inventario}
 
     def parar(self, causa: str) -> None:
         """Corte de seguridad: anota la causa, frena, suelta todas las teclas y avisa."""
@@ -963,6 +1043,12 @@ def main() -> None:
                           gracia=float(cfg_guardia.get("gracia", 10.0)))
         guardia.iniciar()
         log.info("Guardia activo · %s → pánico.", panico.upper())
+    control = None
+    cfg_control = cfg.get("control") if isinstance(cfg.get("control"), dict) else {}
+    if cfg_control.get("activo", False) and vigia:
+        control = Control(bot.manejadores_de_control())
+        control.iniciar()
+        log.warning("CONTROL POR ARCHIVO ACTIVO: el bot acepta órdenes de control/orden.json (apagalo con control.activo=false).")
     sample_requested = threading.Event()
     keyboard.add_hotkey(SAMPLE_HOTKEY, sample_requested.set)
     teclas = " · ".join(f"{m.hotkey} → {m.name}" for m in sorted(MODES.values(), key=lambda m: m.hotkey))
@@ -973,6 +1059,8 @@ def main() -> None:
     finally:
         if guardia:
             guardia.cerrar()
+        if control:
+            control.cerrar()
         bot.stop()
         soltar_todo()
         keyboard.unhook_all_hotkeys()
