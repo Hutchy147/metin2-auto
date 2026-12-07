@@ -16,7 +16,7 @@ ZONAS: Dict[str, Tuple[int, int, int, int]] = {
 }
 UMBRAL = 0.6
 MARGEN = 25
-SALIR = (400, 353)           # botón «Salir» del menú de Esc (no «Fin del Juego», que cierra el juego)
+SALIR = (400, 358)           # botón «Salir» del menú de Esc (no «Fin del Juego», que cierra el juego)
 OK = (523, 490)
 JUGAR = (355, 547)           # «Entrar» en Seleccionar personaje (se deja el personaje ya elegido)
 CANALES = 6
@@ -76,13 +76,18 @@ class Cambiador:
         """Hace todo el recorrido. Devuelve True si terminó en el mundo."""
         x, y = fila_canal(canal)
         self.avisar(f"Cambio de canal: voy al CH{canal}.")
-        for _ in range(2):                                        # Esc abre el menú; un reintento por si se perdió la tecla
-            self.tecla("esc")
-            if self.esperar("menu", 3):
+        if pantalla(self.capturar(), "menu") < UMBRAL:           # si ya está abierto, Esc lo cerraría
+            for _ in range(2):                                    # un reintento por si se perdió la tecla
+                self.tecla("esc")
+                if self.esperar("menu", 3):
+                    break
+            else:
+                return self._falla("no se abrió el menú de Esc.")
+        for _ in range(3):                                        # el botón a veces no responde al primer clic
+            self.clic(*SALIR)
+            self.dormir(1.5)
+            if pantalla(self.capturar(), "menu") < UMBRAL:
                 break
-        else:
-            return self._falla("no se abrió el menú de Esc.")
-        self.clic(*SALIR)
         if not self.esperar("servidores", 30):                    # 10 s de cuenta regresiva y la carga
             return self._falla("no llegué a «Elegir Servidor».")
         self.dormir(0.8)

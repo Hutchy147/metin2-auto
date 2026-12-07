@@ -971,8 +971,20 @@ class Bot:
 
             def clic(x, y):
                 d = rev.a_pantalla(int(x), int(y))
+                avisar(f"Cambio de canal: clic en ({x}, {y}) → pantalla {d}.")
                 if d:
-                    hacer_clic(*d)
+                    import ctypes
+                    from auto_m2.mouse import mover
+                    mover(*d)
+                    time.sleep(0.4)                           # los botones del menú piden que el mouse se pose antes
+                    u = ctypes.windll.user32
+                    for dx, dy in ((4, 2), (-3, -1), (-2, 1), (1, -2)):   # movimiento RELATIVO, como un mouse físico (suma 0,0)
+                        u.mouse_event(0x0001, dx, dy, 0, 0)
+                        time.sleep(0.08)
+                    time.sleep(0.3)
+                    u.mouse_event(0x0002, 0, 0, 0, 0)
+                    time.sleep(0.15)
+                    u.mouse_event(0x0004, 0, 0, 0, 0)
 
             def correr():
                 Cambiador(self.vigia.capture.capture, clic, self.tocar, avisar, time.sleep).cambiar(n)
