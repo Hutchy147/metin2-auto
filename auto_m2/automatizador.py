@@ -524,7 +524,9 @@ class Bot:
             d = math.hypot(dx, dy)
             if d <= parada + llegada:
                 return (aqui[0], aqui[1])                 # ya está a tiro: no camina de más
-            return (v.x + dx / d * parada, v.y + dy / d * parada)
+            punto = (v.x + dx / d * parada, v.y + dy / d * parada)
+            avisar(f"Parada en ({punto[0]:.0f}, {punto[1]:.0f}), a {parada:.0f} u de la veta; salgo de ({aqui[0]}, {aqui[1]}).")
+            return punto
 
         from auto_m2.mouse import clic as hacer_clic
         from core.minado import Minero

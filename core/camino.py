@@ -726,14 +726,23 @@ class Camino:
                     self.avisar(f"Me frené: el próximo tramo entra en «{zona}».")
                     return "ruta_prohibida"
                 error = _envolver(_angulo(v) - self.rumbo)
+                rumbo_previo, pedido = self.rumbo, 0.0
                 if abs(error) > math.radians(6 if libre else 14):
                     self._girar(error)
+                    pedido = error
                 r = self._avanzar(seg)
                 if r is None or r[1] is None:
                     return "sin_posicion"
                 mov = (r[1][0] - r[0][0], r[1][1] - r[0][1])
                 if _norma(mov) >= max(1.5, self.velocidad * seg * 0.3):
-                    self.rumbo = _angulo(mov)          # rumbo real, medido
+                    real = _angulo(mov)
+                    if abs(pedido) > math.radians(20):    # cuánto giró de verdad vs. cuánto se pidió: se aprende
+                        # (parado gira distinto que caminando: con la velocidad medida al revés daba vueltas alrededor del destino)
+                        ratios = [(_envolver(real - rumbo_previo) + k * 2 * math.pi) / pedido for k in (-1, 0, 1)]
+                        ratios = [x for x in ratios if 0.3 <= x <= 4.0]
+                        if ratios:
+                            self.giro_d *= min(ratios, key=lambda x: abs(x - 1))
+                    self.rumbo, self._t_rumbo = real, self.reloj()          # rumbo real, medido
                     continue
                 if self._hay_alguien_cerca():
                     esperas += 1

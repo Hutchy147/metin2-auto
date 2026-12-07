@@ -66,3 +66,5 @@ hora,evento,id,nombre,x,y,jugador_x,jugador_y,canal,minutos_visible,recorte
 2026-12-07 10:34:35,identificada,1,Veta de Amatista,93,831,84,802,,,veta_20261207_103435_1.png
 2026-12-07 10:35:34,aparece,1,,93,829,111,798,,,
 2026-12-07 10:35:34,identificada,1,Veta de Amatista,93,831,111,798,,,veta_20261207_103534_1.png
+2026-12-07 10:40:26,aparece,1,,92,829,130,796,,,
+2026-12-07 10:40:26,identificada,1,Veta de Amatista,93,831,130,796,,,veta_20261207_104026_1.png

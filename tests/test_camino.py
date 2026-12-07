@@ -422,3 +422,14 @@ def test_no_se_pasa_de_largo_ni_choca_con_el_destino_aunque_la_lectura_tarde():
         assert c.ir_a(m.meta, tolerancia=4, tiempo_max=90) == "llego", f"humano={humano}"
         assert m.minima >= 1.5, f"humano={humano}: llegó a {m.minima:.1f} u del destino"
         assert not m.teclas
+
+
+def test_con_alguien_cerca_aprende_el_giro_real_y_llega_en_vez_de_dar_vueltas():
+    # Parado, A/D giran el doble de lo calibrado (caminando): sin aprender, el modo de corrección orbitaba el destino.
+    for factor in (0.5, 2.0, 3.0):
+        m = MundoLento(pos=(130, 796), rumbo=200, vel=7.0, giro_d=43 * factor)
+        m.meta = (95.0, 829.0)
+        c = camino(m, Mapa("t"), cerca=lambda: True)
+        c.rumbo, c.velocidad, c.giro_d = m.rumbo, 7.0, math.radians(43)
+        assert c.ir_a(m.meta, tolerancia=3, tiempo_max=60) == "llego", f"giro real x{factor}"
+        assert not m.teclas
