@@ -222,6 +222,23 @@ class Camino:
                     return False
         return self.mapa.celdas.get((cx, cy)) != "b"
 
+    def _pisado(self, a: Punto, b: Punto, tramo_libre: float = 10.0) -> bool:
+        """El atajo recto solo pasa por celdas ya caminadas (salvo las primeras y últimas `tramo_libre` unidades):
+        lo no pisado puede ser un acantilado que el mapa no marca. Con un mapa casi vacío no se exige."""
+        mapa = self.mapa
+        if sum(1 for v in mapa.celdas.values() if v == "p") < 50:
+            return True
+        largo = math.hypot(b[0] - a[0], b[1] - a[1])
+        n = int(largo // 2)
+        for i in range(1, n):
+            t = i * 2.0
+            if t < tramo_libre or largo - t < tramo_libre:
+                continue
+            x, y = a[0] + (b[0] - a[0]) * t / largo, a[1] + (b[1] - a[1]) * t / largo
+            if mapa.celdas.get((int(x // mapa.celda), int(y // mapa.celda))) != "p":
+                return False
+        return True
+
     def planificar(self, a: Punto, b: Punto, max_nodos: int = 40000) -> Optional[List[Punto]]:
         """Puntos intermedios para ir de a a b sin entrar en una zona prohibida (el último es b), o None."""
         if not self.mapa:
@@ -246,7 +263,7 @@ class Camino:
         vecinos = ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))
 
         def paso(k: Tuple[int, int]) -> float:     # lo ya caminado es lo más seguro; pegado a una zona, lo menos
-            base = 1.0 if self.mapa.celdas.get(k) == "p" else 1.6
+            base = 1.0 if self.mapa.celdas.get(k) == "p" else 3.5    # terreno nunca pisado: puede ser un acantilado
             pegada = any(x0 <= k[0] + dx <= x1 and y0 <= k[1] + dy <= y1 and not ok((k[0] + dx, k[1] + dy))
                          for dx, dy in vecinos)
             return base + (2.5 if pegada else 0.0)      # el rumbo se desvía: conviene dejar un margen
@@ -281,7 +298,8 @@ class Camino:
         out, ancla, i = [], a, 0
         while i < len(pts):
             j = len(pts) - 1
-            while j > i and (self.ruta_cruza_zona(ancla, pts[j]) or not self._despejado(ancla, pts[j], self.margen_atajo)):
+            while j > i and (self.ruta_cruza_zona(ancla, pts[j]) or not self._despejado(ancla, pts[j], self.margen_atajo)
+                             or not self._pisado(ancla, pts[j])):
                 j -= 1                                      # el atajo no puede rozar una esquina: margen de 3 unidades
             out.append(pts[j])
             ancla, i = pts[j], j + 1

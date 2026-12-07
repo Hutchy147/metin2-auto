@@ -733,7 +733,7 @@ class Bot:
                     camino.rumbo = None                       # se vuelve a calibrar en el próximo intento
                     return
                 avisar(f"Camino hasta {v.nombre} en ({v.x}, {v.y})")
-                abajo, cruce_y = cfg.get("punto_abajo", [191, 981]), float(cfg.get("escalera_cruce_y", 880))
+                abajo, cruce_y = cfg.get("punto_abajo"), float(cfg.get("escalera_cruce_y", 880))   # opcional: ya no hay punto fijo, el A* rodea la escalera
                 aqui = leer_posicion(cap.capture())
                 if abajo and aqui and v.y > cruce_y and aqui[1] < cruce_y:
                     # la veta queda abajo de la escalera: primero se baja hasta un punto conocido y de ahí a la veta
