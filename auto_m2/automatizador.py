@@ -26,6 +26,7 @@ import keyboard
 from core import windows
 from auto_m2 import vigia as vigia_mod
 from auto_m2.guardia import Guardia, registrar_parada
+from core.defensa import Defensa, minar_defendiendo
 from core.config import BASE_DIR, load_config, update_config_keys
 
 log = logging.getLogger("automatizador")
@@ -407,6 +408,12 @@ class Bot:
 
         cfg = load_config().get("radar", {})
         cfg = cfg if isinstance(cfg, dict) else {}
+        # Defensa ante mobs mientras se mina (core/defensa.py): enciende el auto caza, espera y lo apaga.
+        cfg_def = load_config().get("defensa", {})
+        cfg_def = cfg_def if isinstance(cfg_def, dict) else {}
+        defender_on = bool(cfg_def.get("activo", True))
+        cfg_rev = load_config().get("revivir", {})
+        tecla_autocaza = str(cfg_rev.get("tecla_autocaza", "k") if isinstance(cfg_rev, dict) else "k")
         cap, rev = self.vigia.capture, self.vigia.reviver()
         carpeta = Path(BASE_DIR) / "vetas"
 
@@ -523,12 +530,34 @@ class Bot:
             """Vista aérea, nombres apagados: roca oscura junto al personaje, mouse encima para ver el nombre, clic."""
             minero = Minero(lambda: cap.capture(), mover_en_juego, clic_en_juego, run.stop.wait, avisar,
                             abortar=lambda: run.stop.is_set() or not game_focused(),
-                            nombre_esperado=nombre, espera=float(cfg.get("espera_minado", 120)), reintentos=int(cfg.get("reintentos_minado", 60)),
+                            nombre_esperado=nombre, max_esperas_mob=int(cfg_def.get("esperas_mob", 4)) if defender_on else 10,
+                            espera=float(cfg.get("espera_minado", 120)), reintentos=int(cfg.get("reintentos_minado", 60)),
                             preparar=vista_aerea, guardar_desconocido=guardar_chat, tecla=tocar_tecla, z_max=int(cfg.get("z_max", 20)), z_cada=float(cfg.get("z_cada", 0.7)))
             resultado_minado = minero.minar()
             avisar(f"Minado: {resultado_minado}")
             a_reposo()
             return resultado_minado
+
+        def minar_con_defensa(v) -> str:
+            """Mina; si un mob se queda encima de la veta, pelea con el auto caza, vuelve y reintenta."""
+            nombre = v.nombre if v.nombre and not v.nombre.startswith("(") else None
+            if not defender_on:
+                return minar_veta(nombre)
+            defensa = Defensa(lambda: cap.capture(),
+                              lambda: rev.traer_juego() and rev.encender_autocaza(tecla_autocaza),
+                              lambda: rev.detener_autocaza(tecla_autocaza), run.stop.wait, avisar,
+                              abortar=lambda: run.stop.is_set() or not game_focused(),
+                              radio=float(cfg_def.get("radio", 250)), tope=float(cfg_def.get("tope", 90)),
+                              calma=int(cfg_def.get("calma", 3)))
+
+            def volver_a_la_veta() -> bool:
+                r = camino.ir_a((v.x, v.y), tolerancia=llegada, tiempo_max=float(cfg.get("tiempo_max", 90)))
+                camino.soltar_todo()
+                avisar(f"Vuelta a la veta tras defender: {r}")
+                return r == "llego"
+
+            return minar_defendiendo(lambda: minar_veta(nombre), defensa.defender, volver_a_la_veta, self.parar,
+                                     max_defensas=int(cfg_def.get("max_defensas", 2)), avisar=avisar)
 
         def caminar_a(v) -> None:
             v.visitada = True
@@ -569,7 +598,7 @@ class Bot:
                 avisar(f"Resultado de caminar a ({v.x}, {v.y}): {resultado}")
                 if resultado == "llego" and cfg.get("minar", True):
                     camino.soltar_todo()
-                    if minar_veta(v.nombre if v.nombre and not v.nombre.startswith("(") else None) == "minada":
+                    if minar_con_defensa(v) == "minada":
                         volver_a_base()
             finally:
                 camino.soltar_todo()

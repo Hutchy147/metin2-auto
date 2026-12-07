@@ -47,6 +47,8 @@ Las teclas **solo se mandan mientras la ventana del juego tiene el foco**.
 | `revivir` | `{"activo": true, "max_muertes_hora": 3, "autocaza": true, "tecla_autocaza": "k", "reanudar": true}`: al morir hace clic en «Volver a Empezar Aquí», enciende el auto caza (K → «Empezar») y retoma el modo (ver `auto_m2/revivir.py`) |
 | `alerta_sin_exp_min` | Minutos sin subir EXP antes de avisar (0 = apagado) |
 | `segundo_plano` | Experimental: teclas por mensaje a la ventana. El juego suele ignorarlas |
+| `guardia` | `{"activo": true, "tecla_panico": "pause", "periodo": 0.5, "lecturas": 2, "gracia": 10}`: hilo aparte que, si el juego pierde el foco con el modo Minar andando, suelta W/A/D y frena; suelta también las teclas huérfanas. `Pause` corta todo a mano. Cada parada queda en `paradas.log` con su causa |
+| `defensa` | `{"activo": true, "radio": 250, "tope": 90, "calma": 3, "esperas_mob": 4, "max_defensas": 2}`: si un mob se queda sobre la veta, enciende el auto caza, espera a que no quede ninguno, lo **apaga**, vuelve a la veta y reintenta. Si no puede apagarlo, frena todo |
 
 **Calibrar la vida (una vez):** con el juego a la vista, F10 en el automatizador y después
 `python -m tools.calibrar_vida`. Arrastrá un rectángulo sobre la parte roja de la barra.
