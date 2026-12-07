@@ -1066,6 +1066,21 @@ class Bot:
             ctx["radar"].pendientes.append(v)
             return f"voy a ({x}, {y})"
 
+        def camara(a):
+            """Orden de prueba: `camara r|f|g|t [segundos]` mantiene esa tecla de cámara (R acerca, F aleja, G sube, T baja)."""
+            partes = str(a or "").split()
+            if not partes or partes[0] not in ("r", "f", "g", "t"):
+                raise ValueError("camara: r (acerca), f (aleja), g (sube) o t (baja), y opcional los segundos (máx. 5)")
+            seg = min(5.0, float(partes[1])) if len(partes) > 1 else 0.5
+            if not self.vigia.reviver().traer_juego():
+                return "no pude traer el juego al frente"
+            key_down(partes[0])
+            try:
+                time.sleep(seg)
+            finally:
+                key_up(partes[0])
+            return f"mantuve {partes[0].upper()} {seg:g} s"
+
         def inventario(_a):
             if not self.vigia.reviver().traer_juego():
                 return "no pude traer el juego al frente"
@@ -1093,7 +1108,7 @@ class Bot:
             return "cerrando"
 
         return {"salir": salir, "estado": estado, "prender": prender, "apagar": apagar, "panico": panico, "captura": captura,
-                "equipo": equipo, "giro": giro, "inventario": inventario, "ir": ir, "canal": canal}
+                "equipo": equipo, "giro": giro, "inventario": inventario, "ir": ir, "canal": canal, "camara": camara}
 
     def cambiar_canal(self, n: int, avisar, cancelar=lambda: False) -> bool:
         """Esc → Salir → CHn → OK → Jugar (core/canal.py). True si terminó en el mundo; aprende el dígito del canal."""
