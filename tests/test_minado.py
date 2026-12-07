@@ -463,3 +463,34 @@ def test_candidatas_incluyen_la_roca_clara_cerca_de_mobs_y_la_primera_es_la_mas_
     c = candidatas_roca(lienzo)
     assert c and math.hypot(c[0][0] - 319, c[0][1] - 178) < 15, c   # la más cercana al personaje es la roca
     assert any(math.hypot(x - 419, y - 26) < 25 for x, y in c)       # los mobs también son candidatos (los descarta el cartel)
+
+
+# ---- nombres encendidos: etiquetas de todos lados ---------------------------------------------------------------
+
+def _con_cartel_de_veta(x=330, y=240, w=100):
+    frame = np.full((600, 800, 3), 110, np.uint8)
+    frame[y:y + 9, x:x + w] = (93, 231, 122)                      # BGR del texto «Veta de …»
+    return frame
+
+
+def test_con_nombres_encendidos_el_cartel_de_la_veta_dice_que_sigue_ahi_aunque_otros_textos_lo_pisen():
+    import core.minado as mod
+    frame = _con_cartel_de_veta()
+    frame[246:252, 360:380] = 255                                  # otro texto encima (un «Yang»)
+    m = mod.Minero(lambda: frame, lambda x, y: None, lambda x, y: None, lambda s: None)
+    assert m._veta_a_la_vista(frame, (380, 255))
+    assert not m._veta_a_la_vista(frame, (380, 400))               # lejos del cartel no vale
+    assert not m._veta_a_la_vista(np.full((600, 800, 3), 110, np.uint8), (380, 255))
+
+
+def test_un_jugador_que_mina_al_lado_no_cuenta_como_obstaculo_pero_un_mob_si(monkeypatch):
+    import core.minado as mod
+    from core import vista
+    lejos = vista.Etiqueta(350, 160, 90, 10, tipo="desconocido")      # ~145 px del personaje
+    pegado = vista.Etiqueta(370, 270, 90, 10, tipo="desconocido")     # casi encima
+    mob = vista.Etiqueta(380, 200, 90, 10, tipo="mob")
+    for etiquetas, esperado in (([lejos], False), ([pegado], True)):
+        monkeypatch.setattr(mod.vista, "detectar", lambda f, e=etiquetas: vista.Vista(desconocidos=list(e)))
+        assert mod.Minero._alguien_cerca(np.zeros((600, 800, 3), np.uint8)) is esperado
+    monkeypatch.setattr(mod.vista, "detectar", lambda f: vista.Vista(mobs=[mob]))
+    assert mod.Minero._alguien_cerca(np.zeros((600, 800, 3), np.uint8)) is True

@@ -241,6 +241,23 @@ class Minero:
     def _stats_nuevas() -> dict:
         return {"clics": 0, "con_mineral": 0, "fallos": 0, "timeouts": 0, "giros": 0, "z_sin_confirmar": 0, "esperas_mob": 0}
 
+    RADIO_JUGADOR = 60                  # px: un jugador que mina al lado no molesta; solo si está casi encima de la roca
+
+    @staticmethod
+    def _alguien_cerca(frame: np.ndarray, radio: float = vista.RADIO_CERCA) -> bool:
+        """Un mob a menos de `radio`, o un jugador a menos de `RADIO_JUGADOR`. Con los nombres encendidos hay etiquetas
+        de otros jugadores minando al lado todo el tiempo, y esos no son un obstáculo."""
+        v = vista.detectar(frame)
+        return bool(v.mobs_cerca(radio)) or any(d.distancia() <= Minero.RADIO_JUGADOR for d in v.desconocidos)
+
+    def _veta_a_la_vista(self, frame: np.ndarray, punto: Optional[Tuple[int, int]]) -> bool:
+        """Con los nombres encendidos: hay un cartel «Veta de …» (verde claro, se lee por color aunque se pisen otros
+        textos) a menos de 70 px de `punto`. Es la señal de que la veta sigue ahí."""
+        if punto is None:
+            return False
+        et = buscar_veta(frame, punto)
+        return et is not None and math.hypot(et.centro[0] - punto[0], et.centro[1] - punto[1]) <= 70
+
     def _caso(self, motivo: str, **contexto) -> None:
         """Guarda un cuadro del momento para revisarlo después. Nunca corta el minado."""
         if self.registrar is None:
@@ -306,7 +323,11 @@ class Minero:
                 puntos += [(int(previsto[0] + radio * math.cos(2 * math.pi * k / n)),
                             int(previsto[1] + radio * math.sin(2 * math.pi * k / n))) for k in range(n)]
         puntos = [p for p in puntos if 20 <= p[0] <= ancho - 20 and 20 <= p[1] <= alto - 80]
-        candidatas = candidatas_roca(self.capturar(), self.centro)   # lo visual primero: los bloques con tamaño de roca
+        marco = self.capturar()
+        candidatas = candidatas_roca(marco, self.centro)             # lo visual primero: los bloques con tamaño de roca
+        et = buscar_veta(marco, self.centro)                         # con los nombres encendidos, el cartel está sobre la roca
+        if et is not None:
+            candidatas = [(int(et.centro[0]), int(et.centro[1]) + 14)] + candidatas
         puntos = candidatas + puntos                              # y recién después, lo previsto por la geometría
         self.avisar(f"La forma estricta no encuentra la roca: pruebo con el mouse {len(candidatas)} bloques candidatos"
                     f" {candidatas} y después alrededor de {previsto}.")
@@ -351,7 +372,7 @@ class Minero:
                 self.avisar("No veo una roca de veta junto al personaje: no mino.")
                 self._caso("sin_veta")
                 return None, "sin_veta"
-            if vista.detectar(self.capturar()).hay_alguien_cerca():
+            if self._alguien_cerca(self.capturar()):
                 esperas_mob += 1
                 if esperas_mob > self.max_esperas_mob:
                     self.avisar("Hay un mob o alguien cerca y no se va: no mino.")
@@ -400,7 +421,7 @@ class Minero:
             if self.abortar():
                 return None, "abortado"
             frame = self.capturar()
-            if self._mouse is not None and confirma_nombre(frame, self._mouse):
+            if self._mouse is not None and (confirma_nombre(frame, self._mouse) or self._veta_a_la_vista(frame, self._mouse)):
                 return self._mouse, ""
             roca = buscar_roca(frame, self.centro)
             if roca is not None:
@@ -410,7 +431,7 @@ class Minero:
                 if self._sin_cartel and self._girar(giros):    # hay roca pero el cartel no es de veta: ¿un mob encima?
                     giros += 1
                     continue
-            if vista.detectar(frame).hay_alguien_cerca(250):
+            if self._alguien_cerca(frame, 250):
                 esperas_mob += 1
                 if esperas_mob > self.max_esperas_mob:
                     self.avisar("Hay un mob o alguien sobre la veta y no se va: no la doy por agotada.")
