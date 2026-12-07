@@ -378,3 +378,14 @@ def test_los_atajos_del_rodeo_no_rozan_la_esquina_de_una_zona():
     for p in pasos:
         assert c._despejado(ancla, p, 2.5)
         ancla = p
+
+
+def test_una_recta_pegada_a_la_zona_replanifica_en_vez_de_rendirse():
+    # Semilla 1 de la medición: la recta pasa a ~3 u de la esquina, el rumbo se arrima y «ruta_prohibida» era final.
+    mapa = _portal()
+    m = Mundo(pos=(100, 800), rumbo=48.37)
+    c = camino(m, mapa)
+    assert c.calibrar() and c.calibrar_marcha()
+    assert c.ir_a((180.0, 780.0), tolerancia=4, tiempo_max=120) == "llego"
+    assert math.hypot(m.pos[0] - 180, m.pos[1] - 780) <= 9
+    assert not mapa.en_zona_prohibida(*m.pos)

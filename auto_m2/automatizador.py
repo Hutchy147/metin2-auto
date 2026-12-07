@@ -509,6 +509,7 @@ class Bot:
 
         camino = Camino(leer_con_traza, key_down, key_up, mapa,
                         abortar=lambda: run.stop.is_set() or not game_focused(), avisar=avisar)
+        camino.humano = bool(cfg.get("caminar_humano", True))   # pure pursuit con deriva; false = el modo de siempre
         self._radar_ctx = {"radar": radar}
         llegada = float(cfg.get("llegada", 3))      # pegado a la veta: hay que estar al lado para minar
 

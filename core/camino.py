@@ -16,6 +16,7 @@ Espera unos segundos y reintenta; solo se rinde ("trabado_por_mob") si sigue tra
 """
 import heapq
 import math
+import random
 import time
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
@@ -55,6 +56,11 @@ class Camino:
         self.giro_d = 0.0                       # rad/s con D apretada (con signo)
         self.velocidad = 0.0                    # unidades por segundo con W
         self._presionadas: Set[str] = set()
+        # Caminar «humano» (ver _ir_humano): apunta a un punto adelantado de la ruta, con deriva en el rumbo.
+        self.humano = False
+        self.azar = random.Random()
+        self.viento_rad = 0.45                  # amplitud de la deriva del rumbo (rad); ~6 u de desvío cada 100
+        self.hesitacion = 0.05                  # probabilidad por vuelta de soltar la W un instante
 
     @property
     def adelante(self):   # compatibilidad: «calibrado» si ya hay rumbo
@@ -267,13 +273,28 @@ class Camino:
         for ronda in range(3):
             zona = self.ruta_cruza_zona(pos, destino)
             if not zona:
-                return self._ir_recto(destino, tolerancia, tiempo_max - (self.reloj() - inicio), max_trabas)
+                r = self._ir_recto(destino, tolerancia, tiempo_max - (self.reloj() - inicio), max_trabas)
+                if r == "ruta_prohibida" and ronda < 2:         # la recta pasa pegada a una zona y el rumbo se arrimó: se replanifica
+                    pos = self._leer_estable()
+                    if pos is None:
+                        return "sin_posicion"
+                    continue
+                return r
             pasos = self.planificar(pos, destino)
             if not pasos:
                 self.avisar(f"La ruta recta cruza «{zona}» y no encuentro cómo rodearla: no salgo.")
                 return "ruta_prohibida"
             self.avisar(f"La recta cruza «{zona}»: rodeo en {len(pasos)} tramos." if ronda == 0
                         else f"Replanifico desde donde quedé: {len(pasos)} tramos.")
+            if self.humano and self.teclas_marcha and self.giro_marcha and self.velocidad > 0:
+                r = self._ir_humano(pasos, tolerancia, tiempo_max - (self.reloj() - inicio))
+                if r in ("llego", "abortado", "timeout", "sin_posicion"):
+                    return r
+                self.avisar(f"El caminar suave terminó en «{r}»: replanifico y sigo con el modo de corrección.")
+                pos = self._leer_estable()
+                if pos is None:
+                    return "sin_posicion"
+                pasos = self.planificar(pos, destino) or pasos
             for k, wp in enumerate(pasos):
                 ultimo = k == len(pasos) - 1
                 r = self._ir_recto(wp, tolerancia if ultimo else 5.0, tiempo_max - (self.reloj() - inicio), max_trabas)
@@ -420,6 +441,105 @@ class Camino:
         finally:
             self.soltar_todo()
 
+    @staticmethod
+    def _punto_adelantado(pos: Punto, ruta: List[Punto], i: int, ld: float) -> Punto:
+        """El punto que está `ld` unidades por delante de `pos` siguiendo la ruta desde el waypoint `i`."""
+        restante, actual = ld, pos
+        for k in range(i, len(ruta)):
+            seg = (ruta[k][0] - actual[0], ruta[k][1] - actual[1])
+            largo = _norma(seg)
+            if largo >= restante and largo > 0:
+                f = restante / largo
+                return (actual[0] + seg[0] * f, actual[1] + seg[1] * f)
+            restante -= largo
+            actual = ruta[k]
+        return ruta[-1]
+
+    def _ir_humano(self, ruta: List[Punto], tolerancia: float, tiempo_max: float) -> str:
+        """Camina la ruta como una persona con el teclado: la W sigue apretada de punta a punta (también al pasar por
+        los puntos intermedios) y el rumbo se corrige hacia un punto ADELANTADO de la ruta (pure pursuit), con una deriva
+        suave y una zona muerta variable, no con giros exactos a intervalos fijos. A veces suelta la W un instante.
+        'llego', 'abortado', 'sin_posicion', 'timeout', 'ruta_prohibida' o 'trabado_directo'."""
+        inicio, destino = self.reloj(), ruta[-1]
+        pos = self._leer_estable()
+        if pos is None:
+            return "sin_posicion"
+        try:
+            if self.rumbo is None or self.reloj() - self._t_rumbo > 15.0:      # rumbo viejo: un paso corto para medirlo
+                if not self._caminar_tiempo(0.8):
+                    return "abortado"
+                self.dormir(0.15)
+                b = self._leer_estable()
+                if b is None:
+                    return "sin_posicion"
+                self._visitar_tramo(pos, b)
+                if _norma((b[0] - pos[0], b[1] - pos[1])) < 2.0:
+                    return "trabado_directo"
+                self.rumbo, self._t_rumbo, pos = _angulo((b[0] - pos[0], b[1] - pos[1])), self.reloj(), b
+            mejor = _norma((destino[0] - pos[0], destino[1] - pos[1]))
+            if mejor <= tolerancia:
+                return "llego"
+            error = _envolver(_angulo((ruta[0][0] - pos[0], ruta[0][1] - pos[1])) - self.rumbo)
+            if abs(error) > math.radians(30):                  # un giro grande se hace parado, antes de arrancar
+                self._girar_marcha(error)
+            self._teclas({"w"})
+            historia, sin_avance, viento, i = [(self.reloj(), pos)], 0, 0.0, 0
+            s3, s5 = math.sqrt(3), math.sqrt(5)
+            while True:
+                if self.abortar():
+                    return "abortado"
+                if self.reloj() - inicio > tiempo_max:
+                    return "timeout"
+                self.dormir(self.azar.uniform(0.3, 0.55))
+                p = self.leer() or self._leer_estable(4)
+                if p is None:
+                    return "sin_posicion"
+                if self.mapa:
+                    self.mapa.visitar(*p)
+                historia = (historia + [(self.reloj(), p)])[-4:]
+                dist = _norma((destino[0] - p[0], destino[1] - p[1]))
+                if dist <= tolerancia:
+                    return "llego"
+                if dist > mejor + 2.5 and mejor <= tolerancia * 2.5:
+                    return "llego"
+                mejor = min(mejor, dist)
+                while i < len(ruta) - 1 and _norma((ruta[i][0] - p[0], ruta[i][1] - p[1])) <= max(tolerancia, 6.0):
+                    i += 1                                     # pasó cerca de un punto intermedio: sigue sin frenar
+                t0, p0 = historia[0]
+                if self.reloj() - t0 < 0.8:
+                    continue
+                mov = (p[0] - p0[0], p[1] - p0[1])
+                if _norma(mov) < max(1.5, self.velocidad * (self.reloj() - t0) * 0.3):
+                    sin_avance += 1
+                    if sin_avance >= 2:
+                        return "trabado_directo"
+                    continue
+                sin_avance = 0
+                real = _angulo(mov)
+                self.rumbo, self._t_rumbo = real, self.reloj()
+                ld = min(max(self.velocidad * 0.9 + 4.0, 6.0), 24.0)
+                objetivo = self._punto_adelantado(p, ruta, i, min(ld, dist))
+                # Deriva del rumbo (la idea de WindMouse aplicada al ángulo): ruido suave que se apaga al llegar.
+                amortiguar = min(1.0, dist / 14.0)
+                viento = viento / s3 + self.azar.uniform(-1.0, 1.0) * self.viento_rad * amortiguar / s5
+                apuntado = _envolver(_angulo((objetivo[0] - p[0], objetivo[1] - p[1])) + viento - real)
+                if self.mapa:                                  # nunca hacia una zona prohibida
+                    adelante = (p[0] + math.cos(real) * self.velocidad * 0.9, p[1] + math.sin(real) * self.velocidad * 0.9)
+                    zona = self.ruta_cruza_zona(p, adelante)
+                    if zona:
+                        self.avisar(f"Me frené: el próximo tramo entra en «{zona}».")
+                        return "ruta_prohibida"
+                if abs(apuntado) > math.radians(self.azar.uniform(2.5, 6.0)) and dist > tolerancia * 1.5:
+                    self._girar_marcha(max(-0.7, min(0.7, apuntado)), con_w=True)
+                    historia = [(self.reloj(), p)]
+                elif dist > tolerancia * 3 and self.azar.random() < self.hesitacion:
+                    self._teclas(set())                        # un respiro: suelta la W un instante
+                    self.dormir(self.azar.uniform(0.08, 0.3))
+                    self._teclas({"w"})
+                    historia = [(self.reloj(), p)]
+        finally:
+            self.soltar_todo()
+
     def _visitar_tramo(self, a: Punto, b: Punto) -> None:
         """Marca como pisadas las celdas del tramo recto a→b (entre dos lecturas no se lee nada)."""
         if not self.mapa:
@@ -521,8 +641,11 @@ class Camino:
             return "ruta_prohibida"
         if (self.velocidad > 0 and _norma((destino[0] - pos[0], destino[1] - pos[1])) > tolerancia + 3
                 and self._despejado(pos, destino) and not self._hay_alguien_cerca()):
-            r = (self._ir_guiado(destino, tolerancia, tiempo_max) if self.teclas_marcha and self.giro_marcha
-                 else self._ir_directo(destino, tolerancia, tiempo_max))
+            if self.teclas_marcha and self.giro_marcha:
+                r = (self._ir_humano([destino], tolerancia, tiempo_max) if self.humano
+                     else self._ir_guiado(destino, tolerancia, tiempo_max))
+            else:
+                r = self._ir_directo(destino, tolerancia, tiempo_max)
             if r != "trabado_directo":
                 return r
             self.avisar("El camino directo no avanza: sigo con el modo de corrección.")
