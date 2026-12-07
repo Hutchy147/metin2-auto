@@ -733,7 +733,7 @@ class Bot:
                     camino.rumbo = None                       # se vuelve a calibrar en el próximo intento
                     return
                 avisar(f"Camino hasta {v.nombre} en ({v.x}, {v.y})")
-                abajo, cruce_y = cfg.get("punto_abajo"), float(cfg.get("escalera_cruce_y", 880))   # opcional: ya no hay punto fijo, el A* rodea la escalera
+                abajo, cruce_y = cfg.get("punto_abajo", [191, 981]), float(cfg.get("escalera_cruce_y", 880))
                 aqui = leer_posicion(cap.capture())
                 if abajo and aqui and v.y > cruce_y and aqui[1] < cruce_y:
                     # la veta queda abajo de la escalera: primero se baja hasta un punto conocido y de ahí a la veta
@@ -749,9 +749,11 @@ class Bot:
                     camino.liberar()
                     resultado = camino.ir_a(punto_de_parada(v), tolerancia=llegada, tiempo_max=float(cfg.get("tiempo_max", 90)))
                 avisar(f"Resultado de caminar a ({v.x}, {v.y}): {resultado}")
+                v.resuelta = resultado == "llego" and not cfg.get("minar", True)
                 if resultado == "llego" and cfg.get("minar", True) and not getattr(v, "solo_ir", False):
                     camino.soltar_todo()
                     if minar_con_defensa(v) == "minada":
+                        v.resuelta = True
                         volver_a_base()
             finally:
                 camino.soltar_todo()
@@ -797,7 +799,7 @@ class Bot:
             sin_leer = sum(1 for v in radar.registro.vetas if not v.exacta and v.intentos < 4)
             if radar.pendientes or not vig.lectura_lista(ahora, sin_leer):
                 return
-            if peligro():
+            if not game_focused() or peligro():
                 return
             destino = vig.proximo(ahora)
             if destino is None:
@@ -839,6 +841,12 @@ class Bot:
                         avisar(f"Elijo {v.nombre or 'veta'} entre {len(radar.pendientes)} pendientes.")
                     radar.pendientes.remove(v)
                     caminar_a(v)
+                    if vig and vig.es_top(v.nombre) and not getattr(v, "resuelta", False) and not run.stop.is_set():
+                        v.reintentos = getattr(v, "reintentos", 0) + 1       # una lágrima no se deja por un viaje fallido
+                        if v.reintentos <= 2:
+                            avisar(f"No llegué a {v.nombre}: la reintento ({v.reintentos}/2) antes de cambiar de canal.")
+                            v.visitada = False
+                            radar.pendientes.append(v)
                 if vig:
                     siguiente_canal()
             except Exception:

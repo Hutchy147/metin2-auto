@@ -164,8 +164,8 @@ class Camino:
 
     # -- ruta ---------------------------------------------------------------
 
-    def _prohibida_en(self, p: Punto) -> Optional[str]:
-        return self.mapa.en_zona_prohibida(p[0], p[1]) if self.mapa else None
+    def _prohibida_en(self, p: Punto, estricto: bool = False) -> Optional[str]:
+        return self.mapa.en_zona_prohibida(p[0], p[1], estricto) if self.mapa else None
 
     def ruta_cruza_zona(self, a: Punto, b: Punto) -> Optional[str]:
         """Nombre de la zona prohibida que cruza el tramo recto a→b, o None."""
@@ -173,7 +173,7 @@ class Camino:
         # cada 1,5 unidades: una zona angosta (la línea de un acantilado, de 3 a 5 unidades) no se puede saltar
         for i in range(int(largo // 1.5) + 2):
             t = min(1.0, i * 1.5 / largo) if largo else 1.0
-            z = self._prohibida_en((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+            z = self._prohibida_en((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t), True)
             if z:
                 return z
         return None
@@ -189,7 +189,7 @@ class Camino:
             cx, cy = a[0] + ux * d, a[1] + uy * d
             for lado in (-margen, 0.0, margen):
                 x, y = cx - uy * lado, cy + ux * lado
-                if self._prohibida_en((x, y)) or (self.mapa and self.mapa.celdas.get((int(x // self.mapa.celda), int(y // self.mapa.celda))) == "b"):
+                if self._prohibida_en((x, y), True) or (self.mapa and self.mapa.celdas.get((int(x // self.mapa.celda), int(y // self.mapa.celda))) == "b"):
                     return False
         return True
 
@@ -218,7 +218,7 @@ class Camino:
         c = self.mapa.celda
         for fx in (0.5, 2.0, 3.5):
             for fy in (0.5, 2.0, 3.5):
-                if self.mapa.en_zona_prohibida(cx * c + fx * c / 4, cy * c + fy * c / 4):
+                if self.mapa.en_zona_prohibida(cx * c + fx * c / 4, cy * c + fy * c / 4, True):
                     return False
         return self.mapa.celdas.get((cx, cy)) != "b"
 

@@ -84,16 +84,17 @@ class Mapa:
     def cancelar_zona(self) -> None:
         self.pendiente = []
 
-    def en_zona_prohibida(self, x: float, y: float) -> Optional[str]:
+    def en_zona_prohibida(self, x: float, y: float, estricto: bool = False) -> Optional[str]:
         """Nombre de la zona prohibida que contiene el punto, o None.
 
         Las zonas `marca_*` salen de una imagen pintada a mano (aproximadas): ahí lo ya caminado manda, una celda
         pisada dentro de ellas no cuenta como prohibida. Las demás (portal, escalera, las dibujadas en el visor)
-        son exactas y valen siempre.
+        son exactas y valen siempre. Con `estricto` (al planificar una ruta) las `marca_*` valen también donde se pisó:
+        la ruta nunca cruza una línea roja; lo pisado solo sirve para saber dónde estoy.
         """
         pisada = self.celdas.get(celda_de(x, y, self.celda)) == PISABLE
         for n, poli in self.zonas.items():
-            if _dentro(poli, x, y) and not (pisada and n.startswith(APROXIMADAS)):
+            if _dentro(poli, x, y) and not (pisada and not estricto and n.startswith(APROXIMADAS)):
                 return n
         return None
 
