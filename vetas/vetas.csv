@@ -174,3 +174,7 @@ hora,evento,id,nombre,x,y,jugador_x,jugador_y,canal,minutos_visible,recorte
 2026-12-07 20:23:23,identificada,5,(nombre nuevo),158,805,159,846,CH6,,veta_20261207_202323_5.png
 2026-12-07 20:24:19,aparece,6,,224,859,166,850,CH1,,
 2026-12-07 20:24:19,identificada,6,Veta de Lágrima de Cielo,224,860,166,850,CH1,,veta_20261207_202419_6.png
+2026-12-07 20:33:56,aparece,1,,138,795,182,852,CH1,,
+2026-12-07 20:33:56,aparece,2,,224,859,182,852,CH1,,
+2026-12-07 20:33:56,identificada,1,Conchas fósiles,137,797,182,852,CH1,,veta_20261207_203356_1.png
+2026-12-07 20:34:05,identificada,2,Veta de Lágrima de Cielo,224,860,182,852,CH1,,veta_20261207_203405_2.png
