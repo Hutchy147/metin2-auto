@@ -30,7 +30,7 @@ from auto_m2.guardia import Guardia, registrar_parada
 from core.defensa import Defensa, minar_defendiendo
 from auto_m2.control import Control
 from core.diario import nueva_sesion
-from core.radar import BONUS_POR_VALOR, elegir_veta
+from core.radar import BONUS_POR_VALOR, elegir_veta, valor_de
 from core.config import BASE_DIR, load_config, update_config_keys
 
 log = logging.getLogger("automatizador")
@@ -768,8 +768,13 @@ class Bot:
                 radar.ciclo()
                 if cfg.get("caminar", True) and radar.pendientes:
                     pos = estado["pos"] or (0, 0)
-                    v = elegir_veta(radar.pendientes, pos, cfg.get("prioridad") if isinstance(cfg.get("prioridad"), dict) else None,
-                                    float(cfg.get("bonus_por_valor", BONUS_POR_VALOR)))
+                    valores = cfg.get("prioridad") if isinstance(cfg.get("prioridad"), dict) else None
+                    for inutil in [x for x in radar.pendientes if valor_de(x.nombre, valores) <= 0]:
+                        radar.pendientes.remove(inutil)                     # no sirve: no se va (decisión de Mateo)
+                        avisar(f"Ignoro {inutil.nombre} en ({inutil.x}, {inutil.y}): no está en la lista de las que sirven.")
+                    if not radar.pendientes:
+                        continue
+                    v = elegir_veta(radar.pendientes, pos, valores, float(cfg.get("bonus_por_valor", BONUS_POR_VALOR)))
                     if len(radar.pendientes) > 1:
                         avisar(f"Elijo {v.nombre or 'veta'} entre {len(radar.pendientes)} pendientes.")
                     radar.pendientes.remove(v)

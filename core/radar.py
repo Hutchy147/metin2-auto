@@ -8,6 +8,7 @@ del cartel de cada veta nueva para leerlo después.
 import csv
 import math
 import time
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
@@ -84,26 +85,39 @@ class Veta:
     exacta: bool = False     # x, y salen del cartel y no del cálculo desde el minimapa
 
 
-# Cuánto vale cada veta para elegir a cuál ir primero (por parte del nombre, sin mayúsculas). Se pisa con
-# `radar.prioridad` en config.json. Lo no listado (y «(nombre nuevo)») vale 1.
-VALORES = {"diamante": 4, "oro blanco": 3, "cristal": 2, "amatista": 2}
+# Cuánto vale cada veta para elegir a cuál ir primero (por parte del nombre, sin mayúsculas ni tildes). Se pisa con
+# `radar.prioridad` en config.json. Decisión de Mateo (07/12/2026): de mejor a menor lágrima, ébano, diamante, oro blanco;
+# el resto NO sirve y no se va a buscar (valor 0). Una veta sin nombre leído («(nombre nuevo)») vale 1: se va a mirar.
+VALORES = {"lagrima de cielo": 4, "ebano": 3, "diamante": 2, "oro blanco": 1}
 BONUS_POR_VALOR = 150.0   # unidades de mapa que «compensa» recorrer por cada punto de valor
 
 
+def _plano(texto: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", texto or "") if unicodedata.category(c) != "Mn").lower()
+
+
 def valor_de(nombre: str, valores: Optional[Dict[str, float]] = None) -> float:
-    nombre = (nombre or "").lower()
+    """Valor de una veta por su nombre; 0 = no sirve (no se va). Sin nombre leído, 1."""
+    if not nombre or nombre.startswith("("):
+        return 1.0
+    plano = _plano(nombre)
     for clave, valor in (VALORES if valores is None else valores).items():
-        if clave.lower() in nombre:
+        if _plano(clave) in plano:
             return float(valor)
-    return 1.0
+    return 0.0
 
 
 def elegir_veta(pendientes: List["Veta"], pos: Tuple[float, float], valores: Optional[Dict[str, float]] = None,
-                bonus: float = BONUS_POR_VALOR) -> "Veta":
-    """La veta a la que conviene ir: puntaje = valor × bonus − distancia. Con valores iguales es la más cercana."""
+                bonus: float = BONUS_POR_VALOR) -> Optional["Veta"]:
+    """La veta a la que conviene ir: puntaje = valor × bonus − distancia. Las de valor 0 no se eligen (None si no queda
+    ninguna). Con valores iguales es la más cercana."""
+    utiles = [v for v in pendientes if valor_de(v.nombre, valores) > 0]
+    if not utiles:
+        return None
+
     def puntaje(v: "Veta") -> float:
         return valor_de(v.nombre, valores) * bonus - ((v.x - pos[0]) ** 2 + (v.y - pos[1]) ** 2) ** 0.5
-    return max(pendientes, key=puntaje)
+    return max(utiles, key=puntaje)
 
 
 class Registro:

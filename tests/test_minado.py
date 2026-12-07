@@ -291,8 +291,8 @@ AMATISTA = cv2.imread(str(DIR / "veta_amatista_3d.png"))
 def test_lee_el_nombre_de_la_veta_por_la_tipografia():
     from core.minado import leer_nombre
     assert leer_nombre(AMATISTA, (405, 115)) == "Veta de Amatista"               # nombre conocido, igual a la plantilla
-    assert leer_nombre(CON, (150, 104)) == "Veta de ?"                          # veta nueva (Ébano, con tilde): «Veta de …»
-    assert leer_nombre(cv2.imread(str(DIR / "veta_aerea.png")), (209, 155)) == "Veta de ?"
+    assert leer_nombre(CON, (150, 104)) == "Veta de Ébano"                      # ya está en la biblioteca
+    assert leer_nombre(cv2.imread(str(DIR / "veta_aerea.png")), (209, 155)) == "Veta de Ébano"
     assert leer_nombre(AMATISTA, (60, 300)) is None                             # el cursor está lejos del cartel
 
 
@@ -312,8 +312,8 @@ def test_si_el_radar_sabia_cual_era_y_el_cartel_dice_otra_no_mina():
     assert m._posar((405, 115)) == (None, "no_es_veta") and any("Cristal" in a for a in avisos)
     m.nombre_esperado = "Veta de Amatista"
     assert m._posar((405, 115))[0] == (405, 115)
-    m.nombre_esperado = "Veta de Cristal"
-    m.capturar = lambda: CON                                     # una veta nueva («Veta de ?») no se rechaza
+    m.nombre_esperado = "Veta de Ébano"
+    m.capturar = lambda: CON
     assert m._posar((150, 104))[0] == (150, 104)
 
 

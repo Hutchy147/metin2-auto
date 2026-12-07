@@ -110,23 +110,29 @@ def _v(nombre, x, y):
 
 
 def test_el_valor_se_busca_por_parte_del_nombre():
-    assert valor_de("Veta de Diamante") == 4 and valor_de("veta de oro blanco") == 3
-    assert valor_de("Veta de Conchas fósiles") == 1 and valor_de("(nombre nuevo)") == 1
+    assert valor_de("Veta de Lágrima de Cielo") == 4 and valor_de("Veta de Ébano") == 3
+    assert valor_de("Veta de Diamante") == 2 and valor_de("veta de oro blanco") == 1
+    assert valor_de("Veta de Conchas fósiles") == 0 and valor_de("Veta de Cristal") == 0
+    assert valor_de("(nombre nuevo)") == 1
 
 
 def test_sin_diferencia_de_valor_va_a_la_mas_cercana():
-    cerca, lejos = _v("Veta de Cristal", 10, 10), _v("Veta de Cristal", 200, 200)
+    cerca, lejos = _v("Veta de Diamante", 10, 10), _v("Veta de Diamante", 200, 200)
     assert elegir_veta([lejos, cerca], (0, 0)) is cerca
 
 
+def test_las_que_no_sirven_no_se_eligen():
+    assert elegir_veta([_v("Veta de Cristal", 1, 1), _v("Veta de Amatista", 2, 2)], (0, 0)) is None
+
+
 def test_un_diamante_gana_a_un_cristal_algo_mas_cerca():
-    cristal, diamante = _v("Veta de Cristal", 20, 0), _v("Veta de Diamante", 200, 0)
-    assert elegir_veta([cristal, diamante], (0, 0)) is diamante
+    oro, diamante = _v("Veta de Oro Blanco", 20, 0), _v("Veta de Diamante", 100, 0)
+    assert elegir_veta([oro, diamante], (0, 0)) is diamante
 
 
 def test_un_diamante_demasiado_lejos_pierde_contra_una_veta_pegada():
-    conchas, diamante = _v("Veta de Conchas fósiles", 5, 0), _v("Veta de Diamante", 900, 0)
-    assert elegir_veta([conchas, diamante], (0, 0)) is conchas
+    oro, lagrima = _v("Veta de Oro Blanco", 5, 0), _v("Veta de Lágrima de Cielo", 900, 0)
+    assert elegir_veta([oro, lagrima], (0, 0)) is oro
 
 
 def test_los_valores_se_pueden_pisar_desde_la_config():
