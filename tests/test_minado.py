@@ -507,3 +507,10 @@ def test_tras_el_clic_la_roca_se_mueve_en_pantalla_y_el_cartel_cerca_del_persona
     m2 = mod.Minero(lambda: vacio, lambda x, y: None, lambda x, y: None, lambda s: None)
     m2._mouse = (488, 176)
     assert m2._refrescar() == (None, "agotada")                   # sin cartel ni roca ni mob: sí está agotada
+
+
+def test_si_nunca_sale_un_mensaje_de_mineria_no_confirma_y_da_la_veta_por_bloqueada():
+    j = Juego([])                                   # el clic no entra: ningún mensaje en el chat
+    m, avisos = _minero(j)
+    assert m.minar() == "bloqueada"
+    assert sum(1 for e, _t in j.eventos if e == "clic") == 2 and any("No confirmo" in a for a in avisos)

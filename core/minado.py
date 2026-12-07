@@ -221,7 +221,8 @@ class Minero:
                  reposo: Optional[Tuple[int, int]] = None,
                  registrar: Optional[Callable[[str, np.ndarray, dict], None]] = None,
                  donde: Optional[Callable[[], Optional[Tuple[int, int]]]] = None,
-                 eventos: Optional[Callable[[str, dict], None]] = None):
+                 eventos: Optional[Callable[[str, dict], None]] = None,
+                 espera_confirmar: float = 45.0, max_sin_confirmar: int = 2):
         self.capturar, self.mover, self.clic, self.dormir = capturar, mover, clic, dormir
         self.avisar, self.abortar = avisar, abortar
         self.espera, self.reintentos, self.espera_mob, self.max_esperas_mob = espera, reintentos, espera_mob, max_esperas_mob
@@ -231,6 +232,9 @@ class Minero:
         self.nombre_fallo, self.guardar_desconocido = nombre_fallo, guardar_desconocido
         # Un mob parado encima de la veta la tapa o se lleva el clic: girar un poco la cámara la destapa.
         self.girar, self.max_giros, self.teclas_giro, self.reposo = girar, max_giros, teclas_giro, reposo
+        # Hay que CONFIRMAR que está minando: el primer mensaje de minería (éxito o falla) tiene que salir en `espera_confirmar` s.
+        # Si no sale tras `max_sin_confirmar` clics, el personaje no llega a la roca (gente encima, obstáculo): 'bloqueada'.
+        self.espera_confirmar, self.max_sin_confirmar = espera_confirmar, max_sin_confirmar
         self.eventos = eventos                  # (nombre, datos): cada transición queda en el diario (eventos.csv)
         self.donde = donde                      # dónde debería verse la veta en pantalla (por posición y rumbo), si se sabe
         self.registrar = registrar              # (motivo, cuadro, contexto): deja el caso en el diario (core/diario.py)
@@ -476,14 +480,26 @@ class Minero:
         self._caso("agotada")
         return None, "agotada"
 
-    def _esperar_resultado(self, marca: Optional[int], marca_f: Optional[int], anterior: np.ndarray) -> str:
+    def _animacion(self, a: np.ndarray, b: np.ndarray, radio: int = 45) -> float:
+        """Cuánto cambió la imagen alrededor del personaje entre dos cuadros (fracción de píxeles, 0..1): picar mueve el
+        cuerpo y el pico; parado, casi nada. Por ahora solo se mide y se anota (eventos.csv, «anim») para fijar un umbral."""
+        cx, cy = self.centro
+        y0, x0 = max(0, cy - radio), max(0, cx - radio)
+        ra, rb = a[y0:cy + radio, x0:cx + radio], b[y0:cy + radio, x0:cx + radio]
+        if ra.shape != rb.shape or ra.size == 0:
+            return 0.0
+        return float((np.abs(ra.astype(int) - rb.astype(int)).max(axis=2) > 40).mean())
+
+    def _esperar_resultado(self, marca: Optional[int], marca_f: Optional[int], anterior: np.ndarray,
+                           tope: Optional[float] = None) -> str:
         """Espera, sin tocar nada, uno de los dos mensajes: 'exito', 'fallo', 'timeout' o 'abortado'.
 
         Minar lleva su tiempo y un clic de más lo corta. «Satisfactoria» y «falló» son los dos resultados del azar
         (si da o no el mineral). Si el texto de falla no se conoce, cualquier texto nuevo que no sea el de éxito
         cuenta como resultado (y se guarda para aprenderlo)."""
+        tope = self.espera if tope is None else min(tope, self.espera)
         transcurrido = 0.0
-        while transcurrido < self.espera:
+        while transcurrido < tope:
             if self.abortar():
                 return "abortado"
             self.dormir(self.paso_espera)
@@ -500,8 +516,10 @@ class Minero:
                 self.avisar(f"La minería no dio mineral ({transcurrido:g} s)"
                             f"{f': texto nuevo guardado en {ruta}' if ruta else ''}.")
                 return "fallo"
+            if transcurrido <= 40:
+                self.evento("anim", t=transcurrido, mov=round(self._animacion(anterior, frame), 4))
             anterior = frame
-        self.avisar(f"{self.espera:g} s sin mensaje en el chat: sigo con otro clic.")
+        self.avisar(f"{tope:g} s sin mensaje en el chat: sigo con otro clic.")
         self.stats["timeouts"] += 1
         self._caso("timeout_chat", espera=self.espera)
         return "timeout"
@@ -518,7 +536,7 @@ class Minero:
         roca, motivo = self._apuntar()
         if roca is None:
             return motivo
-        clics, resultado, recogidos = 0, None, 0
+        clics, resultado, recogidos, sin_confirmar, confirmado = 0, None, 0, 0, False
         while clics < self.reintentos:
             if self.abortar():
                 return "abortado"
@@ -545,10 +563,18 @@ class Minero:
             if resultado == "exito":                            # con mineral: se vuelve a minar y se levanta lo que cayó
                 recogidos += 1
                 self.recoger()
-            resultado = self._esperar_resultado(marca, marca_f, self.capturar())
+            resultado = self._esperar_resultado(marca, marca_f, self.capturar(), None if confirmado else self.espera_confirmar)
             self.evento("resultado", valor=resultado, n=clics)
             if resultado == "abortado":
                 return "abortado"
+            if resultado in ("exito", "fallo"):
+                confirmado = True
+            elif not confirmado:
+                sin_confirmar += 1
+                if sin_confirmar >= self.max_sin_confirmar:
+                    self.avisar(f"No confirmo que esté minando tras {sin_confirmar} clics: algo me bloquea (gente encima, obstáculo).")
+                    self._caso("bloqueada", clics=clics)
+                    return "bloqueada"
             if resultado == "exito":
                 self.stats["con_mineral"] += 1
             elif resultado == "fallo":
