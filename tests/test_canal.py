@@ -49,3 +49,9 @@ def test_recorrido_feliz_y_corta_si_no_llega():
     c2 = Cambiador(capt2, lambda x, y: ir2("salir") if (x, y) == canal.SALIR else None, lambda k: ir2("esc"),
                    lambda s: None, lambda s: est2.__setitem__("t", est2["t"] + s), lambda: est2["t"])
     assert not c2.cambiar(2) and "Elegir Servidor" in c2.motivo
+
+
+def test_lee_el_canal_del_cartel_y_no_confunde_otro():
+    from core.canal import leer_canal
+    assert leer_canal(cv2.imread(str(F / "mundo_ch5.png"))) == 5
+    assert leer_canal(IM["mundo_con_menu"]) is None             # CH3: todavía sin plantilla aprendida

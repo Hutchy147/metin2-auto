@@ -103,3 +103,32 @@ class Cambiador:
         self.dormir(2.0)
         self.avisar(f"Cambio de canal: listo, estoy en el CH{canal}.")
         return True
+
+
+# -- en qué canal estoy: el dígito de «Iberia, CHn» (debajo del minimapa). Se aprende solo: cada vez que el cambiador
+# confirma un canal guarda el recorte de su dígito, y desde ahí se reconoce.
+DIGITO = (751, 142, 764, 154)       # x0, y0, x1, y1 en el cliente de 800×600
+
+
+def _recorte(frame):
+    x0, y0, x1, y1 = DIGITO
+    return cv2.cvtColor(frame[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY)
+
+
+def aprender_canal(frame, n: int) -> None:
+    cv2.imwrite(str(CARPETA / f"digito_{n}.png"), _recorte(frame))
+
+
+def leer_canal(frame, umbral: float = 0.85) -> Optional[int]:
+    """El número de canal que dice el cartel, o None si no se parece a ninguno aprendido."""
+    r = _recorte(frame)
+    mejor, canal = umbral, None
+    for n in range(1, CANALES + 1):
+        p = CARPETA / f"digito_{n}.png"
+        t = cv2.imread(str(p), 0) if p.exists() else None
+        if t is None or t.shape != r.shape:
+            continue
+        s = float(cv2.matchTemplate(r, t, cv2.TM_CCOEFF_NORMED).max())
+        if s > mejor:
+            mejor, canal = s, n
+    return canal

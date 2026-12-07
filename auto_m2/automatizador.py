@@ -761,11 +761,69 @@ class Bot:
 
         a_reposo()
         log.info("Radar de vetas encendido")
+        vig = None
+        if cfg.get("vigilante", False):
+            from core import canal as canal_mod, vista
+            from core.vigilante import BUSCAR, COSECHAR, Vigilante
+            vig = Vigilante(tuple(cfg.get("canales", (1, 2, 3, 4, 5, 6))), float(cfg.get("vencen_min", 15)) * 60,
+                            float(cfg.get("lectura_s", 14)), cfg.get("prioridad") if isinstance(cfg.get("prioridad"), dict) else None)
+            actual = canal_mod.leer_canal(cap.capture())
+            if actual:
+                vig.llego(actual, time.time())
+                radar.registro.canal = f"CH{actual}"
+            avisar(f"Vigilante de canales: {'estoy en CH' + str(actual) if actual else 'no sé en qué canal estoy: arranco por el CH1'}.")
+
+        def peligro() -> bool:
+            v = vista.detectar(cap.capture())
+            return bool(v.mobs_cerca(90)) or any(d.distancia() <= 60 for d in v.desconocidos)
+
+        def reponer_pendientes() -> None:
+            for v in radar.registro.vetas:
+                if v.exacta and not v.visitada and vig.valor(v.nombre) > 0 and v not in radar.pendientes:
+                    radar.pendientes.append(v)
+
+        def vigilar() -> None:
+            """Mientras se busca solo se camina a la lágrima: el resto se anota (core/vigilante.py)."""
+            if vig.fase == BUSCAR:
+                for v in list(radar.pendientes):
+                    if not vig.es_top(v.nombre):
+                        radar.pendientes.remove(v)
+                        if v.nombre and not v.nombre.startswith("("):
+                            vig.anotar(v.nombre, v.x, v.y, time.time())
+                            avisar(f"Anoto {v.nombre} en ({v.x}, {v.y}) del CH{vig.canal}: sigo buscando lágrima.")
+
+        def siguiente_canal() -> None:
+            ahora = time.time()
+            sin_leer = sum(1 for v in radar.registro.vetas if not v.exacta)
+            if radar.pendientes or not vig.lectura_lista(ahora, sin_leer):
+                return
+            if peligro():
+                return
+            destino = vig.proximo(ahora)
+            if destino is None:
+                if vig.fase == COSECHAR:
+                    avisar(f"Cosecho lo que hay en el CH{vig.canal}.")
+                    reponer_pendientes()
+                return
+            avisar(f"Vigilante: {'cosecha en' if vig.fase == COSECHAR else 'sigo buscando en'} el CH{destino}.")
+            if self.cambiar_canal(destino, avisar, run.stop.is_set):
+                radar.registro.vetas.clear()
+                radar.pendientes.clear()
+                radar.ultimo_hover = float("-inf")
+                radar.registro.canal = f"CH{destino}"
+                camino.adelante = None                      # el personaje entra mirando para otro lado: se recalibra
+                vig.llego(destino, time.time())
+            else:
+                vig.fallo(destino)
+                avisar(f"No pude entrar al CH{destino}: lo salteo en esta vuelta.")
+
         while not run.stop.wait(float(cfg.get("cada", 1.5))):
             if not game_focused():
                 continue
             try:
                 radar.ciclo()
+                if vig:
+                    vigilar()
                 if cfg.get("caminar", True) and radar.pendientes:
                     pos = estado["pos"] or (0, 0)
                     valores = cfg.get("prioridad") if isinstance(cfg.get("prioridad"), dict) else None
@@ -773,12 +831,16 @@ class Bot:
                         radar.pendientes.remove(inutil)                     # no sirve: no se va (decisión de Mateo)
                         avisar(f"Ignoro {inutil.nombre} en ({inutil.x}, {inutil.y}): no está en la lista de las que sirven.")
                     if not radar.pendientes:
+                        if vig:
+                            siguiente_canal()
                         continue
                     v = elegir_veta(radar.pendientes, pos, valores, float(cfg.get("bonus_por_valor", BONUS_POR_VALOR)))
                     if len(radar.pendientes) > 1:
                         avisar(f"Elijo {v.nombre or 'veta'} entre {len(radar.pendientes)} pendientes.")
                     radar.pendientes.remove(v)
                     caminar_a(v)
+                if vig:
+                    siguiente_canal()
             except Exception:
                 log.exception("Falló un ciclo del radar")
 
@@ -960,35 +1022,12 @@ class Bot:
 
         def canal(a):
             """Cambia de canal (1 a 6): Esc, Salir, Elegir Servidor, OK, Jugar. Frena el modo activo antes."""
-            from core.canal import Cambiador
             n = int(a)
-            rev = self.vigia.reviver()
-            if not rev.traer_juego():
+            if not self.vigia.reviver().traer_juego():
                 return "no pude traer el juego al frente"
             if self.active:
                 self.stop()
-            from auto_m2.mouse import clic as hacer_clic
-
-            def clic(x, y):
-                d = rev.a_pantalla(int(x), int(y))
-                avisar(f"Cambio de canal: clic en ({x}, {y}) → pantalla {d}.")
-                if d:
-                    import ctypes
-                    from auto_m2.mouse import mover
-                    mover(*d)
-                    time.sleep(0.4)                           # los botones del menú piden que el mouse se pose antes
-                    u = ctypes.windll.user32
-                    for dx, dy in ((4, 2), (-3, -1), (-2, 1), (1, -2)):   # movimiento RELATIVO, como un mouse físico (suma 0,0)
-                        u.mouse_event(0x0001, dx, dy, 0, 0)
-                        time.sleep(0.08)
-                    time.sleep(0.3)
-                    u.mouse_event(0x0002, 0, 0, 0, 0)
-                    time.sleep(0.15)
-                    u.mouse_event(0x0004, 0, 0, 0, 0)
-
-            def correr():
-                Cambiador(self.vigia.capture.capture, clic, self.tocar, avisar, time.sleep).cambiar(n)
-            threading.Thread(target=correr, daemon=True).start()
+            threading.Thread(target=lambda: self.cambiar_canal(n, print), daemon=True).start()
             return f"cambiando al CH{n} (mirá el log)"
 
         def salir(_a):
@@ -1003,6 +1042,35 @@ class Bot:
 
         return {"salir": salir, "estado": estado, "prender": prender, "apagar": apagar, "panico": panico, "captura": captura,
                 "equipo": equipo, "giro": giro, "inventario": inventario, "ir": ir, "canal": canal}
+
+    def cambiar_canal(self, n: int, avisar, cancelar=lambda: False) -> bool:
+        """Esc → Salir → CHn → OK → Jugar (core/canal.py). True si terminó en el mundo; aprende el dígito del canal."""
+        import ctypes
+        from auto_m2.mouse import mover
+        from core.canal import Cambiador, aprender_canal
+        rev = self.vigia.reviver()
+
+        def clic(x, y):
+            d = rev.a_pantalla(int(x), int(y))
+            avisar(f"Cambio de canal: clic en ({x}, {y}) → pantalla {d}.")
+            if not d:
+                return
+            mover(*d)
+            time.sleep(0.4)                           # los botones del menú piden que el mouse se pose antes
+            u = ctypes.windll.user32
+            for dx, dy in ((4, 2), (-3, -1), (-2, 1), (1, -2)):   # movimiento RELATIVO, como un mouse físico (suma 0,0)
+                u.mouse_event(0x0001, dx, dy, 0, 0)
+                time.sleep(0.08)
+            time.sleep(0.3)
+            u.mouse_event(0x0002, 0, 0, 0, 0)
+            time.sleep(0.15)
+            u.mouse_event(0x0004, 0, 0, 0, 0)
+
+        cap = self.vigia.capture.capture
+        ok = Cambiador(cap, clic, self.tocar, avisar, time.sleep, cancelar=cancelar).cambiar(n)
+        if ok:
+            aprender_canal(cap(), n)
+        return ok
 
     def parar(self, causa: str) -> None:
         """Corte de seguridad: anota la causa, frena, suelta todas las teclas y avisa."""
