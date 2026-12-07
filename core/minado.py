@@ -220,7 +220,8 @@ class Minero:
                  girar: Optional[Callable[[str], None]] = None, max_giros: int = 3, teclas_giro: Tuple[str, ...] = ("e", "q"),
                  reposo: Optional[Tuple[int, int]] = None,
                  registrar: Optional[Callable[[str, np.ndarray, dict], None]] = None,
-                 donde: Optional[Callable[[], Optional[Tuple[int, int]]]] = None):
+                 donde: Optional[Callable[[], Optional[Tuple[int, int]]]] = None,
+                 eventos: Optional[Callable[[str, dict], None]] = None):
         self.capturar, self.mover, self.clic, self.dormir = capturar, mover, clic, dormir
         self.avisar, self.abortar = avisar, abortar
         self.espera, self.reintentos, self.espera_mob, self.max_esperas_mob = espera, reintentos, espera_mob, max_esperas_mob
@@ -230,6 +231,7 @@ class Minero:
         self.nombre_fallo, self.guardar_desconocido = nombre_fallo, guardar_desconocido
         # Un mob parado encima de la veta la tapa o se lleva el clic: girar un poco la cámara la destapa.
         self.girar, self.max_giros, self.teclas_giro, self.reposo = girar, max_giros, teclas_giro, reposo
+        self.eventos = eventos                  # (nombre, datos): cada transición queda en el diario (eventos.csv)
         self.donde = donde                      # dónde debería verse la veta en pantalla (por posición y rumbo), si se sabe
         self.registrar = registrar              # (motivo, cuadro, contexto): deja el caso en el diario (core/diario.py)
         self.stats = self._stats_nuevas()
@@ -257,6 +259,15 @@ class Minero:
             return False
         et = buscar_veta(frame, punto)
         return et is not None and math.hypot(et.centro[0] - punto[0], et.centro[1] - punto[1]) <= 70
+
+    def evento(self, nombre: str, **datos) -> None:
+        """Una transición del minero (ver core/situacion.py). Nunca corta el minado."""
+        if self.eventos is None:
+            return
+        try:
+            self.eventos(nombre, datos)
+        except Exception:
+            pass
 
     def _caso(self, motivo: str, **contexto) -> None:
         """Guarda un cuadro del momento para revisarlo después. Nunca corta el minado."""
@@ -379,6 +390,7 @@ class Minero:
                     self._caso("mob_no_se_va", donde="apuntar")
                     return None, "mob"
                 self.stats["esperas_mob"] += 1
+                self.evento("mob_cerca", donde="apuntar", n=esperas_mob)
                 self.avisar("Hay un mob o alguien cerca: espero para minar.")
                 self.dormir(self.espera_mob)
                 continue
@@ -408,49 +420,58 @@ class Minero:
         return roca, ""
 
     def _refrescar(self) -> Tuple[Optional[Tuple[int, int]], str]:
-        """(posición actual de la roca, "") o (None, motivo): 'agotada' o 'mob'.
+        """(posición actual de la roca, "") o (None, motivo): 'agotada', 'mob' o 'abortado'.
 
-        Si el mouse sigue sobre la veta (su nombre a la vista), esa es la posición. Si no, la cámara pudo moverse y
-        la roca quedó en otro lado: se la busca de nuevo y se vuelve a poner el mouse encima.
+        Lee la situación del cuadro (`situacion.leer`) y aplica la tabla de `situacion.decidir_refresco`: el mouse
+        sigue sobre la veta; o hay un cartel de veta cerca del personaje (al hacer clic camina hasta la roca y la
+        cámara lo sigue: ya no está donde se hizo clic); o hay una roca por forma. Una roca que no se ve NO es una
+        veta agotada si hay un mob o un jugador cerca (se puede haber parado encima): se gira o se espera. Recién sin
+        nadie cerca y con la veta ausente tres veces seguidas (2 s entre una y otra) se da por agotada."""
+        from dataclasses import replace
 
-        Una roca que no se ve NO es una veta agotada si hay un mob o un jugador cerca: se puede haber parado encima
-        y taparla. Con alguien cerca se espera (hasta `max_esperas_mob`); recién sin nadie cerca y con la roca ausente
-        tres veces seguidas (con 2 s entre una y otra) se da por agotada."""
+        from core import situacion
+        Accion = situacion.Accion
         ausencias, esperas_mob, giros = 0, 0, 0
         while ausencias < 3:
             if self.abortar():
                 return None, "abortado"
-            frame = self.capturar()
-            if self._mouse is not None and (confirma_nombre(frame, self._mouse) or self._veta_a_la_vista(frame, self._mouse)):
-                return self._mouse, ""
-            et = buscar_veta(frame, self.centro)               # al clic el personaje camina hasta la roca y la cámara lo sigue:
-            if et is not None and math.hypot(et.centro[0] - self.centro[0], et.centro[1] - self.centro[1]) <= 220:
-                self._mouse = (int(et.centro[0]), int(et.centro[1]) + 14)    # la roca ya no está donde se hizo clic, el cartel sí
-                return self._mouse, ""
-            roca = buscar_roca(frame, self.centro)
-            if roca is not None:
-                nueva, _m = self._posar(roca)
+            sit = situacion.leer(self.capturar(), self.centro, self._mouse)
+            puede_girar = self.girar is not None and giros < self.max_giros
+            accion, punto = situacion.decidir_refresco(sit, esperas_mob + 1, self.max_esperas_mob, puede_girar)
+            if accion is Accion.POSAR:                         # una roca por forma: hay que ver su cartel con el mouse
+                self.evento("roca_vista", punto=punto)
+                nueva, _m = self._posar(punto)
                 if nueva is not None:
                     return nueva, ""
                 if self._sin_cartel and self._girar(giros):    # hay roca pero el cartel no es de veta: ¿un mob encima?
                     giros += 1
+                    self.evento("giro_camara", motivo="roca_sin_cartel", n=giros)
                     continue
-            if self._alguien_cerca(frame, 250):
-                esperas_mob += 1
-                if esperas_mob > self.max_esperas_mob:
-                    self.avisar("Hay un mob o alguien sobre la veta y no se va: no la doy por agotada.")
-                    self._caso("mob_no_se_va", donde="refrescar")
-                    return None, "mob"
-                if self._girar(giros):                         # puede estar encima: otro ángulo la destapa
-                    giros += 1
-                    continue
-                self.stats["esperas_mob"] += 1
-                self.avisar("No veo la roca pero hay un mob o alguien cerca (puede estar encima): espero.")
-                self.dormir(self.espera_mob)
+                accion, punto = situacion.decidir_refresco(replace(sit, roca=None), esperas_mob + 1, self.max_esperas_mob, puede_girar)
+            if accion is Accion.SEGUIR:
+                self._mouse = punto
+                self.evento("veta_a_la_vista", punto=punto)
+                return punto, ""
+            if accion is Accion.AUSENTE:
+                ausencias += 1
+                self.evento("veta_ausente", n=ausencias)
+                if ausencias < 3:
+                    self.dormir(2.0)
                 continue
-            ausencias += 1
-            if ausencias < 3:
-                self.dormir(2.0)
+            esperas_mob += 1                                   # RENDIRSE, GIRAR o ESPERAR: hay alguien cerca
+            self.evento("mob_cerca", accion=accion.value, n=esperas_mob)
+            if accion is Accion.RENDIRSE:
+                self.avisar("Hay un mob o alguien sobre la veta y no se va: no la doy por agotada.")
+                self._caso("mob_no_se_va", donde="refrescar")
+                return None, "mob"
+            if accion is Accion.GIRAR and self._girar(giros):  # puede estar encima: otro ángulo la destapa
+                giros += 1
+                self.evento("giro_camara", motivo="mob_cerca", n=giros)
+                continue
+            self.stats["esperas_mob"] += 1
+            self.avisar("No veo la roca pero hay un mob o alguien cerca (puede estar encima): espero.")
+            self.dormir(self.espera_mob)
+        self.evento("agotada")
         self._caso("agotada")
         return None, "agotada"
 
@@ -517,12 +538,14 @@ class Minero:
             clics += 1
             self.stats["clics"] = clics
             self.avisar(f"Mino: clic en {roca}, clic {clics}.")
+            self.evento("clic", punto=roca, n=clics)
             self.clic(*roca)
             self._mouse = roca
             if resultado == "exito":                            # con mineral: se vuelve a minar y se levanta lo que cayó
                 recogidos += 1
                 self.recoger()
             resultado = self._esperar_resultado(marca, marca_f, self.capturar())
+            self.evento("resultado", valor=resultado, n=clics)
             if resultado == "abortado":
                 return "abortado"
             if resultado == "exito":

@@ -52,6 +52,17 @@ class Diario:
             log.exception("No pude guardar el caso %r", motivo)
             return None
 
+    def evento(self, nombre: str, **datos) -> None:
+        """Una transición del minero con su hora (`eventos.csv` de la sesión): la película de lo que pasó."""
+        try:
+            base = os.path.dirname(self.carpeta.rstrip("/\\"))
+            os.makedirs(base, exist_ok=True)
+            self._escribir(os.path.join(base, "eventos.csv"), ("hora", "evento", "datos"),
+                           {"hora": time.strftime("%H:%M:%S", time.localtime(self.reloj())), "evento": nombre,
+                            "datos": json.dumps(datos, ensure_ascii=False, default=str)})
+        except Exception:
+            log.exception("No pude guardar el evento %r", nombre)
+
     def linea(self, frame: np.ndarray, calidad: int = 80) -> Optional[str]:
         """Un cuadro de la línea de tiempo (JPEG, ~120 KB)."""
         try:

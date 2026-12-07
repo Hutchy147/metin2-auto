@@ -660,7 +660,8 @@ class Bot:
                             registrar=(lambda motivo, frame, ctx: diario.caso(motivo, frame, veta=nombre, pos=estado["pos"], **ctx)) if diario else None,
                             nombre_esperado=nombre, max_esperas_mob=int(cfg_def.get("esperas_mob", 4)) if defender_on else 10,
                             espera=float(cfg.get("espera_minado", 120)), reintentos=int(cfg.get("reintentos_minado", 60)),
-                            preparar=vista_aerea, guardar_desconocido=guardar_chat, donde=donde_esta_la_veta, tecla=tocar_tecla, z_max=int(cfg.get("z_max", 20)), z_cada=float(cfg.get("z_cada", 0.7)))
+                            preparar=vista_aerea, guardar_desconocido=guardar_chat, donde=donde_esta_la_veta,
+                            eventos=(lambda n, d: diario.evento(n, veta=nombre, **d)) if diario else None, tecla=tocar_tecla, z_max=int(cfg.get("z_max", 20)), z_cada=float(cfg.get("z_cada", 0.7)))
             inicio_minado = time.monotonic()
             resultado_minado = minero.minar()
             avisar(f"Minado: {resultado_minado}")
