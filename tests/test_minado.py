@@ -92,15 +92,21 @@ class Juego:
                 self.vivo = False                     # la veta se agotó con ese último resultado
 
     tapada = (1e9, 1e9)                             # (desde, hasta): un mob parado encima de la roca la tapa
+    tapada_hasta_giro = False                       # el mob tapa la roca hasta que se gira la cámara
+    cartel_tapado_hasta_giro = False                # con el mouse encima el cartel es el del mob hasta girar la cámara
+    giros = ()
+
+    def girar(self, tecla):
+        self.giros = (*self.giros, tecla)
 
     def capturar(self):
         f = FONDO.copy()
-        if self.tapada[0] <= self.t < self.tapada[1]:
+        if self.tapada[0] <= self.t < self.tapada[1] or (self.tapada_hasta_giro and self.t >= 13.0 and not self.giros and self.vivo):
             f[250:259, 322:350] = (51, 255, 152)         # «Lv NN» verde y nombre rojo de un mob cerca del personaje
             f[250:259, 352:430] = (9, 22, 235)
         elif self.vivo:
             encima = self.mouse is not None and abs(self.mouse[0] - (148 + self.dx)) <= 40 and abs(self.mouse[1] - 115) <= 40
-            base = CON if encima else SIN
+            base = CON if encima and not (self.cartel_tapado_hasta_giro and not self.giros) else SIN
             f[:base.shape[0], self.dx:self.dx + base.shape[1]] = base
         for k, nombre in enumerate(reversed(self.lineas[-6:])):        # la más nueva abajo, las viejas suben
             img = _linea(nombre)
@@ -308,3 +314,46 @@ def test_si_el_radar_sabia_cual_era_y_el_cartel_dice_otra_no_mina():
     m.nombre_esperado = "Veta de Cristal"
     m.capturar = lambda: CON                                     # una veta nueva («Veta de ?») no se rechaza
     assert m._posar((150, 104))[0] == (150, 104)
+
+
+def test_si_un_mob_tapa_la_roca_gira_la_camara_y_sigue_minando():
+    j = Juego(["fallo", "exito"])
+    j.tapada_hasta_giro = True                           # tras el 1.er resultado un mob tapa la roca hasta girar
+    m, avisos = _minero(j, girar=j.girar, reposo=(5, 5))
+    assert m.minar() == "minada"
+    assert j.giros and any("cámara" in a for a in avisos)
+    assert sum(1 for e, _t in j.eventos if e == "clic") == 2
+
+
+def test_sin_giro_de_camara_el_mob_que_tapa_sigue_dando_mob():
+    j = Juego(["fallo", "exito"])
+    j.tapada_hasta_giro = True
+    m, _a = _minero(j)
+    assert m.minar() == "mob"
+
+
+def test_si_al_apuntar_el_cartel_es_el_de_un_mob_gira_y_reintenta_antes_de_rendirse():
+    j = Juego(["exito"])
+    j.cartel_tapado_hasta_giro = True
+    m, avisos = _minero(j, girar=j.girar, reposo=(5, 5))
+    assert m.minar() == "minada"
+    assert len(j.giros) == 1 and j.eventos[0][0] == "clic"
+
+
+def test_los_giros_alternan_el_sentido_y_tienen_tope():
+    j = Juego(["exito"])
+    j.cartel_tapado_hasta_giro = True
+    pedidos = []
+    m, _a = _minero(j, girar=pedidos.append, max_giros=3, teclas_giro=("e", "q"), reposo=(5, 5))
+    assert m.minar() == "no_es_veta" and j.eventos == []     # la cámara nunca se despeja
+    assert pedidos == ["e", "q", "e"]
+
+
+def test_el_cartel_de_otra_veta_no_cuenta_como_cartel_tapado():
+    m = Minero(lambda: AMATISTA, lambda x, y: None, lambda x, y: None, lambda s: None, lambda t: None,
+               nombre_esperado="Veta de Cristal", girar=lambda t: None)
+    assert m._posar((405, 115)) == (None, "no_es_veta")
+    assert m._sin_cartel is False                                 # leyó un nombre de veta: es otra, no un mob encima
+    m.capturar = lambda: SIN                                       # sin cartel: sí podría haber algo encima
+    assert m._posar((148, 115)) == (None, "no_es_veta")
+    assert m._sin_cartel is True

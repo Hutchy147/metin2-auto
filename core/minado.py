@@ -143,7 +143,9 @@ class Minero:
                  centro: Tuple[int, int] = vista.YO, tecla: Optional[Callable[[str], None]] = None,
                  recogido: Optional[Callable[[np.ndarray], bool]] = None, z_max: int = 20, z_cada: float = 0.7,
                  preparar: Optional[Callable[[], None]] = None, paso_espera: float = 1.0,
-                 asentar: float = 1.5, nombre_esperado: Optional[str] = None, nombre_fallo: str = "fallo", guardar_desconocido: Optional[Callable[[np.ndarray], str]] = None):
+                 asentar: float = 1.5, nombre_esperado: Optional[str] = None, nombre_fallo: str = "fallo", guardar_desconocido: Optional[Callable[[np.ndarray], str]] = None,
+                 girar: Optional[Callable[[str], None]] = None, max_giros: int = 3, teclas_giro: Tuple[str, ...] = ("e", "q"),
+                 reposo: Optional[Tuple[int, int]] = None):
         self.capturar, self.mover, self.clic, self.dormir = capturar, mover, clic, dormir
         self.avisar, self.abortar = avisar, abortar
         self.espera, self.reintentos, self.espera_mob, self.max_esperas_mob = espera, reintentos, espera_mob, max_esperas_mob
@@ -151,6 +153,9 @@ class Minero:
         self.tecla, self.recogido, self.z_max, self.z_cada = tecla, recogido, z_max, z_cada
         self.paso_espera, self.asentar, self._mouse, self.ultimo_nombre = paso_espera, asentar, None, None
         self.nombre_fallo, self.guardar_desconocido = nombre_fallo, guardar_desconocido
+        # Un mob parado encima de la veta la tapa o se lleva el clic: girar un poco la cámara la destapa.
+        self.girar, self.max_giros, self.teclas_giro, self.reposo = girar, max_giros, teclas_giro, reposo
+        self._sin_cartel = False                # el último _posar no vio ningún cartel de veta (no es que sea otra veta)
         self.nombre_esperado = nombre_esperado      # el nombre que leyó el radar; si el cartel dice otro, no se mina
         self.preparar = preparar            # al empezar: por ejemplo, G sostenida para la vista lo más aérea posible
 
@@ -196,10 +201,25 @@ class Minero:
             self.dormir(0.5)
         return anterior
 
+    def _girar(self, giros: int) -> bool:
+        """Gira un poco la cámara (alternando el sentido) para despejar una veta tapada. False si no hay con qué
+        o ya se giró el máximo de veces en este intento."""
+        if self.girar is None or giros >= self.max_giros:
+            return False
+        tecla = self.teclas_giro[giros % len(self.teclas_giro)]
+        self.avisar(f"Giro un poco la cámara ({tecla.upper()}) por si algo tapa la veta ({giros + 1}/{self.max_giros}).")
+        self.girar(tecla)
+        self._mouse = None                      # la roca cambió de lugar en la pantalla
+        if self.reposo:                         # con el mouse encima el cartel tapa la roca y no se la encuentra
+            self.mover(*self.reposo)
+        self.dormir(self.asentar)
+        return True
+
     def _apuntar(self) -> Tuple[Optional[Tuple[int, int]], str]:
         """Busca la roca, espera si hay un mob cerca y pone el mouse encima para confirmar el nombre de la veta.
+        Si el cartel no es el de una veta (¿un mob encima?) gira un poco la cámara y reintenta.
         Devuelve (roca, "") o (None, motivo)."""
-        esperas_mob = 0
+        esperas_mob, giros = 0, 0
         while True:
             if self.abortar():
                 return None, "abortado"
@@ -207,21 +227,26 @@ class Minero:
             if roca is None:
                 self.avisar("No veo una roca de veta junto al personaje: no mino.")
                 return None, "sin_veta"
-            if not vista.detectar(self.capturar()).hay_alguien_cerca():
-                break
-            esperas_mob += 1
-            if esperas_mob > self.max_esperas_mob:
-                self.avisar("Hay un mob o alguien cerca y no se va: no mino.")
-                return None, "mob"
-            self.avisar("Hay un mob o alguien cerca: espero para minar.")
-            self.dormir(self.espera_mob)
-        return self._posar(roca)
+            if vista.detectar(self.capturar()).hay_alguien_cerca():
+                esperas_mob += 1
+                if esperas_mob > self.max_esperas_mob:
+                    self.avisar("Hay un mob o alguien cerca y no se va: no mino.")
+                    return None, "mob"
+                self.avisar("Hay un mob o alguien cerca: espero para minar.")
+                self.dormir(self.espera_mob)
+                continue
+            posada, motivo = self._posar(roca)
+            if posada is None and motivo == "no_es_veta" and self._sin_cartel and self._girar(giros):
+                giros += 1
+                continue
+            return posada, motivo
 
     def _posar(self, roca: Tuple[int, int]) -> Tuple[Optional[Tuple[int, int]], str]:
         self.mover(*roca)                                       # mouse encima: aparece el nombre
         self._mouse = roca
         self.dormir(0.6)
         nombre = leer_nombre(self.capturar(), roca)
+        self._sin_cartel = nombre is None
         if nombre is None:
             self.avisar(f"Pongo el mouse sobre la roca en {roca} y el cartel no es el de una veta: no mino.")
             return None, "no_es_veta"
@@ -242,7 +267,7 @@ class Minero:
         Una roca que no se ve NO es una veta agotada si hay un mob o un jugador cerca: se puede haber parado encima
         y taparla. Con alguien cerca se espera (hasta `max_esperas_mob`); recién sin nadie cerca y con la roca ausente
         tres veces seguidas (con 2 s entre una y otra) se da por agotada."""
-        ausencias, esperas_mob = 0, 0
+        ausencias, esperas_mob, giros = 0, 0, 0
         while ausencias < 3:
             if self.abortar():
                 return None, "abortado"
@@ -254,11 +279,17 @@ class Minero:
                 nueva, _m = self._posar(roca)
                 if nueva is not None:
                     return nueva, ""
+                if self._sin_cartel and self._girar(giros):    # hay roca pero el cartel no es de veta: ¿un mob encima?
+                    giros += 1
+                    continue
             if vista.detectar(frame).hay_alguien_cerca(250):
                 esperas_mob += 1
                 if esperas_mob > self.max_esperas_mob:
                     self.avisar("Hay un mob o alguien sobre la veta y no se va: no la doy por agotada.")
                     return None, "mob"
+                if self._girar(giros):                         # puede estar encima: otro ángulo la destapa
+                    giros += 1
+                    continue
                 self.avisar("No veo la roca pero hay un mob o alguien cerca (puede estar encima): espero.")
                 self.dormir(self.espera_mob)
                 continue

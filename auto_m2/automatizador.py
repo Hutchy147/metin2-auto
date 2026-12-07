@@ -536,10 +536,23 @@ class Bot:
             camino.soltar_todo()
             avisar(f"Resultado de volver a la base: {res}")
 
+        def girar_camara(tecla: str) -> None:
+            """Un toque corto de Q/E: gira un poco la cámara (con las teclas registradas, el guardia las suelta si algo se cuelga)."""
+            if not game_focused():
+                return
+            key_down(tecla)
+            try:
+                run.stop.wait(float(cfg.get("giro_camara_seg", 0.35)))
+            finally:
+                key_up(tecla)
+
         def minar_veta(nombre: Optional[str] = None) -> str:
             """Vista aérea, nombres apagados: roca oscura junto al personaje, mouse encima para ver el nombre, clic."""
             minero = Minero(lambda: cap.capture(), mover_en_juego, clic_en_juego, run.stop.wait, avisar,
                             abortar=lambda: run.stop.is_set() or not game_focused(),
+                            girar=girar_camara if int(cfg.get("giros_camara", 3)) > 0 else None,
+                            max_giros=int(cfg.get("giros_camara", 3)), teclas_giro=tuple(cfg.get("teclas_giro", ["e", "q"])),
+                            reposo=(int(reposo[0]), int(reposo[1])),
                             nombre_esperado=nombre, max_esperas_mob=int(cfg_def.get("esperas_mob", 4)) if defender_on else 10,
                             espera=float(cfg.get("espera_minado", 120)), reintentos=int(cfg.get("reintentos_minado", 60)),
                             preparar=vista_aerea, guardar_desconocido=guardar_chat, tecla=tocar_tecla, z_max=int(cfg.get("z_max", 20)), z_cada=float(cfg.get("z_cada", 0.7)))
