@@ -423,6 +423,10 @@ class Minero:
             frame = self.capturar()
             if self._mouse is not None and (confirma_nombre(frame, self._mouse) or self._veta_a_la_vista(frame, self._mouse)):
                 return self._mouse, ""
+            et = buscar_veta(frame, self.centro)               # al clic el personaje camina hasta la roca y la cámara lo sigue:
+            if et is not None and math.hypot(et.centro[0] - self.centro[0], et.centro[1] - self.centro[1]) <= 220:
+                self._mouse = (int(et.centro[0]), int(et.centro[1]) + 14)    # la roca ya no está donde se hizo clic, el cartel sí
+                return self._mouse, ""
             roca = buscar_roca(frame, self.centro)
             if roca is not None:
                 nueva, _m = self._posar(roca)

@@ -494,3 +494,16 @@ def test_un_jugador_que_mina_al_lado_no_cuenta_como_obstaculo_pero_un_mob_si(mon
         assert mod.Minero._alguien_cerca(np.zeros((600, 800, 3), np.uint8)) is esperado
     monkeypatch.setattr(mod.vista, "detectar", lambda f: vista.Vista(mobs=[mob]))
     assert mod.Minero._alguien_cerca(np.zeros((600, 800, 3), np.uint8)) is True
+
+
+def test_tras_el_clic_la_roca_se_mueve_en_pantalla_y_el_cartel_cerca_del_personaje_dice_que_sigue():
+    import core.minado as mod
+    frame = _con_cartel_de_veta(x=395, y=242, w=75)               # el cartel quedó pegado al personaje (caso real de las 11:37)
+    m = mod.Minero(lambda: frame, lambda x, y: None, lambda x, y: None, lambda s: None)
+    m._mouse = (488, 176)                                         # donde se hizo clic antes de caminar: 90 px del cartel
+    p, motivo = m._refrescar()
+    assert motivo == "" and p is not None and abs(p[0] - 432) < 15 and abs(p[1] - 260) < 15
+    vacio = np.full((600, 800, 3), 110, np.uint8)
+    m2 = mod.Minero(lambda: vacio, lambda x, y: None, lambda x, y: None, lambda s: None)
+    m2._mouse = (488, 176)
+    assert m2._refrescar() == (None, "agotada")                   # sin cartel ni roca ni mob: sí está agotada
