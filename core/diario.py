@@ -3,7 +3,10 @@
 Solo escribe en disco (no toca teclas ni mouse), nunca levanta y tiene tope de archivos:
   - `caso(motivo, frame, **contexto)`: guarda el cuadro como PNG en `carpeta` y una línea en `casos.csv`.
   - `veta(**fila)`: una fila por veta trabajada en `resumen.csv` (resultado, clics, fallos, giros…).
-Un mismo motivo no se repite antes de `enfriar` segundos, para que un problema que dura no llene el disco.
+  - `linea(frame)`: un cuadro JPEG liviano de la sesión (en `linea/`), para ver cómo fue y no solo lo que falló.
+Cada sesión tiene su propia carpeta (ver `nueva_sesion`) y se borra entera una vez revisada
+(`python -m tools.limpiar_sesiones`): no hay rotación por cantidad, solo un tope grande de seguridad por si el
+bot queda prendido días. Un mismo motivo no se repite antes de `enfriar` segundos.
 """
 import csv
 import json
@@ -18,9 +21,11 @@ log = logging.getLogger("diario")
 
 
 class Diario:
-    def __init__(self, carpeta: str, max_archivos: int = 200, enfriar: float = 3.0,
-                 reloj: Callable[[], float] = time.time, resumen: Optional[str] = None) -> None:
+    def __init__(self, carpeta: str, max_archivos: int = 2000, enfriar: float = 3.0,
+                 reloj: Callable[[], float] = time.time, resumen: Optional[str] = None,
+                 linea: Optional[str] = None) -> None:
         self.carpeta, self.max_archivos, self.enfriar, self.reloj = carpeta, max_archivos, enfriar, reloj
+        self.linea_dir = linea or os.path.join(os.path.dirname(carpeta.rstrip("/\\")), "linea")
         self.resumen = resumen or os.path.join(os.path.dirname(carpeta.rstrip("/\\")), "resumen.csv")
         self._ultimo: Dict[str, float] = {}
 
@@ -41,10 +46,23 @@ class Diario:
             self._escribir(os.path.join(self.carpeta, "casos.csv"), ("fecha", "archivo", "motivo", "contexto"),
                            {"fecha": marca, "archivo": nombre if frame is not None else "", "motivo": motivo,
                             "contexto": json.dumps(contexto, ensure_ascii=False, default=str)})
-            self._podar()
+            self._podar(self.carpeta, ".png")
             return ruta
         except Exception:
             log.exception("No pude guardar el caso %r", motivo)
+            return None
+
+    def linea(self, frame: np.ndarray, calidad: int = 80) -> Optional[str]:
+        """Un cuadro de la línea de tiempo (JPEG, ~120 KB)."""
+        try:
+            import cv2
+            os.makedirs(self.linea_dir, exist_ok=True)
+            ruta = os.path.join(self.linea_dir, time.strftime("%H%M%S", time.localtime(self.reloj())) + ".jpg")
+            cv2.imwrite(ruta, frame, [cv2.IMWRITE_JPEG_QUALITY, calidad])
+            self._podar(self.linea_dir, ".jpg")
+            return ruta
+        except Exception:
+            log.exception("No pude guardar el cuadro de la línea de tiempo")
             return None
 
     def veta(self, **fila) -> None:
@@ -64,11 +82,18 @@ class Diario:
                 w.writeheader()
             w.writerow(fila)
 
-    def _podar(self) -> None:
-        """Se queda con las `max_archivos` capturas más nuevas."""
-        pngs = sorted(f for f in os.listdir(self.carpeta) if f.endswith(".png"))
-        for viejo in pngs[:max(0, len(pngs) - self.max_archivos)]:
+    def _podar(self, carpeta: str, ext: str) -> None:
+        """Tope de seguridad: se queda con las `max_archivos` más nuevas de ese tipo."""
+        archivos = sorted(f for f in os.listdir(carpeta) if f.endswith(ext))
+        for viejo in archivos[:max(0, len(archivos) - self.max_archivos)]:
             try:
-                os.remove(os.path.join(self.carpeta, viejo))
+                os.remove(os.path.join(carpeta, viejo))
             except OSError:
                 pass
+
+
+def nueva_sesion(raiz: str, reloj: Callable[[], float] = time.time) -> Diario:
+    """Un Diario con carpeta propia: raiz/AAAAmmdd_HHMMSS/{casos, linea, resumen.csv}."""
+    base = os.path.join(raiz, time.strftime("%Y%m%d_%H%M%S", time.localtime(reloj())))
+    return Diario(os.path.join(base, "casos"), resumen=os.path.join(base, "resumen.csv"),
+                  linea=os.path.join(base, "linea"), reloj=reloj)

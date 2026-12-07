@@ -27,7 +27,7 @@ from core import windows
 from auto_m2 import vigia as vigia_mod
 from auto_m2.guardia import Guardia, registrar_parada
 from core.defensa import Defensa, minar_defendiendo
-from core.diario import Diario
+from core.diario import nueva_sesion
 from core.config import BASE_DIR, load_config, update_config_keys
 
 log = logging.getLogger("automatizador")
@@ -428,8 +428,17 @@ class Bot:
         cap, rev = self.vigia.capture, self.vigia.reviver()
         carpeta = Path(BASE_DIR) / "vetas"
         # Lo que el bot ve cuando algo sale raro, para revisarlo después (core/diario.py): solo escribe en disco.
-        diario = Diario(str(carpeta / "casos"), max_archivos=int(cfg.get("casos_max", 200)),
-                        resumen=str(carpeta / "resumen.csv")) if cfg.get("diario", True) else None
+        # Una carpeta por sesión en vetas/sesiones/: se revisa entera y se borra (python -m tools.limpiar_sesiones).
+        diario = nueva_sesion(str(carpeta / "sesiones")) if cfg.get("diario", True) else None
+        linea_seg = float(cfg.get("linea_seg", 30))
+        if diario and linea_seg > 0:
+            def linea_de_tiempo() -> None:
+                while not run.stop.wait(linea_seg):
+                    try:
+                        diario.linea(cap.capture())
+                    except Exception:
+                        log.exception("Falló un cuadro de la línea de tiempo")
+            threading.Thread(target=linea_de_tiempo, daemon=True).start()
 
         reposo = cfg.get("reposo", [400, 330])   # dónde espera el mouse: lejos del minimapa, que si no el texto tapa vetas
         estado = {"pos": None, "leida": float("-inf")}

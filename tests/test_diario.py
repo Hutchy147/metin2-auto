@@ -1,5 +1,6 @@
 import csv
 import os
+import time
 
 import numpy as np
 
@@ -53,3 +54,37 @@ def test_resumen_una_fila_por_veta(tmp_path):
     d.veta(veta="Veta de Diamante", resultado="mob", clics=0, giros=3)
     filas = list(csv.DictReader(open(tmp_path / "resumen.csv", encoding="utf-8")))
     assert [f["resultado"] for f in filas] == ["minada", "mob"] and filas[0]["giros"] == "1"
+
+
+def test_la_linea_de_tiempo_guarda_jpeg_livianos(tmp_path):
+    d = Diario(str(tmp_path / "s" / "casos"))
+    ruta = d.linea(np.random.default_rng(0).integers(0, 255, (600, 800, 3), dtype=np.uint8))
+    assert ruta.endswith(".jpg") and os.path.dirname(ruta) == str(tmp_path / "s" / "linea")
+
+
+def test_nueva_sesion_arma_su_propia_carpeta(tmp_path):
+    from core.diario import nueva_sesion
+    d = nueva_sesion(str(tmp_path / "sesiones"))
+    d.caso("x", np.zeros((10, 10, 3), np.uint8))
+    d.veta(veta="v")
+    sesion = os.listdir(tmp_path / "sesiones")
+    assert len(sesion) == 1
+    base = tmp_path / "sesiones" / sesion[0]
+    assert (base / "casos" / "casos.csv").exists() and (base / "resumen.csv").exists()
+
+
+def test_limpiar_sesiones_borra_las_revisadas_y_salta_la_que_esta_en_uso(tmp_path, monkeypatch, capsys):
+    from tools import limpiar_sesiones as ls
+    monkeypatch.setattr(ls, "RAIZ", str(tmp_path))
+    vieja, actual = tmp_path / "vieja", tmp_path / "actual"
+    for c in (vieja, actual):
+        c.mkdir()
+        (c / "a.png").write_bytes(b"x" * 1000)
+    hace_rato = time.time() - 3600
+    os.utime(vieja / "a.png", (hace_rato, hace_rato))
+    monkeypatch.setattr("sys.argv", ["x"])
+    ls.main()
+    assert not vieja.exists() and actual.exists()
+    monkeypatch.setattr("sys.argv", ["x", "--todo"])
+    ls.main()
+    assert not actual.exists()
