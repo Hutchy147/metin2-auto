@@ -484,8 +484,32 @@ class Bot:
         mapa_nombre = str(cfg.get("mapa", "templo_hwang"))
         ruta_mapa = Path(BASE_DIR) / "mapas" / f"{mapa_nombre}.json"
         mapa = Mapa.cargar(ruta_mapa, mapa_nombre)
-        camino = Camino(lambda: leer_posicion(cap.capture()), key_down, key_up, mapa,
+        traza: list = []      # (segundos, posición, teclas apretadas) de cada lectura al caminar: sesión/camino_*.csv
+
+        def leer_con_traza():
+            p = leer_posicion(cap.capture())
+            traza.append((round(time.monotonic(), 2), p, "+".join(sorted(apretadas()))))
+            return p
+
+        def guardar_traza() -> None:
+            if not diario or not traza:
+                return
+            try:
+                import csv
+                base = os.path.dirname(diario.carpeta.rstrip("/\\"))
+                os.makedirs(base, exist_ok=True)
+                with open(os.path.join(base, time.strftime("camino_%H%M%S.csv")), "w", newline="", encoding="utf-8") as f:
+                    w = csv.writer(f)
+                    w.writerow(["t", "x", "y", "teclas"])
+                    t0 = traza[0][0]
+                    w.writerows([round(t - t0, 2), *(p if p else ("", "")), k] for t, p, k in traza)
+            except Exception:
+                log.exception("No pude guardar la traza del camino")
+            traza.clear()
+
+        camino = Camino(leer_con_traza, key_down, key_up, mapa,
                         abortar=lambda: run.stop.is_set() or not game_focused(), avisar=avisar)
+        self._radar_ctx = {"radar": radar}
         llegada = float(cfg.get("llegada", 3))      # pegado a la veta: hay que estar al lado para minar
 
         from auto_m2.mouse import clic as hacer_clic
@@ -650,12 +674,13 @@ class Bot:
                     camino.liberar()
                     resultado = camino.ir_a((v.x, v.y), tolerancia=llegada, tiempo_max=float(cfg.get("tiempo_max", 90)))
                 avisar(f"Resultado de caminar a ({v.x}, {v.y}): {resultado}")
-                if resultado == "llego" and cfg.get("minar", True):
+                if resultado == "llego" and cfg.get("minar", True) and not getattr(v, "solo_ir", False):
                     camino.soltar_todo()
                     if minar_con_defensa(v) == "minada":
                         volver_a_base()
             finally:
                 camino.soltar_todo()
+                guardar_traza()
                 mapa.guardar(ruta_mapa)
                 a_reposo()
 
@@ -834,6 +859,19 @@ class Bot:
                 key_up(a)
             return f"giré con {a.upper()}"
 
+        def ir(a):
+            """Manda al radar (modo Minar prendido) a caminar a 'x,y' sin minar: para probar el movimiento sin vetas."""
+            ctx = getattr(self, "_radar_ctx", None)
+            if not ctx or self.active_id != "minar":
+                return "prendé el modo Minar primero (orden prender minar)"
+            from core.radar import Veta
+            x, y = (int(float(n)) for n in str(a).split(","))
+            ahora = time.time()
+            v = Veta(id=-1, x=x, y=y, visto=ahora, primero=ahora, nombre="(destino de prueba)", exacta=True)
+            v.solo_ir = True
+            ctx["radar"].pendientes.append(v)
+            return f"voy a ({x}, {y})"
+
         def inventario(_a):
             if not self.vigia.reviver().traer_juego():
                 return "no pude traer el juego al frente"
@@ -851,7 +889,7 @@ class Bot:
             return "cerrando"
 
         return {"salir": salir, "estado": estado, "prender": prender, "apagar": apagar, "panico": panico, "captura": captura,
-                "equipo": equipo, "giro": giro, "inventario": inventario}
+                "equipo": equipo, "giro": giro, "inventario": inventario, "ir": ir}
 
     def parar(self, causa: str) -> None:
         """Corte de seguridad: anota la causa, frena, suelta todas las teclas y avisa."""
