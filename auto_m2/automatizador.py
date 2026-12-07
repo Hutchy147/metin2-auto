@@ -848,6 +848,17 @@ class Bot:
                 radar.ultimo_hover = float("-inf")
                 radar.registro.canal = f"CH{destino}"
                 camino.rumbo = None                         # el personaje entra mirando para otro lado: se recalibra
+                if base and cfg.get("base_tras_canal", True):
+                    # se entra por un rincón: desde el punto medio se ve todo el terreno, y de ahí se lee el minimapa
+                    from core.radar import Veta
+                    ahora2 = time.time()
+                    centro = Veta(id=-2, x=int(base[0]), y=int(base[1]), visto=ahora2, primero=ahora2,
+                                  nombre="(punto medio)", exacta=True)
+                    centro.solo_ir = True
+                    avisar(f"Entré al CH{destino}: voy al punto medio {tuple(base)} antes de leer el minimapa.")
+                    caminar_a(centro)
+                    vig.llegada = time.time()                # los 14 s de lectura cuentan desde que llegó
+                    radar.ultimo_hover = float("-inf")
             else:
                 vig.fallo(destino)
                 avisar(f"No pude entrar al CH{destino}: lo salteo en esta vuelta.")
