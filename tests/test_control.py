@@ -56,6 +56,9 @@ def test_un_manejador_que_explota_no_tira_el_bot(tmp_path):
 def test_un_archivo_que_no_es_json_se_descarta_con_respuesta(tmp_path):
     c, _ = control(tmp_path, estado=lambda a: 1)
     (tmp_path / "orden.json").write_text("{no es json", encoding="utf-8")
+    assert c.revisar() is None                       # recién escrito: puede estar a medias, se espera
+    viejo = os.path.getmtime(tmp_path / "orden.json") - 10
+    os.utime(tmp_path / "orden.json", (viejo, viejo))
     r = c.revisar()
     assert not r["ok"] and not os.path.exists(tmp_path / "orden.json")
 

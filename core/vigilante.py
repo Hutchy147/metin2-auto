@@ -29,6 +29,7 @@ class Vigilante:
                  valores: Optional[Dict[str, float]] = None) -> None:
         self.canales = tuple(canales)
         self.vencen, self.lectura, self.valores = vencen, lectura, valores
+        self.lectura_vacia = min(lectura, 8.0)
         self.canal: Optional[int] = None
         self.fase = BUSCAR
         self.llegada = float("-inf")
@@ -72,9 +73,11 @@ class Vigilante:
         _, _, canal, nota = max(c, key=lambda t: (t[0], t[1]))
         return canal, nota
 
-    def lectura_lista(self, ahora: float, sin_leer: int) -> bool:
+    def lectura_lista(self, ahora: float, sin_leer: int, n_vetas: int = 1) -> bool:
         """Pasó el tiempo de lectura del minimapa y no queda ningún punto sin nombre."""
         espera = ahora - self.llegada
+        if n_vetas == 0 and espera >= self.lectura_vacia:        # canal sin ningún punto: no hace falta esperar los 14 s enteros
+            return True
         return espera >= self.lectura and (sin_leer == 0 or espera >= 3 * self.lectura)   # tope: una que no se lee no traba
 
     def fallo(self, canal: int) -> None:

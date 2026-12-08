@@ -69,6 +69,11 @@ class Control:
                 orden = json.load(f)
         except (OSError, ValueError):
             orden = None
+            try:
+                if time.time() - os.path.getmtime(self.orden) < 2.0:   # se está escribiendo: se reintenta en el próximo ciclo
+                    return None
+            except OSError:
+                return None
         try:
             os.remove(self.orden)
         except OSError:

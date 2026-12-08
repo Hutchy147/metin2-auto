@@ -65,3 +65,11 @@ def test_una_veta_que_no_se_lee_no_traba_el_cambio_de_canal():
     v = _v()
     assert not v.lectura_lista(20.0, 1)           # espera un rato a que se lea
     assert v.lectura_lista(43.0, 1)               # pero hay tope: 3 veces el tiempo de lectura
+
+
+def test_canal_sin_ningun_punto_no_espera_los_14_s_enteros():
+    v = Vigilante((1, 2, 3), 900.0, 14.0)
+    v.llego(1, 0.0)
+    assert not v.lectura_lista(5.0, 0, 0)
+    assert v.lectura_lista(9.0, 0, 0)             # 8 s sin ningún punto alcanzan
+    assert not v.lectura_lista(9.0, 0, 2)         # con puntos se espera la lectura completa

@@ -53,12 +53,18 @@ def cargar() -> Dict[str, "cv2.Mat"]:
     return _cache
 
 
+class _Cancelado(Exception):
+    pass
+
+
 class Cambiador:
     def __init__(self, capturar: Callable, clic: Callable[[int, int], None], tecla: Callable[[str], None],
                  avisar: Callable[[str], None] = print, dormir: Callable[[float], None] = time.sleep,
                  reloj: Callable[[], float] = time.time, cancelar: Callable[[], bool] = lambda: False) -> None:
-        self.capturar, self.clic, self.tecla, self.avisar = capturar, clic, tecla, avisar
+        self.capturar, self.avisar = capturar, avisar
         self.dormir, self.reloj, self.cancelar = dormir, reloj, cancelar
+        self.cancelado = False
+        self._clic, self._tecla = clic, tecla
         self.motivo = ""
         self.lleno = False          # el último intento terminó en «canal lleno»
 
@@ -79,13 +85,33 @@ class Cambiador:
             self.dormir(0.5)
         return False
 
+    def clic(self, x: int, y: int) -> None:
+        """Ningún clic ni tecla sale si ya mandaron a frenar: se corta el recorrido entero."""
+        if self.cancelar():
+            raise _Cancelado()
+        self._clic(x, y)
+
+    def tecla(self, nombre: str) -> None:
+        if self.cancelar():
+            raise _Cancelado()
+        self._tecla(nombre)
+
     def _falla(self, texto: str) -> bool:
         self.motivo = texto
         self.avisar(f"Cambio de canal: {texto}")
         return False
 
     def cambiar(self, canal: int) -> bool:
-        """Hace todo el recorrido. Devuelve True si terminó en el mundo."""
+        """Hace todo el recorrido. Devuelve True si terminó en el mundo. Si lo frenan, corta sin tocar nada más
+        (`self.cancelado`)."""
+        self.cancelado = False
+        try:
+            return self._cambiar(canal)
+        except _Cancelado:
+            self.cancelado = True
+            return self._falla("cancelado: frenaron el bot.")
+
+    def _cambiar(self, canal: int) -> bool:
         x, y = fila_canal(canal)
         self.avisar(f"Cambio de canal: voy al CH{canal}.")
         self.lleno = False

@@ -514,8 +514,31 @@ class Bot:
                 log.exception("No pude guardar la traza del camino")
             traza.clear()
 
+        viaje: dict = {"v": None, "t": 0.0, "fallos": 0}
+
+        def veta_se_fue() -> bool:
+            """Mientras camina a una veta, cada ~4 s mira si su punto sigue en el minimapa (solo si está dentro del
+            alcance del minimapa); si falta 2 veces seguidas, la veta ya no está y no se sigue caminando."""
+            v = viaje["v"]
+            if v is None or getattr(v, "solo_ir", False) or time.time() - viaje["t"] < 4.0:
+                return False
+            viaje["t"] = time.time()
+            from core.radar import a_mundo, puntos_verdes
+            frame = cap.capture()
+            pos = leer_posicion(frame)
+            if pos is None or math.hypot(pos[0] - v.x, pos[1] - v.y) > 70:
+                viaje["fallos"] = 0
+                return False
+            hay = any(math.hypot(a_mundo(pos, p)[0] - v.x, a_mundo(pos, p)[1] - v.y) <= 8 for p in puntos_verdes(frame))
+            viaje["fallos"] = 0 if hay else viaje["fallos"] + 1
+            if viaje["fallos"] >= 2:
+                v.desaparecio = True
+                avisar(f"La veta {v.nombre} en ({v.x}, {v.y}) ya no está en el minimapa: dejo de caminar.")
+                return True
+            return False
+
         camino = Camino(leer_con_traza, key_down, key_up, mapa,
-                        abortar=lambda: run.stop.is_set() or not game_focused(), avisar=avisar)
+                        abortar=lambda: run.stop.is_set() or not game_focused() or veta_se_fue(), avisar=avisar)
         def medir_giro(tecla: str, seg: float):
             """Aprieta `tecla` `seg` segundos y devuelve cuánto giró la vista (rad, positivo = como D); None si no se pudo medir."""
             from core.giro import rotacion_entre
@@ -651,16 +674,16 @@ class Bot:
             avisar(f"Resultado de {que} por la escalera: {r}")
             return r == "llego"
 
-        def volver_a_base() -> None:
+        def volver_a_base() -> str:
             """Con la veta agotada, vuelve al punto de vigilancia."""
             casa = rev.a_pantalla(*CURSOR_CASA)
             if not base or not casa or not game_focused():
-                return
+                return "sin_foco"
             mover(*casa)                                 # el mouse sobre la flecha: así se lee la posición al caminar
             run.stop.wait(0.5)
             avisar(f"Vuelvo al punto de vigilancia {tuple(base)}.")
             if not pasar_escalera(float(base[1])):
-                return
+                return "escalera"
             res = camino.ir_a((float(base[0]), float(base[1])), tolerancia=float(cfg.get("tolerancia_base", 3)),
                               tiempo_max=float(cfg.get("tiempo_max", 90)))
             if res in ("trabado", "timeout"):
@@ -670,6 +693,10 @@ class Bot:
                                   tiempo_max=float(cfg.get("tiempo_max", 90)))
             camino.soltar_todo()
             avisar(f"Resultado de volver a la base: {res}")
+            if res in ("sin_posicion", "sin_calibrar", "trabado", "timeout"):
+                camino.rumbo = None                       # perdió el rumbo o la posición: se recalibra en el próximo viaje
+                avisar("No llegué al punto medio: recalibro en el próximo viaje.")
+            return res
 
         def girar_camara(tecla: str) -> None:
             """Un toque corto de Q/E: gira un poco la cámara (con las teclas registradas, el guardia las suelta si algo se cuelga)."""
@@ -787,13 +814,15 @@ class Bot:
                 avisar(f"Camino hasta {v.nombre} en ({v.x}, {v.y})")
                 if not pasar_escalera(float(v.y)):
                     return
+                viaje.update(v=v, t=time.time(), fallos=0)
                 resultado = camino.ir_a(punto_de_parada(v), tolerancia=llegada, tiempo_max=float(cfg.get("tiempo_max", 90)))
                 if resultado in ("trabado", "timeout"):
                     avisar(f"Resultado de caminar a ({v.x}, {v.y}): {resultado}. Salgo de la esquina y reintento una vez.")
                     camino.liberar()
                     resultado = camino.ir_a(punto_de_parada(v), tolerancia=llegada, tiempo_max=float(cfg.get("tiempo_max", 90)))
+                viaje["v"] = None
                 avisar(f"Resultado de caminar a ({v.x}, {v.y}): {resultado}")
-                v.resuelta = resultado == "llego" and not cfg.get("minar", True)
+                v.resuelta = getattr(v, "desaparecio", False) or (resultado == "llego" and not cfg.get("minar", True))   # si se fue, no hay qué reintentar
                 v.llego = resultado == "llego"
                 if resultado == "llego" and cfg.get("minar", True) and not getattr(v, "solo_ir", False):
                     camino.soltar_todo()
@@ -803,6 +832,7 @@ class Bot:
                     if fin != "abortado":                     # terminó (se agotó o no se pudo): al medio y a seguir
                         volver_a_base()
             finally:
+                viaje["v"] = None
                 camino.soltar_todo()
                 guardar_traza()
                 mapa.guardar(ruta_mapa)
@@ -816,6 +846,7 @@ class Bot:
             from core.vigilante import BUSCAR, COSECHAR, Vigilante
             vig = Vigilante(tuple(cfg.get("canales", (1, 2, 3, 4, 5, 6))), float(cfg.get("vencen_min", 15)) * 60,
                             float(cfg.get("lectura_s", 14)), cfg.get("prioridad") if isinstance(cfg.get("prioridad"), dict) else None)
+            vig.lectura_vacia = float(cfg.get("lectura_vacia_s", vig.lectura_vacia))
             actual = canal_mod.leer_canal(cap.capture())
             if actual:
                 vig.llego(actual, time.time())
@@ -837,10 +868,43 @@ class Bot:
                             vig.anotar(v.nombre, v.x, v.y, time.time())
                             avisar(f"Anoto {v.nombre} en ({v.x}, {v.y}) del CH{vig.canal}: sigo buscando lágrima.")
 
+        ultimo_hito = {"t": time.time(), "que": "arranque"}
+
+        def hito(que: str) -> None:
+            ultimo_hito["t"], ultimo_hito["que"] = time.time(), que
+
+        def vigilar_progreso() -> None:
+            """Sin ningún hito (llegó, picó, cambió de canal, vio una veta) en N min, avisa fuerte: algo lo tiene parado."""
+            quieto = time.time() - ultimo_hito["t"]
+            if quieto > float(cfg.get("sin_progreso_min", 5)) * 60:
+                self.vigia.avisar("progreso", f"⚠️ Hace {quieto / 60:.0f} min que no avanza (último hito: {ultimo_hito['que']}).",
+                                  cooldown=300, grave=True)
+
+        def en_el_mundo() -> bool:
+            from core import canal as canal_mod
+            return canal_mod.pantalla(cap.capture(), "mundo") >= canal_mod.UMBRAL
+
+        def registrar_visita() -> None:
+            """Una fila por canal leído: sin el denominador (visitas sin veta) no hay tasas ni predicción."""
+            try:
+                import csv
+                ruta = os.path.join(BASE_DIR, "vetas", "visitas.csv")
+                os.makedirs(os.path.dirname(ruta), exist_ok=True)
+                nuevo = not os.path.exists(ruta)
+                vs = [v for v in radar.registro.vetas]
+                with open(ruta, "a", newline="", encoding="utf-8") as f:
+                    w = csv.writer(f)
+                    if nuevo:
+                        w.writerow(["hora", "canal", "segundos_leyendo", "n_vetas", "nombres"])
+                    w.writerow([time.strftime("%Y-%m-%d %H:%M:%S"), radar.registro.canal, round(time.time() - vig.llegada, 1),
+                                len(vs), "|".join(sorted({v.nombre or "?" for v in vs}))])
+            except Exception:
+                log.exception("No pude anotar la visita")
+
         def siguiente_canal() -> None:
             ahora = time.time()
             sin_leer = sum(1 for v in radar.registro.vetas if not v.exacta and v.intentos < 4)
-            if run.stop.is_set() or radar.pendientes or not vig.lectura_lista(ahora, sin_leer):
+            if run.stop.is_set() or radar.pendientes or not vig.lectura_lista(ahora, sin_leer, len(radar.registro.vetas)):
                 return
             if not game_focused():
                 return
@@ -850,34 +914,49 @@ class Bot:
                     avisar(f"Cosecho lo que hay en el CH{vig.canal}.")
                     reponer_pendientes()
                 return
-            avisar(f"Vigilante: {'cosecha en' if vig.fase == COSECHAR else 'sigo buscando en'} el CH{destino}.")
-            if self.cambiar_canal(destino, avisar, run.stop.is_set):
-                vig.llego(destino, time.time())
-                radar.registro.vetas.clear()
-                radar.pendientes.clear()
-                radar.ultimo_hover = float("-inf")
-                radar.registro.canal = f"CH{destino}"
-                camino.rumbo = None                         # el personaje entra mirando para otro lado: se recalibra
-                if base and cfg.get("base_tras_canal", True):
-                    # se entra por un rincón: desde el punto medio se ve todo el terreno, y de ahí se lee el minimapa
-                    from core.radar import Veta
-                    ahora2 = time.time()
-                    centro = Veta(id=-2, x=int(base[0]), y=int(base[1]), visto=ahora2, primero=ahora2,
-                                  nombre="(punto medio)", exacta=True)
-                    centro.solo_ir = True
-                    avisar(f"Entré al CH{destino}: voy al punto medio {tuple(base)} antes de leer el minimapa.")
-                    caminar_a(centro)
-                    vig.llegada = time.time()                # los 14 s de lectura cuentan desde que llegó
+            registrar_visita()
+            for intento in range(3):
+                avisar(f"Vigilante: {'cosecha en' if vig.fase == COSECHAR else 'sigo buscando en'} el CH{destino}.")
+                if self.cambiar_canal(destino, avisar, run.stop.is_set):
+                    vig.llego(destino, time.time())
+                    radar.registro.vetas.clear()
+                    radar.pendientes.clear()
                     radar.ultimo_hover = float("-inf")
-            else:
+                    radar.registro.canal = f"CH{destino}"
+                    camino.rumbo = None                         # el personaje entra mirando para otro lado: se recalibra
+                    if base and cfg.get("base_tras_canal", True):
+                        # se entra por un rincón: desde el punto medio se ve todo el terreno, y de ahí se lee el minimapa
+                        from core.radar import Veta
+                        ahora2 = time.time()
+                        centro = Veta(id=-2, x=int(base[0]), y=int(base[1]), visto=ahora2, primero=ahora2,
+                                      nombre="(punto medio)", exacta=True)
+                        centro.solo_ir = True
+                        avisar(f"Entré al CH{destino}: voy al punto medio {tuple(base)} antes de leer el minimapa.")
+                        caminar_a(centro)
+                        vig.llegada = time.time()                # los 14 s de lectura cuentan desde que llegó
+                        radar.ultimo_hover = float("-inf")
+                    hito("cambié de canal")
+                    return
+                if run.stop.is_set():                        # lo frenaron: no se toca nada más
+                    return
                 vig.fallo(destino)
                 avisar(f"No pude entrar al CH{destino}: lo salteo en esta vuelta.")
+                destino = vig.proximo(time.time())
+                if destino is None:
+                    break
+            if not en_el_mundo():
+                avisar("No logré volver al mundo tras varios cambios de canal fallidos: freno para no dejarlo en el menú.")
+                self.parar("no pude volver al mundo tras un cambio de canal fallido")
 
         while not run.stop.wait(float(cfg.get("cada", 1.5))):
             if not game_focused():
                 continue
             try:
                 radar.ciclo()
+                if len(radar.registro.vetas) != ultimo_hito.get("n", 0):
+                    ultimo_hito["n"] = len(radar.registro.vetas)
+                    hito("cambió lo que se ve en el minimapa")
+                vigilar_progreso()
                 if vig:
                     vigilar()
                 if cfg.get("caminar", True) and radar.pendientes:
@@ -895,6 +974,7 @@ class Bot:
                         avisar(f"Elijo {v.nombre or 'veta'} entre {len(radar.pendientes)} pendientes.")
                     radar.pendientes.remove(v)
                     caminar_a(v)
+                    hito("terminé de caminar/minar una veta")
                     if vig and vig.es_top(v.nombre) and not getattr(v, "resuelta", False) and not getattr(v, "llego", False) and not run.stop.is_set():
                         v.reintentos = getattr(v, "reintentos", 0) + 1       # una lágrima no se deja por un viaje fallido
                         if v.reintentos <= 2:
@@ -905,6 +985,7 @@ class Bot:
                     siguiente_canal()
             except Exception:
                 log.exception("Falló un ciclo del radar")
+                self.vigia.avisar("ciclo_radar", "⚠️ Falló un ciclo del radar (mirá el log).", cooldown=120)
 
     def _start_actions(self, run: Run) -> None:
         for action in run.mode.on_start:
@@ -1134,6 +1215,13 @@ class Bot:
             avisar(f"Cambio de canal: clic en ({x}, {y}) → pantalla {d}.")
             if not d:
                 return
+            for _ in range(25):                       # sin foco el clic caería en otra ventana: se espera (hasta 5 s)
+                if game_focused() or cancelar():
+                    break
+                time.sleep(0.2)
+            if not game_focused() or cancelar():
+                avisar("Cambio de canal: el juego perdió el foco, no hago el clic.")
+                return
             mover(*d)
             time.sleep(0.4)                           # los botones del menú piden que el mouse se pose antes
             u = ctypes.windll.user32
@@ -1342,8 +1430,8 @@ def main() -> None:
         vigia.bot = bot
         vigia.iniciar()
     for key, mode_id in HOTKEYS.items():
-        keyboard.add_hotkey(key, bot.toggle, args=(mode_id,))
-    keyboard.add_hotkey(STOP_HOTKEY, bot.frenar)
+        keyboard.add_hotkey(key, lambda m=mode_id: game_focused() and bot.toggle(m))   # solo con el juego en foco
+    keyboard.add_hotkey(STOP_HOTKEY, lambda: game_focused() and bot.frenar())          # (Pause sigue global)
     cfg_guardia = cfg.get("guardia") if isinstance(cfg.get("guardia"), dict) else {}
     guardia = None
     if cfg_guardia.get("activo", True):

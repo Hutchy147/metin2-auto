@@ -62,3 +62,11 @@ def test_reconoce_el_aviso_de_canal_lleno_y_no_se_confunde():
     assert pantalla(lleno, "lleno") >= 0.6
     for fx in ("menu", "servidores", "personajes"):
         assert pantalla(IM[fx], "lleno") < 0.6
+
+
+def test_si_frenan_no_sale_ningun_clic_ni_tecla():
+    from core.canal import Cambiador
+    salidas = []
+    c = Cambiador(lambda: __import__("numpy").zeros((600, 800, 3), "uint8"), lambda x, y: salidas.append(("clic", x, y)), lambda t: salidas.append(("tecla", t)),
+                  lambda m: None, lambda s: None, cancelar=lambda: True)
+    assert c.cambiar(3) is False and c.cancelado and salidas == []
