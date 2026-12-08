@@ -94,11 +94,12 @@ def recorte(frame: np.ndarray, region: Tuple[int, int, int, int] = REGION) -> np
 
 
 def _rosa_limpio(frame: np.ndarray, region: Tuple[int, int, int, int] = REGION) -> np.ndarray:
-    """Como `_rosa`, pero sin las líneas ajenas a la minería («X está online.»): no son un resultado."""
+    """Como `_rosa`, pero sin las líneas ajenas a la minería («X está online.», «¡Tus puntos de minería han aumentado!»): no son un resultado."""
     m = _rosa(frame, region)
     x0, y0 = region[0], region[1]
-    for _x, y in buscar(frame, "online", region):
-        m[max(0, y - y0 - 1): y - y0 + 10, :] = False
+    for ajena in ("online", "puntos"):
+        for _x, y in buscar(frame, ajena, region):
+            m[max(0, y - y0 - 1): y - y0 + 10, :] = False
     return m
 
 

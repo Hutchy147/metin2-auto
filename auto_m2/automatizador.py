@@ -703,6 +703,23 @@ class Bot:
             avisar(f"Resultado de {que} por la escalera: {r}")
             return r == "llego"
 
+        def calibrar_si_falta() -> bool:
+            """Tras minar el rumbo queda sin medir: antes de volver al punto medio hay que calibrar W (y Q/E), como en caminar_a."""
+            if camino.adelante is not None:
+                return True
+            for _ in range(3):
+                if (camino.calibrar_solo_w() if camino.solo_marcha else camino.calibrar()):
+                    break
+                camino.liberar()
+                run.stop.wait(1.0)
+            else:
+                return False
+            if cfg.get("giro_por_imagen", True):
+                camino.calibrar_giro_imagen()
+            if not camino.teclas_marcha and cfg.get("giro_qe", True):
+                camino.calibrar_marcha()
+            return bool(camino.teclas_marcha) or not camino.ruta_primero
+
         def volver_a_base() -> str:
             """Con la veta agotada, vuelve al punto de vigilancia."""
             fases.entrar(BASE)
@@ -712,6 +729,8 @@ class Bot:
             mover(*casa)                                 # el mouse sobre la flecha: así se lee la posición al caminar
             run.stop.wait(0.5)
             avisar(f"Vuelvo al punto de vigilancia {tuple(base)}.")
+            if not calibrar_si_falta():
+                return "sin_calibrar"
             if not pasar_escalera(float(base[1])):
                 return "escalera"
             res = camino.ir_a((float(base[0]), float(base[1])), tolerancia=float(cfg.get("tolerancia_base", 3)),
