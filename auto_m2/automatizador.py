@@ -148,6 +148,7 @@ class Run:
 class Bot:
     def __init__(self, send_keys: bool = True, vigia=None) -> None:
         self.vigia = vigia  # None = sin vigilancia (tests); ver auto_m2/vigia.py
+        self._diario_actual = None  # el diario de la sesión de minado en curso (core/diario.py)
         self._lock = threading.Lock()  # una secuencia de teclas por vez
         self._run: Optional[Run] = None
         self._send_keys = send_keys
@@ -433,6 +434,7 @@ class Bot:
         # Lo que el bot ve cuando algo sale raro, para revisarlo después (core/diario.py): solo escribe en disco.
         # Una carpeta por sesión en vetas/sesiones/: se revisa entera y se borra (python -m tools.limpiar_sesiones).
         diario = nueva_sesion(str(carpeta / "sesiones")) if cfg.get("diario", True) else None
+        self._diario_actual = diario
         linea_seg = float(cfg.get("linea_seg", 30))
         if diario and linea_seg > 0:
             def linea_de_tiempo() -> None:
@@ -950,7 +952,7 @@ class Bot:
 
         def en_el_mundo() -> bool:
             from core import canal as canal_mod
-            return canal_mod.pantalla(cap.capture(), "mundo") >= canal_mod.UMBRAL
+            return canal_mod.es_mundo(cap.capture())
 
         def registrar_visita() -> None:
             """Una fila por canal leído: sin el denominador (visitas sin veta) no hay tasas ni predicción."""
@@ -1320,7 +1322,18 @@ class Bot:
         cap = self.vigia.capture.capture
         self.vigia.cambiando_canal = True            # el vigía no debe frenar todo al ver «Elegir Servidor»
         try:
-            ok = Cambiador(cap, clic, self.tocar, avisar, time.sleep, cancelar=cancelar).cambiar(n)
+            cambiador = Cambiador(cap, clic, self.tocar, avisar, time.sleep, cancelar=cancelar)
+            ok = cambiador.cambiar(n)
+            if not ok and not cancelar():                 # sin captura no se sabe qué pantalla había: queda para revisar
+                try:
+                    from core.canal import pantalla as _p
+                    f = cap()
+                    puntajes = {k: round(float(_p(f, k)), 2) for k in ("mundo", "menu", "servidores", "personajes", "lleno")}
+                    avisar(f"Cambio de canal fallido (CH{n}): {cambiador.motivo} Puntajes de pantalla: {puntajes}.")
+                    if self._diario_actual is not None:
+                        self._diario_actual.caso("canal_fallo", f, canal=n, motivo=str(cambiador.motivo), **puntajes)
+                except Exception:
+                    log.exception("No pude guardar el caso del canal fallido")
         finally:
             self.vigia.cambiando_canal = False
         self.canal_real = None

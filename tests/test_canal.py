@@ -70,3 +70,17 @@ def test_si_frenan_no_sale_ningun_clic_ni_tecla():
     c = Cambiador(lambda: __import__("numpy").zeros((600, 800, 3), "uint8"), lambda x, y: salidas.append(("clic", x, y)), lambda t: salidas.append(("tecla", t)),
                   lambda m: None, lambda s: None, cancelar=lambda: True)
     assert c.cambiar(3) is False and c.cancelado and salidas == []
+
+
+def test_es_mundo_acepta_score_flojo_si_no_hay_menus(monkeypatch):
+    import numpy as np
+    from core import canal
+    puntajes = {"mundo": 0.5, "menu": 0.1, "servidores": 0.1, "personajes": 0.1, "lleno": 0.1}
+    monkeypatch.setattr(canal, "pantalla", lambda f, n, p=None: puntajes[n])
+    monkeypatch.setattr(canal, "leer_canal", lambda f: None)
+    frame = np.zeros((600, 800, 3), dtype="uint8")
+    assert canal.es_mundo(frame)
+    puntajes["personajes"] = 0.9                       # con «Seleccionar personaje» a la vista, no es el mundo
+    assert not canal.es_mundo(frame)
+    puntajes.update(personajes=0.1, mundo=0.2)         # score muy bajo (pantalla de carga): no
+    assert not canal.es_mundo(frame)

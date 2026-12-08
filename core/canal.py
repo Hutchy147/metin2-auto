@@ -57,6 +57,27 @@ class _Cancelado(Exception):
     pass
 
 
+UMBRAL_MUNDO_FLOJO = 0.45
+
+
+def es_mundo(frame, plantillas: Optional[Dict[str, "cv2.Mat"]] = None) -> bool:
+    """¿Se ve el mundo del juego? El minimapa cambia de contenido y la plantilla «mundo» da entre 0,41 y 0,87 con el
+    mundo cargado: con score flojo (≥0,45) vale si ninguna pantalla de menús (Esc, servidores, personajes, lleno) se ve,
+    y el cartel «Iberia, CHn» legible también alcanza."""
+    if frame is None:
+        return False
+    m = pantalla(frame, "mundo", plantillas)
+    if m >= UMBRAL:
+        return True
+    if m >= UMBRAL_MUNDO_FLOJO and all(pantalla(frame, n, plantillas) < UMBRAL
+                                       for n in ("menu", "servidores", "personajes", "lleno")):
+        return True
+    try:
+        return leer_canal(frame) is not None
+    except Exception:
+        return False
+
+
 class Cambiador:
     def __init__(self, capturar: Callable, clic: Callable[[int, int], None], tecla: Callable[[str], None],
                  avisar: Callable[[str], None] = print, dormir: Callable[[float], None] = time.sleep,
@@ -72,6 +93,16 @@ class Cambiador:
         fin = self.reloj() + tope
         while self.reloj() < fin and not self.cancelar():
             if pantalla(self.capturar(), nombre) >= umbral:
+                return True
+            self.dormir(0.5)
+        return False
+
+    def esperar_mundo(self, tope: float) -> bool:
+        """Espera el mundo con `es_mundo` y dos lecturas seguidas (una sola puede ser un cuadro de la carga)."""
+        fin, seguidas = self.reloj() + tope, 0
+        while self.reloj() < fin and not self.cancelar():
+            seguidas = seguidas + 1 if es_mundo(self.capturar()) else 0
+            if seguidas >= 2:
                 return True
             self.dormir(0.5)
         return False
@@ -143,7 +174,7 @@ class Cambiador:
             return self._falla(f"el CH{canal} está lleno.")
         self.dormir(0.8)
         self.clic(*JUGAR)
-        if not self.esperar("mundo", 60):
+        if not self.esperar_mundo(60):
             return self._falla("no terminó de cargar el mundo.")
         self.dormir(2.0)
         self.avisar(f"Cambio de canal: listo, estoy en el CH{canal}.")
