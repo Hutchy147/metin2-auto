@@ -734,6 +734,16 @@ class Bot:
             finally:
                 key_up(tecla)
 
+        def pulso_de_tecla(tecla: str, seg: float) -> None:
+            """Un toque corto de W/Q/E para el servo visual (con las teclas registradas, el guardia las suelta si se cuelgan)."""
+            if not game_focused():
+                return
+            key_down(tecla)
+            try:
+                run.stop.wait(seg)
+            finally:
+                key_up(tecla)
+
         def veta_en_minimapa_dos_lecturas() -> Optional[bool]:
             """Para la roca que no aparece: True si el minimapa todavía muestra la veta, False solo si falta en dos lecturas."""
             v = veta_actual["v"]
@@ -759,7 +769,8 @@ class Bot:
                             nombre_esperado=nombre, max_esperas_mob=int(cfg_def.get("esperas_mob", 4)) if defender_on else 10,
                             espera=float(cfg.get("espera_minado", 120)), reintentos=int(cfg.get("reintentos_minado", 60)),
                             preparar=vista_aerea, guardar_desconocido=guardar_chat, donde=donde_esta_la_veta,
-                            veta_en_minimapa=veta_en_minimapa_dos_lecturas, giros_rescate=int(cfg.get("giros_rescate", 4)), radio_roca_cerca=int(cfg.get("radio_roca_cerca", 100)),
+                            veta_en_minimapa=veta_en_minimapa_dos_lecturas, pulso=pulso_de_tecla, servo_pulsos=int(cfg.get("servo_pulsos", 0)),
+                            servo_px_ok=float(cfg.get("servo_px_ok", 60)), giros_rescate=int(cfg.get("giros_rescate", 4)), radio_roca_cerca=int(cfg.get("radio_roca_cerca", 100)),
                             camara=mantener_camara, zoom_revision=bool(cfg.get("zoom_revision", False)),
                             eventos=(lambda n, d: diario.evento(n, veta=nombre, **d)) if diario else None, tecla=tocar_tecla, z_max=int(cfg.get("z_max", 20)), z_cada=float(cfg.get("z_cada", 0.7)))
             inicio_minado = time.monotonic()

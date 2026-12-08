@@ -576,3 +576,35 @@ def test_si_el_minimapa_tampoco_ve_la_veta_no_gasta_giros_de_rescate():
     pedidos = []
     m, _a = _minero(j, girar=pedidos.append, max_giros=1, giros_rescate=2, veta_en_minimapa=lambda: False, reposo=(5, 5))
     assert m.minar() == "sin_veta" and len(pedidos) == 1
+
+
+def test_servo_avanza_con_w_hasta_tener_la_roca_cerca_y_no_hace_nada_si_esta_apagado():
+    import core.minado as mod
+    pulsos = []
+    posiciones = iter([(400, 220), (400, 330)])                # la roca se acerca tras cada pulso
+    original = mod.buscar_roca_cerca
+    mod.buscar_roca_cerca = lambda frame, previsto, radio=100: next(posiciones, None)
+    try:
+        m, _a = _minero(Juego([]), pulso=lambda t, s: pulsos.append(t), servo_pulsos=5, servo_px_ok=60)
+        m.centro = (400, 305)
+        assert m._acercar((400, 100)) == (400, 330) and pulsos == ["w", "w"]
+        m2, _b = _minero(Juego([]), pulso=lambda t, s: pulsos.append("x"), servo_pulsos=0)
+        m2.centro = (400, 305)
+        assert m2._acercar((400, 100)) == (400, 100) and "x" not in pulsos
+    finally:
+        mod.buscar_roca_cerca = original
+
+
+def test_servo_gira_hacia_el_lado_de_la_roca_y_si_la_aleja_invierte():
+    import core.minado as mod
+    pulsos = []
+    posiciones = iter([(560, 305), (400, 305)])                # el primer giro la aleja; el segundo (invertido) la centra
+    original = mod.buscar_roca_cerca
+    mod.buscar_roca_cerca = lambda frame, previsto, radio=100: next(posiciones, None)
+    try:
+        m, _a = _minero(Juego([]), pulso=lambda t, s: pulsos.append(t), servo_pulsos=4, servo_px_ok=60)
+        m.centro = (400, 305)
+        m._acercar((500, 305))
+        assert pulsos[0] == "e" and pulsos[1] == "q"
+    finally:
+        mod.buscar_roca_cerca = original

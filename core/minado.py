@@ -226,7 +226,9 @@ class Minero:
                  espera_confirmar: float = 45.0, max_sin_confirmar: int = 2, max_duracion: float = 0.0,
                  max_gente_roca: int = 4, radio_gente_roca: float = 70.0,
                  libre_px: float = 38.0, radio_roca_cerca: int = 100,
-                 veta_en_minimapa: Optional[Callable[[], Optional[bool]]] = None, giros_rescate: int = 4, max_huecos: int = 30, espera_hueco: float = 4.0, paso_hueco: float = 2.5, max_reubicar: int = 6,
+                 veta_en_minimapa: Optional[Callable[[], Optional[bool]]] = None, giros_rescate: int = 4,
+                 pulso: Optional[Callable[[str, float], None]] = None, servo_pulsos: int = 0, servo_px_ok: float = 60.0,
+                 servo_pulso_seg: float = 0.25, servo_giro_seg: float = 0.12, max_huecos: int = 30, espera_hueco: float = 4.0, paso_hueco: float = 2.5, max_reubicar: int = 6,
                  camara: Optional[Callable[[str, float], None]] = None, zoom_revision: bool = False):
         self.capturar, self.mover, self.clic, self.dormir = capturar, mover, clic, dormir
         self.avisar, self.abortar = avisar, abortar
@@ -244,6 +246,8 @@ class Minero:
         self.max_reubicar = max_reubicar
         self.radio_roca_cerca = radio_roca_cerca
         self.veta_en_minimapa, self.giros_rescate = veta_en_minimapa, giros_rescate
+        self.pulso, self.servo_pulsos, self.servo_px_ok = pulso, servo_pulsos, servo_px_ok
+        self.servo_pulso_seg, self.servo_giro_seg = servo_pulso_seg, servo_giro_seg
         self.max_duracion = max_duracion                      # tope de tiempo por veta (0 = sin tope)
         self.max_gente_roca, self.radio_gente_roca = max_gente_roca, radio_gente_roca
         self.camara, self.zoom_revision = camara, zoom_revision      # camara(tecla, segundos): R acerca, F aleja, G sube, T baja
@@ -425,11 +429,38 @@ class Minero:
                 self.avisar("Hay un mob o alguien cerca: espero para minar.")
                 self.dormir(self.espera_mob)
                 continue
+            roca = self._acercar(roca)
             posada, motivo = self._posar(roca)
             if posada is None and motivo == "no_es_veta" and self._sin_cartel and self._girar(giros):
                 giros += 1
                 continue
             return posada, motivo
+
+    def _acercar(self, roca: Tuple[int, int]) -> Tuple[int, int]:
+        """Servo visual: el minimapa lleva hasta la parada y la imagen hace el último tramo. Con pulsos cortos avanza (W)
+        si la roca está adelante o gira (E/Q) si está de costado, mirando la roca después de cada pulso. Si un giro
+        la aleja, invierte el sentido; si se pierde de vista, corta. Apagado por defecto (`servo_pulsos` = 0)."""
+        if self.pulso is None or self.servo_pulsos <= 0:
+            return roca
+        signo, previa = 1, math.hypot(roca[0] - self.centro[0], roca[1] - self.centro[1])
+        for i in range(self.servo_pulsos):
+            dx, dy = roca[0] - self.centro[0], roca[1] - self.centro[1]
+            dist = math.hypot(dx, dy)
+            if dist <= self.servo_px_ok or self.abortar():
+                break
+            giro = abs(dx) > 0.6 * abs(dy) and abs(dx) > self.servo_px_ok
+            tecla = ("e" if dx * signo > 0 else "q") if giro else "w"
+            self.pulso(tecla, self.servo_giro_seg if giro else self.servo_pulso_seg)
+            self.dormir(0.4)
+            nueva = buscar_roca_cerca(self.capturar(), roca, 140)
+            self.evento("servo_pulso", tecla=tecla, n=i + 1, error_px=round(dist))
+            if nueva is None:
+                break                                               # se perdió de vista: se deja como estaba
+            nueva_dist = math.hypot(nueva[0] - self.centro[0], nueva[1] - self.centro[1])
+            if giro and nueva_dist > previa + 5:
+                signo = -signo                                      # el giro la alejó: era para el otro lado
+            roca, previa = nueva, nueva_dist
+        return roca
 
     def _roca_cerca_de_lo_previsto(self) -> Optional[Tuple[int, int]]:
         """La búsqueda permisiva de la roca alrededor de donde la posición dice que debería estar (el minimapa tiene ±1 u,
