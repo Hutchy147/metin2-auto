@@ -560,3 +560,19 @@ def test_roca_cerca_de_lo_previsto_usa_la_busqueda_permisiva_alrededor_del_punto
         assert m2._roca_cerca_de_lo_previsto() is None      # sin predicción de posición no hay dónde mirar
     finally:
         mod.buscar_roca_cerca = original
+
+
+def test_si_el_minimapa_todavia_ve_la_veta_sigue_girando_mas_alla_del_maximo():
+    j = Juego([])
+    j.vivo = False                                   # no hay roca a la vista
+    pedidos = []
+    m, _a = _minero(j, girar=pedidos.append, max_giros=1, giros_rescate=2, veta_en_minimapa=lambda: True, reposo=(5, 5))
+    assert m.minar() == "sin_veta" and len(pedidos) == 3
+
+
+def test_si_el_minimapa_tampoco_ve_la_veta_no_gasta_giros_de_rescate():
+    j = Juego([])
+    j.vivo = False
+    pedidos = []
+    m, _a = _minero(j, girar=pedidos.append, max_giros=1, giros_rescate=2, veta_en_minimapa=lambda: False, reposo=(5, 5))
+    assert m.minar() == "sin_veta" and len(pedidos) == 1

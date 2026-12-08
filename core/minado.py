@@ -225,7 +225,8 @@ class Minero:
                  eventos: Optional[Callable[[str, dict], None]] = None,
                  espera_confirmar: float = 45.0, max_sin_confirmar: int = 2, max_duracion: float = 0.0,
                  max_gente_roca: int = 4, radio_gente_roca: float = 70.0,
-                 libre_px: float = 38.0, radio_roca_cerca: int = 100, max_huecos: int = 30, espera_hueco: float = 4.0, paso_hueco: float = 2.5, max_reubicar: int = 6,
+                 libre_px: float = 38.0, radio_roca_cerca: int = 100,
+                 veta_en_minimapa: Optional[Callable[[], Optional[bool]]] = None, giros_rescate: int = 4, max_huecos: int = 30, espera_hueco: float = 4.0, paso_hueco: float = 2.5, max_reubicar: int = 6,
                  camara: Optional[Callable[[str, float], None]] = None, zoom_revision: bool = False):
         self.capturar, self.mover, self.clic, self.dormir = capturar, mover, clic, dormir
         self.avisar, self.abortar = avisar, abortar
@@ -242,6 +243,7 @@ class Minero:
         self.libre_px, self.max_huecos, self.espera_hueco, self.paso_hueco = libre_px, max_huecos, espera_hueco, paso_hueco
         self.max_reubicar = max_reubicar
         self.radio_roca_cerca = radio_roca_cerca
+        self.veta_en_minimapa, self.giros_rescate = veta_en_minimapa, giros_rescate
         self.max_duracion = max_duracion                      # tope de tiempo por veta (0 = sin tope)
         self.max_gente_roca, self.radio_gente_roca = max_gente_roca, radio_gente_roca
         self.camara, self.zoom_revision = camara, zoom_revision      # camara(tecla, segundos): R acerca, F aleja, G sube, T baja
@@ -368,13 +370,14 @@ class Minero:
                 return p
         return None
 
-    def _girar(self, giros: int) -> bool:
+    def _girar(self, giros: int, limite: Optional[int] = None) -> bool:
         """Gira un poco la cámara (alternando el sentido) para despejar una veta tapada. False si no hay con qué
         o ya se giró el máximo de veces en este intento."""
-        if self.girar is None or giros >= self.max_giros:
+        limite = self.max_giros if limite is None else limite
+        if self.girar is None or giros >= limite:
             return False
         tecla = self.teclas_giro[giros % len(self.teclas_giro)]
-        self.avisar(f"Giro un poco la cámara ({tecla.upper()}) por si algo tapa la veta ({giros + 1}/{self.max_giros}).")
+        self.avisar(f"Giro un poco la cámara ({tecla.upper()}) por si algo tapa la veta ({giros + 1}/{limite}).")
         self._caso("giro_antes", tecla=tecla, n=giros + 1)
         self.stats["giros"] += 1
         self.girar(tecla)
@@ -397,6 +400,16 @@ class Minero:
             if roca is None and self._girar(giros):             # un árbol o un mob la tapa: otro ángulo la destapa
                 giros += 1
                 continue
+            if roca is None and self.veta_en_minimapa is not None:
+                presente = self.veta_en_minimapa()
+                if presente:                                    # el minimapa la ve: está, solo no la encuentro → sigo buscando
+                    self.evento("verde_sin_roca", n=giros)
+                    if self._girar(giros, self.max_giros + self.giros_rescate):
+                        giros += 1
+                        continue
+                elif presente is False:                         # el minimapa tampoco la ve: ya no está
+                    self.evento("veta_ausente", n=giros)
+                    self.avisar("La roca no está y el minimapa tampoco muestra la veta: ya no existe.")
             if roca is None:
                 self.avisar("No veo una roca de veta junto al personaje: no mino.")
                 self._caso("sin_veta")

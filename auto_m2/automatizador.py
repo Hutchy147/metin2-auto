@@ -516,6 +516,15 @@ class Bot:
 
         viaje: dict = {"v": None, "t": 0.0, "fallos": 0}
 
+        def punto_de_veta_en_minimapa(v) -> Optional[bool]:
+            """¿Su punto verde está en el minimapa? None si no se lee la posición o la veta queda fuera del alcance."""
+            from core.radar import a_mundo, puntos_verdes
+            frame = cap.capture()
+            pos = leer_posicion(frame)
+            if pos is None or math.hypot(pos[0] - v.x, pos[1] - v.y) > 70:
+                return None
+            return any(math.hypot(a_mundo(pos, p)[0] - v.x, a_mundo(pos, p)[1] - v.y) <= 8 for p in puntos_verdes(frame))
+
         def veta_se_fue() -> bool:
             """Mientras camina a una veta, cada ~4 s mira si su punto sigue en el minimapa (solo si está dentro del
             alcance del minimapa); si falta 2 veces seguidas, la veta ya no está y no se sigue caminando."""
@@ -523,13 +532,10 @@ class Bot:
             if v is None or getattr(v, "solo_ir", False) or time.time() - viaje["t"] < 4.0:
                 return False
             viaje["t"] = time.time()
-            from core.radar import a_mundo, puntos_verdes
-            frame = cap.capture()
-            pos = leer_posicion(frame)
-            if pos is None or math.hypot(pos[0] - v.x, pos[1] - v.y) > 70:
+            hay = punto_de_veta_en_minimapa(v)
+            if hay is None:
                 viaje["fallos"] = 0
                 return False
-            hay = any(math.hypot(a_mundo(pos, p)[0] - v.x, a_mundo(pos, p)[1] - v.y) <= 8 for p in puntos_verdes(frame))
             viaje["fallos"] = 0 if hay else viaje["fallos"] + 1
             if viaje["fallos"] >= 2:
                 v.desaparecio = True
@@ -728,6 +734,20 @@ class Bot:
             finally:
                 key_up(tecla)
 
+        def veta_en_minimapa_dos_lecturas() -> Optional[bool]:
+            """Para la roca que no aparece: True si el minimapa todavía muestra la veta, False solo si falta en dos lecturas."""
+            v = veta_actual["v"]
+            if v is None:
+                return None
+            a1 = punto_de_veta_en_minimapa(v)
+            if a1:
+                return True
+            run.stop.wait(0.8)
+            a2 = punto_de_veta_en_minimapa(v)
+            if a2:
+                return True
+            return False if (a1 is False and a2 is False) else None
+
         def minar_veta(nombre: Optional[str] = None) -> str:
             """Vista aérea, nombres apagados: roca oscura junto al personaje, mouse encima para ver el nombre, clic."""
             minero = Minero(lambda: cap.capture(), mover_en_juego, clic_en_juego, run.stop.wait, avisar,
@@ -739,6 +759,7 @@ class Bot:
                             nombre_esperado=nombre, max_esperas_mob=int(cfg_def.get("esperas_mob", 4)) if defender_on else 10,
                             espera=float(cfg.get("espera_minado", 120)), reintentos=int(cfg.get("reintentos_minado", 60)),
                             preparar=vista_aerea, guardar_desconocido=guardar_chat, donde=donde_esta_la_veta,
+                            veta_en_minimapa=veta_en_minimapa_dos_lecturas, giros_rescate=int(cfg.get("giros_rescate", 4)), radio_roca_cerca=int(cfg.get("radio_roca_cerca", 100)),
                             camara=mantener_camara, zoom_revision=bool(cfg.get("zoom_revision", False)),
                             eventos=(lambda n, d: diario.evento(n, veta=nombre, **d)) if diario else None, tecla=tocar_tecla, z_max=int(cfg.get("z_max", 20)), z_cada=float(cfg.get("z_cada", 0.7)))
             inicio_minado = time.monotonic()
