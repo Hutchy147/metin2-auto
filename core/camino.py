@@ -47,7 +47,7 @@ class Camino:
                  avisar: Callable[[str], None] = print, cerca: Callable[[], bool] = lambda: False,
                  espera_mob: float = 3.0, max_esperas_mob: int = 5) -> None:
         self.cerca, self.espera_mob, self.max_esperas_mob = cerca, espera_mob, max_esperas_mob
-        self.leer, self._apretar, self._soltar, self.mapa = leer, apretar, soltar, mapa
+        self._leer_crudo, self._apretar, self._soltar, self.mapa = leer, apretar, soltar, mapa
         self.dormir, self.reloj, self.abortar, self.avisar = dormir, reloj, abortar, avisar
         self.rumbo: Optional[float] = None      # hacia dónde mira, en radianes del mapa
         self._t_rumbo = -1e9                    # cuándo se midió el rumbo por última vez
@@ -69,6 +69,9 @@ class Camino:
         self.azar = random.Random()
         self.viento_rad = 0.45                  # amplitud de la deriva del rumbo (rad); ~6 u de desvío cada 100
         self.hesitacion = 0.05                  # probabilidad por vuelta de soltar la W un instante
+        from core.filtro_pos import FiltroPos
+        self.filtro = FiltroPos(leer, reloj, lambda: "w" in self._presionadas, lambda: self.velocidad, lambda: self.rumbo)
+        self.leer = self.filtro.leer            # todas las lecturas pasan por el filtro (saltos imposibles, predicción corta)
 
     @property
     def adelante(self):   # compatibilidad: «calibrado» si ya hay rumbo
