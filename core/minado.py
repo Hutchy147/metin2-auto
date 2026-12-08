@@ -223,7 +223,7 @@ class Minero:
                  registrar: Optional[Callable[[str, np.ndarray, dict], None]] = None,
                  donde: Optional[Callable[[], Optional[Tuple[int, int]]]] = None,
                  eventos: Optional[Callable[[str, dict], None]] = None,
-                 espera_confirmar: float = 45.0, max_sin_confirmar: int = 2, max_duracion: float = 180.0,
+                 espera_confirmar: float = 45.0, max_sin_confirmar: int = 2, max_duracion: float = 0.0,
                  max_gente_roca: int = 4, radio_gente_roca: float = 70.0,
                  camara: Optional[Callable[[str, float], None]] = None, zoom_revision: bool = False):
         self.capturar, self.mover, self.clic, self.dormir = capturar, mover, clic, dormir
