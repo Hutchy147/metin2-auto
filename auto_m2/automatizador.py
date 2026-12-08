@@ -979,6 +979,8 @@ class Bot:
         detiene el auto caza del juego, que si no sigue caminando y atacando solo."""
         run = self._run
         activo = run.mode if run and not run.stop.is_set() else None
+        if activo:
+            log.info("Freno manual: tecla %s, botón del HUD o volver a apretar el modo (no fue la guardia ni el vigía).", STOP_HOTKEY)
         self.stop()
         tecla = next((str(a[1]) for a in activo.on_start if a[0] == "autocaza"), None) if activo else None
         if tecla and self.vigia and load_config().get("detener_autocaza_al_frenar", True):
