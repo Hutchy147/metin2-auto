@@ -36,6 +36,7 @@ class Vigilante:
         self.notas: Dict[int, List[Nota]] = {c: [] for c in self.canales}
         self.vistos: set = set()
         self.fallados: set = set()
+        self.negras: List[Tuple[int, int, int, float]] = []       # (canal, x, y, vence): vetas que ya no estaban
 
     # -- valores -----------------------------------------------------------------------------
 
@@ -57,9 +58,16 @@ class Vigilante:
         """Una veta que sirve vista en el canal actual."""
         if self.canal is None or self.valor(nombre) <= 0:
             return
+        if any(c == self.canal and abs(nx - x) + abs(ny - y) <= 24 and ahora < vence for c, nx, ny, vence in self.negras):
+            return                                       # ya se fue a verla y no estaba: no se vuelve a anotar un rato
         lista = self.notas[self.canal]
         if not any(n.nombre == nombre and abs(n.x - x) + abs(n.y - y) <= 24 for n in lista):
             lista.append(Nota(nombre, x, y, ahora, self.valor(nombre)))
+
+    def descartar(self, canal: int, x: int, y: int, ahora: float, ttl: float = 20 * 60.0) -> None:
+        """La veta no estaba al llegar: se borra la nota y se la deja en lista negra `ttl` s, para no volver por ella."""
+        self.notas[canal] = [n for n in self.notas[canal] if abs(n.x - x) + abs(n.y - y) > 24]
+        self.negras = [t for t in self.negras if t[3] > ahora] + [(canal, x, y, ahora + ttl)]
 
     def vigentes(self, canal: int, ahora: float) -> List[Nota]:
         return [n for n in self.notas[canal] if ahora - n.visto <= self.vencen]

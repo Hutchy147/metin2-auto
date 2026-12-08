@@ -73,3 +73,16 @@ def test_canal_sin_ningun_punto_no_espera_los_14_s_enteros():
     assert not v.lectura_lista(5.0, 0, 0)
     assert v.lectura_lista(9.0, 0, 0)             # 8 s sin ningún punto alcanzan
     assert not v.lectura_lista(9.0, 0, 2)         # con puntos se espera la lectura completa
+
+
+def test_descartar_saca_la_nota_y_no_se_vuelve_a_anotar_hasta_que_vence_la_lista_negra():
+    v = Vigilante((1, 2), 900.0, 14.0)
+    v.llego(1, 0.0)
+    v.anotar("Veta de Lágrima de Cielo", 84, 822, 1.0)
+    assert v.mejor(2.0) is not None
+    v.descartar(1, 84, 822, 3.0, ttl=60.0)
+    assert v.mejor(4.0) is None
+    v.anotar("Veta de Lágrima de Cielo", 85, 821, 5.0)         # cerca de la negra: se ignora
+    assert v.mejor(6.0) is None
+    v.anotar("Veta de Lágrima de Cielo", 85, 821, 70.0)        # la negra venció
+    assert v.mejor(71.0) is not None

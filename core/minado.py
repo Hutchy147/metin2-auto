@@ -225,7 +225,7 @@ class Minero:
                  eventos: Optional[Callable[[str, dict], None]] = None,
                  espera_confirmar: float = 45.0, max_sin_confirmar: int = 2, max_duracion: float = 0.0,
                  max_gente_roca: int = 4, radio_gente_roca: float = 70.0,
-                 libre_px: float = 38.0, max_huecos: int = 30, espera_hueco: float = 4.0, paso_hueco: float = 2.5, max_reubicar: int = 6,
+                 libre_px: float = 38.0, radio_roca_cerca: int = 100, max_huecos: int = 30, espera_hueco: float = 4.0, paso_hueco: float = 2.5, max_reubicar: int = 6,
                  camara: Optional[Callable[[str, float], None]] = None, zoom_revision: bool = False):
         self.capturar, self.mover, self.clic, self.dormir = capturar, mover, clic, dormir
         self.avisar, self.abortar = avisar, abortar
@@ -241,6 +241,7 @@ class Minero:
         self.espera_confirmar, self.max_sin_confirmar = espera_confirmar, max_sin_confirmar
         self.libre_px, self.max_huecos, self.espera_hueco, self.paso_hueco = libre_px, max_huecos, espera_hueco, paso_hueco
         self.max_reubicar = max_reubicar
+        self.radio_roca_cerca = radio_roca_cerca
         self.max_duracion = max_duracion                      # tope de tiempo por veta (0 = sin tope)
         self.max_gente_roca, self.radio_gente_roca = max_gente_roca, radio_gente_roca
         self.camara, self.zoom_revision = camara, zoom_revision      # camara(tecla, segundos): R acerca, F aleja, G sube, T baja
@@ -392,7 +393,7 @@ class Minero:
         while True:
             if self.abortar():
                 return None, "abortado"
-            roca = self._roca_estable() or self._buscar_con_mouse()
+            roca = self._roca_estable() or self._roca_cerca_de_lo_previsto() or self._buscar_con_mouse()
             if roca is None and self._girar(giros):             # un árbol o un mob la tapa: otro ángulo la destapa
                 giros += 1
                 continue
@@ -416,6 +417,19 @@ class Minero:
                 giros += 1
                 continue
             return posada, motivo
+
+    def _roca_cerca_de_lo_previsto(self) -> Optional[Tuple[int, int]]:
+        """La búsqueda permisiva de la roca alrededor de donde la posición dice que debería estar (el minimapa tiene ±1 u,
+        o sea ~45 px). El cartel con el mouse la confirma después, en `_posar`."""
+        if self.donde is None:
+            return None
+        previsto = self.donde()
+        if previsto is None:
+            return None
+        roca = buscar_roca_cerca(self.capturar(), previsto, self.radio_roca_cerca)
+        if roca is not None:
+            self.evento("roca_cerca_prevista", punto=roca, previsto=previsto)
+        return roca
 
     def _posar(self, roca: Tuple[int, int]) -> Tuple[Optional[Tuple[int, int]], str]:
         self.mover(*roca)                                       # mouse encima: aparece el nombre

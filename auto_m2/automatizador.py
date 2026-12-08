@@ -747,6 +747,7 @@ class Bot:
             if diario:
                 diario.veta(veta=nombre or "?", pos=estado["pos"], resultado=resultado_minado,
                             segundos=round(time.monotonic() - inicio_minado), **minero.stats)
+            camino.rumbo = None                          # los giros de cámara dejaron el rumbo viejo: se recalibra en el próximo viaje
             a_reposo()
             return resultado_minado
 
@@ -822,6 +823,8 @@ class Bot:
                     resultado = camino.ir_a(punto_de_parada(v), tolerancia=llegada, tiempo_max=float(cfg.get("tiempo_max", 90)))
                 viaje["v"] = None
                 avisar(f"Resultado de caminar a ({v.x}, {v.y}): {resultado}")
+                if getattr(v, "desaparecio", False) and vig and vig.canal is not None:
+                    vig.descartar(vig.canal, int(v.x), int(v.y), time.time(), float(cfg.get("negra_ttl_min", 20)) * 60)
                 v.resuelta = getattr(v, "desaparecio", False) or (resultado == "llego" and not cfg.get("minar", True))   # si se fue, no hay qué reintentar
                 v.llego = resultado == "llego"
                 if resultado == "llego" and cfg.get("minar", True) and not getattr(v, "solo_ir", False):
@@ -829,6 +832,9 @@ class Bot:
                     fin = minar_con_defensa(v)
                     if fin == "minada":
                         v.resuelta = True
+                    if vig and fin in ("sin_veta", "no_es_veta") and vig.canal is not None:
+                        vig.descartar(vig.canal, int(v.x), int(v.y), time.time(), float(cfg.get("negra_ttl_min", 20)) * 60)
+                        avisar(f"La veta {v.nombre} en ({v.x}, {v.y}) no estaba: la saco de las notas y no vuelvo por ella.")
                     if fin != "abortado":                     # terminó (se agotó o no se pudo): al medio y a seguir
                         volver_a_base()
             finally:

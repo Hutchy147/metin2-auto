@@ -547,3 +547,16 @@ def test_hueco_libre_none_si_todo_alrededor_esta_ocupado():
         assert m._hueco_libre(np.zeros((600, 800, 3), np.uint8), roca) is None
     finally:
         mod.vista.detectar = original
+
+
+def test_roca_cerca_de_lo_previsto_usa_la_busqueda_permisiva_alrededor_del_punto_previsto():
+    import core.minado as mod
+    m, _ = _minero(Juego([]), donde=lambda: (350, 250))
+    original = mod.buscar_roca_cerca
+    mod.buscar_roca_cerca = lambda frame, previsto, radio=100: (300, 200) if previsto == (350, 250) and radio == 100 else None
+    try:
+        assert m._roca_cerca_de_lo_previsto() == (300, 200)
+        m2, _ = _minero(Juego([]))
+        assert m2._roca_cerca_de_lo_previsto() is None      # sin predicción de posición no hay dónde mirar
+    finally:
+        mod.buscar_roca_cerca = original
