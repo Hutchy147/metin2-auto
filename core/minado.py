@@ -400,7 +400,7 @@ class Minero:
         while True:
             if self.abortar():
                 return None, "abortado"
-            roca = self._roca_estable() or self._roca_cerca_de_lo_previsto()
+            roca = self._roca_estable() or self._roca_por_cartel() or self._roca_cerca_de_lo_previsto()
             if roca is None and self.veta_en_minimapa is not None and self.veta_en_minimapa() is False:
                 # sin roca a la vista y el minimapa ya no la muestra: se agotó (o se la llevaron). No se pierde tiempo con el mouse ni los giros.
                 self.evento("veta_ausente", n=giros)
@@ -468,6 +468,15 @@ class Minero:
                 signo = -signo                                      # el giro la alejó: era para el otro lado
             roca, previa = nueva, nueva_dist
         return roca
+
+    def _roca_por_cartel(self) -> Optional[Tuple[int, int]]:
+        """Con los nombres encendidos, el cartel «Veta de …» está sobre la roca: una sola captura, sin mover el mouse."""
+        et = buscar_veta(self.capturar(), self.centro)
+        if et is None:
+            return None
+        punto = (int(et.centro[0]), int(et.centro[1]) + 14)
+        self.evento("roca_por_cartel", punto=punto)
+        return punto
 
     def _roca_cerca_de_lo_previsto(self) -> Optional[Tuple[int, int]]:
         """La búsqueda permisiva de la roca alrededor de donde la posición dice que debería estar (el minimapa tiene ±1 u,
