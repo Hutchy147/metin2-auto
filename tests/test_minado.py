@@ -1,4 +1,5 @@
 import math
+import math
 from pathlib import Path
 
 import cv2
@@ -511,6 +512,38 @@ def test_tras_el_clic_la_roca_se_mueve_en_pantalla_y_el_cartel_cerca_del_persona
 
 def test_si_nunca_sale_un_mensaje_de_mineria_no_confirma_y_da_la_veta_por_bloqueada():
     j = Juego([])                                   # el clic no entra: ningún mensaje en el chat
-    m, avisos = _minero(j)
+    m, avisos = _minero(j, max_reubicar=0)
     assert m.minar() == "bloqueada"
     assert sum(1 for e, _t in j.eventos if e == "clic") == 2 and any("No confirmo" in a for a in avisos)
+
+
+def test_hueco_libre_elige_un_punto_sin_gente_y_cerca_de_mi():
+    m, _ = _minero(Juego([]))
+    cuerpos = [(300.0, 200.0), (330.0, 200.0)]
+    class V:  # vista falsa: dos personajes pegados a la roca (300, 160)
+        mobs = [type("E", (), {"cuerpo": c})() for c in cuerpos]
+        desconocidos = []
+    import core.minado as mod
+    original = mod.vista.detectar
+    mod.vista.detectar = lambda f: V
+    try:
+        h = m._hueco_libre(np.zeros((600, 800, 3), np.uint8), (300, 160))
+    finally:
+        mod.vista.detectar = original
+    assert h is not None and all(math.hypot(h[0] - x, h[1] - y) >= m.libre_px for x, y in cuerpos)
+
+
+def test_hueco_libre_none_si_todo_alrededor_esta_ocupado():
+    m, _ = _minero(Juego([]))
+    roca = (300, 160)
+    cuerpos = [(roca[0] + r * math.cos(k * math.pi / 8), roca[1] + r * math.sin(k * math.pi / 8)) for r in (45, 65) for k in range(16)]
+    class V:
+        mobs = [type("E", (), {"cuerpo": c})() for c in cuerpos]
+        desconocidos = []
+    import core.minado as mod
+    original = mod.vista.detectar
+    mod.vista.detectar = lambda f: V
+    try:
+        assert m._hueco_libre(np.zeros((600, 800, 3), np.uint8), roca) is None
+    finally:
+        mod.vista.detectar = original

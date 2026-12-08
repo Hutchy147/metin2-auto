@@ -225,6 +225,7 @@ class Minero:
                  eventos: Optional[Callable[[str, dict], None]] = None,
                  espera_confirmar: float = 45.0, max_sin_confirmar: int = 2, max_duracion: float = 0.0,
                  max_gente_roca: int = 4, radio_gente_roca: float = 70.0,
+                 libre_px: float = 38.0, max_huecos: int = 30, espera_hueco: float = 4.0, paso_hueco: float = 2.5, max_reubicar: int = 6,
                  camara: Optional[Callable[[str, float], None]] = None, zoom_revision: bool = False):
         self.capturar, self.mover, self.clic, self.dormir = capturar, mover, clic, dormir
         self.avisar, self.abortar = avisar, abortar
@@ -238,6 +239,8 @@ class Minero:
         # Hay que CONFIRMAR que está minando: el primer mensaje de minería (éxito o falla) tiene que salir en `espera_confirmar` s.
         # Si no sale tras `max_sin_confirmar` clics, el personaje no llega a la roca (gente encima, obstáculo): 'bloqueada'.
         self.espera_confirmar, self.max_sin_confirmar = espera_confirmar, max_sin_confirmar
+        self.libre_px, self.max_huecos, self.espera_hueco, self.paso_hueco = libre_px, max_huecos, espera_hueco, paso_hueco
+        self.max_reubicar = max_reubicar
         self.max_duracion = max_duracion                      # tope de tiempo por veta (0 = sin tope)
         self.max_gente_roca, self.radio_gente_roca = max_gente_roca, radio_gente_roca
         self.camara, self.zoom_revision = camara, zoom_revision      # camara(tecla, segundos): R acerca, F aleja, G sube, T baja
@@ -494,6 +497,51 @@ class Minero:
         v = vista.detectar(frame)
         return sum(1 for e in (*v.mobs, *v.desconocidos) if e.distancia(roca) <= self.radio_gente_roca)
 
+    def _hueco_libre(self, frame: np.ndarray, roca: Tuple[int, int]) -> Optional[Tuple[int, int]]:
+        """Punto de pantalla vacío junto a la roca (a distancia de picado), el más cercano a mí; None si no hay."""
+        v = vista.detectar(frame)
+        cuerpos = [e.cuerpo for e in (*v.mobs, *v.desconocidos)]
+        alto, ancho = frame.shape[:2]
+        mejor, mejor_d = None, 1e9
+        for radio in (45, 65):
+            for k in range(16):
+                ang = k * math.pi / 8
+                x, y = int(roca[0] + radio * math.cos(ang)), int(roca[1] + radio * math.sin(ang))
+                if not (30 <= x <= ancho - 30 and 60 <= y <= alto - 120):      # fuera de pantalla o sobre el HUD
+                    continue
+                if any(math.hypot(x - cx, y - cy) < self.libre_px for cx, cy in cuerpos):
+                    continue
+                d = math.hypot(x - self.centro[0], y - self.centro[1])
+                if d < mejor_d:
+                    mejor, mejor_d = (x, y), d
+            if mejor:
+                break
+        return mejor
+
+    def _entrar_al_hueco(self, roca: Tuple[int, int]) -> Tuple[Optional[Tuple[int, int]], str]:
+        """La roca está rodeada: camina a un espacio vacío pegado a ella y la vuelve a ubicar. No abandona la veta:
+        si todavía no hay hueco, espera y mira de nuevo."""
+        for intento in range(self.max_huecos):
+            if self.abortar():
+                return None, "abortado"
+            hueco = self._hueco_libre(self.capturar(), roca)
+            if hueco is None:
+                self.avisar("Sin espacio libre junto a la roca: espero a que se abra uno.")
+                self.evento("hueco", ok=False, n=intento + 1)
+                self.dormir(self.espera_hueco)
+                continue
+            self.avisar(f"Me meto en el hueco {hueco} junto a la roca {roca}.")
+            self.evento("hueco", ok=True, punto=hueco, n=intento + 1)
+            self.clic(*hueco)
+            self.dormir(self.paso_hueco)
+            nueva, motivo = self._apuntar()
+            if nueva is None:
+                return None, motivo
+            roca = nueva
+            if self._hueco_libre(self.capturar(), roca) is not None or self._gente_alrededor(self.capturar(), roca) < self.max_gente_roca:
+                return roca, "ok"
+        return roca, "ok"
+
     def _revisar_de_cerca(self) -> None:
         """Acerca la cámara (R 0,6 s ≈ 2×), anota cuánta gente hay alrededor y deja las capturas en el diario; después
         vuelve a la vista de siempre (F y G tienen tope: siempre queda igual). Por ahora solo observa."""
@@ -577,13 +625,15 @@ class Minero:
                     self._caso("zona_concurrida", gente=total)
                     return "bloqueada"
             return motivo
-        clics, resultado, recogidos, sin_confirmar, confirmado = 0, None, 0, 0, False
+        clics, resultado, recogidos, sin_confirmar, confirmado, reubicado = 0, None, 0, 0, False, 0
         gente = self._gente_alrededor(self.capturar(), roca)
         self.evento("gente_alrededor", n=gente)
         if self.max_gente_roca > 0 and gente >= self.max_gente_roca:
-            self.avisar(f"Hay {gente} personajes pegados a la roca: no hay lugar para entrar a picar.")
+            self.avisar(f"Hay {gente} personajes pegados a la roca: busco un hueco para entrar.")
             self._caso("roca_rodeada", gente=gente)
-            return "bloqueada"
+            roca, motivo = self._entrar_al_hueco(roca)
+            if roca is None:
+                return motivo
         inicio = time.monotonic()
         while clics < self.reintentos:
             if self.abortar():
@@ -623,7 +673,15 @@ class Minero:
                 confirmado = True
             elif not confirmado:
                 sin_confirmar += 1
-                if sin_confirmar >= self.max_sin_confirmar:
+                if sin_confirmar >= self.max_sin_confirmar and reubicado < self.max_reubicar:
+                    reubicado += 1
+                    sin_confirmar = 0
+                    self.avisar("No confirmo que esté minando: me reubico en otro hueco junto a la roca.")
+                    nueva, motivo = self._entrar_al_hueco(roca)
+                    if nueva is None:
+                        return motivo
+                    roca, resultado = nueva, None
+                elif sin_confirmar >= self.max_sin_confirmar:
                     self.avisar(f"No confirmo que esté minando tras {sin_confirmar} clics: algo me bloquea (gente encima, obstáculo).")
                     self._caso("bloqueada", clics=clics)
                     return "bloqueada"
