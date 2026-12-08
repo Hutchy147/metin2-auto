@@ -796,8 +796,10 @@ class Bot:
                 v.resuelta = resultado == "llego" and not cfg.get("minar", True)
                 if resultado == "llego" and cfg.get("minar", True) and not getattr(v, "solo_ir", False):
                     camino.soltar_todo()
-                    if minar_con_defensa(v) == "minada":
+                    fin = minar_con_defensa(v)
+                    if fin == "minada":
                         v.resuelta = True
+                    if fin != "abortado":                     # terminó (se agotó o no se pudo): al medio y a seguir
                         volver_a_base()
             finally:
                 camino.soltar_todo()
