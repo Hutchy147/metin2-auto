@@ -97,3 +97,11 @@ def test_un_lv_suelto_sin_letra_roja_es_desconocido():
     cv2.putText(im, "Lv 53", (630, 90), cv2.FONT_HERSHEY_PLAIN, 0.9, (51, 255, 152), 1, cv2.LINE_AA)
     v = detectar(im)
     assert v.cuenta == 0 and len(v.desconocidos) == 1
+
+
+def test_el_propio_con_titulo_de_otro_color_no_cuenta_como_desconocido():
+    import cv2
+    from pathlib import Path
+    frame = cv2.imread(str(Path(__file__).parent / "fixtures" / "vista" / "propio_sin_titulo_celeste.png"))
+    v = detectar(frame)
+    assert v.propio is not None and v.desconocidos == [] and v.mobs == []

@@ -156,6 +156,16 @@ def detectar(frame: np.ndarray) -> Vista:
                 vista.desconocidos.append(Etiqueta(*caja, tipo="desconocido"))
             usados.append(caja)
 
+    # Si el título propio cambió de color (hoy es el nombre del clan, no el celeste de «Caballeroso») el «Lv» propio no
+    # se reconoce arriba y queda como «desconocido» pegado al centro: el bot se contaría a sí mismo como «alguien cerca».
+    if vista.propio is None:
+        propios = [e for e in vista.desconocidos
+                   if PROPIO[0] <= e.x + 9 <= PROPIO[2] and PROPIO[1] <= e.y + e.h / 2 <= PROPIO[3] and e.distancia() <= 45]
+        if propios:
+            mio_ = min(propios, key=lambda e: e.distancia())
+            vista.propio = (mio_.x, mio_.y, 18, mio_.h)
+            vista.desconocidos.remove(mio_)
+
     # nombres rojos sin «Lv» (cortados en el borde de la pantalla): solo los largos, no el ícono del ítem
     # ni el aro rojo de selección que a veces pasa por encima de mi propio nombre
     px, py, pw, ph = vista.propio or (PROPIO[0], (PROPIO[1] + PROPIO[3]) // 2, 40, 10)
