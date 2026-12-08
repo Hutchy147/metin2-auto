@@ -985,6 +985,17 @@ class Bot:
                     radar.ultimo_hover = float("-inf")
                     radar.registro.canal = f"CH{destino}"
                     camino.rumbo = None                         # el personaje entra mirando para otro lado: se recalibra
+                    try:                                        # primero se mira el minimapa desde donde se entró: puede haber una lágrima a la vista
+                        for _ in range(2):
+                            radar.ciclo()
+                            run.stop.wait(1.0)
+                    except Exception:
+                        log.exception("No pude leer el minimapa al entrar")
+                    if radar.pendientes:
+                        avisar(f"Veta a la vista al entrar al CH{destino}: voy directo, sin pasar por el punto medio.")
+                        hito("cambié de canal")
+                        fases.entrar(LEER)
+                        return
                     if base and cfg.get("base_tras_canal", True):
                         # se entra por un rincón: desde el punto medio se ve todo el terreno, y de ahí se lee el minimapa
                         from core.radar import Veta

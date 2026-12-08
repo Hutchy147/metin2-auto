@@ -577,3 +577,31 @@ def test_con_solo_marcha_el_giro_por_imagen_no_necesita_medir_d():
     c.medir_giro = medir
     assert c.calibrar_giro_imagen() and set(llamadas) == {"e"}
     assert c.teclas_marcha == ("e", "q") and abs(math.degrees(c.giro_marcha) - 92) < 3
+
+
+def test_traba_contra_muro_retrocede_y_no_marca_el_mapa_a_la_primera():
+    m = Mundo(pos=(100.0, 800.0), rumbo=0)
+    mapa = Mapa("t")
+    c = camino(m, mapa)
+    assert c.calibrar()
+    m.muro_x = m.pos[0] + 1.0
+    c.rumbo = 0.0
+    c._t_rumbo = m.t
+    antes = sum(1 for v in mapa.celdas.values() if v == "b")
+    s_usada = []
+    apretar = c._apretar
+    c._apretar = lambda t: (s_usada.append(t), apretar(t))[1]
+    c._destrabar()
+    assert "s" in s_usada and c.rumbo is None and not m.teclas
+    assert sum(1 for v in mapa.celdas.values() if v == "b") == antes
+
+
+def test_con_mobs_encima_la_traba_espera_y_no_bloquea():
+    m = Mundo(pos=(100.0, 800.0), rumbo=0, muro_x=102.0)
+    mapa = Mapa("t")
+    c = camino(m, mapa)
+    c.hay_mobs = lambda: True
+    c.espera_mobs = 2.0
+    c.calibrar()
+    c.ir_a((180, 800), tiempo_max=30)
+    assert not any(v == "b" for v in mapa.celdas.values())

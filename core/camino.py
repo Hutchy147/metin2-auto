@@ -65,6 +65,7 @@ class Camino:
         self.espera_ruta = 0.0                  # segundos que la ruta queda a la vista antes de arrancar
         self.margen_atajo = 3.0                 # unidades que un atajo de la ruta deja a las esquinas de las zonas
         self.hay_mobs: Optional[Callable[[], bool]] = None   # con mobs cerca, una traba no es pared: se espera y no se marca el mapa
+        self.trabas: dict = {}                  # celda → veces que se trabó ahí sin mobs: recién a la 2.ª se marca bloqueada
         self.espera_mobs = 15.0                 # segundos máx. que se espera a que se vayan antes de reintentar
         self.max_reinicios = 3                  # veces que se vuelve a empezar (zona prohibida, traba)
         self.medir_giro: Optional[Callable[[str, float], Optional[float]]] = None   # (tecla, segundos) → rad girados (+ como D)
@@ -531,11 +532,25 @@ class Camino:
                     self.dormir(1.0)
                     falta -= 1.0
                 continue
+            if resultado == "trabado_directo":
+                self._destrabar()                # sin esto se reintentaba parado contra la misma pared (8 veces seguidas)
             if resultado == "trabado_directo" and self.mapa:
                 p = self._leer_estable()
                 if p is not None and self.rumbo is not None:
-                    self.mapa.bloquear(p[0] + math.cos(self.rumbo) * 5, p[1] + math.sin(self.rumbo) * 5)
+                    x, y = p[0] + math.cos(self.rumbo) * 5, p[1] + math.sin(self.rumbo) * 5
+                    c = (int(x // self.mapa.celda), int(y // self.mapa.celda))
+                    self.trabas[c] = self.trabas.get(c, 0) + 1
+                    if self.trabas[c] >= 2:      # una sola traba puede ser un empujón: no ensucia el mapa
+                        self.mapa.bloquear(x, y)
         return "ruta_prohibida" if resultado == "ruta_prohibida" else "trabado"
+
+    def _destrabar(self) -> None:
+        """Antes de replanificar: retrocede un poco (S) y busca salir girando, y deja el rumbo sin medir."""
+        if self.abortar():
+            return
+        self._mantener({"s"}, 0.7)
+        self.liberar(3)
+        self.rumbo = None
 
     def _trazar(self, a: Punto, b: Punto) -> Optional[List[Punto]]:
         """La ruta de `a` a `b`: recta si está despejada, si no la del planificador. None si no hay."""
