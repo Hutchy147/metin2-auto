@@ -104,3 +104,12 @@ recortes de tu propia pantalla. Umbrales y cooldowns: `EVENTS_DEF` en `core/dete
 pip install -r requirements-dev.txt
 python -m pytest
 ```
+
+## Instalar en otra PC
+
+1. `git clone` del repo y `python -m venv .venv`, `.venv\Scripts\pip install -r requirements.txt`.
+2. Copiar `config.example.json` a `config.json` (no va a git). Ajustar `game_window` (parte del título de la ventana del juego), `monitor_index` y `hp_bar` si la interfaz es distinta. El juego tiene que estar a **800×600**, con los nombres de la pantalla encendidos.
+3. Abrir el bot **como administrador** (el juego corre elevado y si no, no recibe teclas ni clics). Apretar `7` con el personaje en el Templo Hwang.
+4. Con `radar.vigilante: true` recorre los canales buscando lágrima de cielo (ver `radar.vigilante`). El dígito de cada canal lo aprende solo la primera vez que entra (`core_templates/canal/digito_N.png`); el repo ya trae los que se aprendieron.
+5. `radar.zoom_revision` (cámara acercada antes de picar) está **sin probar en una corrida larga**: dejarlo en `false` si va a andar sin supervisión.
+6. Parada de emergencia: `Pause`. Si el juego pierde el foco el bot frena solo (`paradas.log`).

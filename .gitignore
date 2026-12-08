@@ -27,3 +27,9 @@ rendimiento.csv
 docs/evidencia_visor/
 paradas.log
 vetas/sesiones/
+
+# Capturas y pruebas de control por archivo
+control/*.png
+control/cam/
+control/orden.json
+control/respuesta.json

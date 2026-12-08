@@ -1,3 +1,16 @@
 {
-  "monitor_index": 1
+  "capture_mode": "ventana",
+  "game_window": "metin2",
+  "segundo_plano": false,
+  "monitor_index": 1,
+  "hp_bar": [0.07375, 0.9483333333333334, 0.12, 0.008333333333333333],
+  "pocion_vida": {"tecla": "f4", "umbral": 0.8, "espera": 1.5, "umbral_veneno": 0.9},
+  "vigia_seg": 0.5,
+  "revivir": {"activo": true, "max_muertes_hora": 3, "autocaza": true, "tecla_autocaza": "k", "reanudar": true},
+  "alerta_sin_exp_min": 0,
+  "detener_autocaza_al_frenar": true,
+  "minar_modo": "radar",
+  "mapa": "templo_hwang",
+  "control": {"activo": false},
+  "radar": {"vigilante": true, "zoom_revision": false}
 }
