@@ -552,11 +552,22 @@ class Bot:
 
         def contar_traba(ctx: dict) -> None:
             avisar(f"Traba #{ctx['intento']} en {ctx['pos']} rumbo {ctx['rumbo_grados']}° hacia {tuple(round(v) for v in ctx['destino'])}: "
-                   f"mobs={'sí' if ctx['mobs'] else 'no'}, celda_bloqueada={'sí' if ctx['celda_bloqueada'] else 'no'}, zona={ctx['zona'] or '-'}.")
+                   f"cambio_imagen={ctx.get('cambio_imagen')}, mobs={'sí' if ctx['mobs'] else 'no'}, celda_bloqueada={'sí' if ctx['celda_bloqueada'] else 'no'}, zona={ctx['zona'] or '-'}.")
             if diario:
                 diario.caso("traba", cap.capture(), **{k: v for k, v in ctx.items() if k != "destino"}, destino=str(ctx["destino"]))
                 diario.evento("traba", **{k: str(v) for k, v in ctx.items()})
         camino.al_trabarse = contar_traba
+
+        _previo = {"g": None}
+
+        def cambio_de_imagen() -> float:
+            """Diferencia media (0-255) entre este cuadro y el anterior, en gris y chico, sin el HUD ni el minimapa."""
+            import cv2
+            f = cap.capture()
+            g = cv2.resize(cv2.cvtColor(f[120:520, 0:640], cv2.COLOR_BGR2GRAY), (80, 50)).astype("float32")
+            antes, _previo["g"] = _previo["g"], g
+            return 0.0 if antes is None else float(abs(g - antes).mean())
+        camino.medir_imagen = cambio_de_imagen
         def medir_giro(tecla: str, seg: float):
             """Aprieta `tecla` `seg` segundos y devuelve cuánto giró la vista (rad, positivo = como D); None si no se pudo medir."""
             from core.giro import rotacion_entre

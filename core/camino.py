@@ -67,6 +67,8 @@ class Camino:
         self.hay_mobs: Optional[Callable[[], bool]] = None   # con mobs cerca, una traba no es pared: se espera y no se marca el mapa
         self.trabas: dict = {}                  # celda → veces que se trabó ahí sin mobs: recién a la 2.ª se marca bloqueada
         self.al_trabarse: Optional[Callable[[dict], None]] = None   # recibe el contexto de cada traba (para guardar captura y datos)
+        self.medir_imagen: Optional[Callable[[], float]] = None   # cuánto cambió la imagen desde la última vez (0 = idéntica)
+        self.cambios_imagen: List[float] = []   # los últimos valores medidos caminando: datos para calibrar la visión en tiempo real
         self.espera_mobs = 15.0                 # segundos máx. que se espera a que se vayan antes de reintentar
         self.max_reinicios = 3                  # veces que se vuelve a empezar (zona prohibida, traba)
         self.medir_giro: Optional[Callable[[str, float], Optional[float]]] = None   # (tecla, segundos) → rad girados (+ como D)
@@ -531,6 +533,7 @@ class Camino:
                     q = self._leer_estable(2)
                     self.al_trabarse({"pos": q, "rumbo_grados": None if self.rumbo is None else round(math.degrees(self.rumbo)),
                                       "destino": destino, "intento": intento + 1,
+                                      "cambio_imagen": list(self.cambios_imagen),
                                       "mobs": bool(self.hay_mobs and self.hay_mobs()),
                                       "celda_bloqueada": bool(q and self.mapa and self.mapa.estado(int(q[0]), int(q[1])) == "bloqueada"),
                                       "zona": (self._prohibida_en(q) if q else None)})
@@ -683,6 +686,11 @@ class Camino:
                     self.mapa.visitar(*p)
                 historia.append((self.reloj(), p))
                 historia = historia[-4:]
+                if self.medir_imagen is not None:
+                    try:
+                        self.cambios_imagen = (self.cambios_imagen + [round(float(self.medir_imagen()), 2)])[-8:]
+                    except Exception:
+                        pass
                 dist = _norma((destino[0] - p[0], destino[1] - p[1]))
                 if dist <= tolerancia:
                     return "llego"
@@ -766,6 +774,11 @@ class Camino:
                 if self.mapa:
                     self.mapa.visitar(*p)
                 historia = (historia + [(self.reloj(), p)])[-4:]
+                if self.medir_imagen is not None:
+                    try:
+                        self.cambios_imagen = (self.cambios_imagen + [round(float(self.medir_imagen()), 2)])[-8:]
+                    except Exception:
+                        pass
                 dist = _norma((destino[0] - p[0], destino[1] - p[1]))
                 if dist <= tolerancia:
                     return "llego"

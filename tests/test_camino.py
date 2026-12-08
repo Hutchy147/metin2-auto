@@ -605,3 +605,12 @@ def test_con_mobs_encima_la_traba_espera_y_no_bloquea():
     c.calibrar()
     c.ir_a((180, 800), tiempo_max=30)
     assert not any(v == "b" for v in mapa.celdas.values())
+
+
+def test_registra_cuanto_cambia_la_imagen_caminando():
+    m = Mundo()
+    c = camino(m)
+    c.medir_imagen = lambda: 3.14159
+    assert c.calibrar()
+    assert c.ir_a((180, 760)) == "llego"
+    assert c.cambios_imagen and set(c.cambios_imagen) == {3.14}
