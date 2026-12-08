@@ -181,3 +181,8 @@ hora,evento,id,nombre,x,y,jugador_x,jugador_y,canal,minutos_visible,recorte
 2026-12-08 00:31:00,aparece,1,,110,813,160,852,CH1,,
 2026-12-08 00:31:00,aparece,2,,182,869,160,852,CH1,,
 2026-12-08 00:31:00,identificada,1,Veta de Lágrima de Cielo,110,814,160,852,CH1,,veta_20261208_003100_1.png
+2026-12-08 00:38:14,aparece,1,,182,869,160,844,CH1,,
+2026-12-08 00:38:14,identificada,1,Veta de Oro Blanco,183,870,160,844,CH1,,veta_20261208_003814_1.png
+2026-12-08 00:38:33,desaparece,1,Veta de Oro Blanco,183,870,160,844,CH1,0.2,
+2026-12-08 00:39:45,aparece,2,,88,807,160,844,CH1,,
+2026-12-08 00:39:45,identificada,2,Conchas fósiles,88,808,160,844,CH1,,veta_20261208_003945_2.png
