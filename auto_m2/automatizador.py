@@ -1027,9 +1027,13 @@ class Bot:
                     radar.registro.canal = f"CH{destino}"
                     camino.rumbo = None                         # el personaje entra mirando para otro lado: se recalibra
                     try:                                        # primero se mira el minimapa desde donde se entró: puede haber una lágrima a la vista
-                        for _ in range(2):
+                        t_lectura = time.time()
+                        while not run.stop.is_set() and time.time() - t_lectura < 6.0:
                             radar.ciclo()
                             run.stop.wait(1.0)
+                            sin_nombre = [v for v in radar.registro.vetas if not v.exacta and v.intentos < 4]
+                            if time.time() - t_lectura >= 2.0 and not sin_nombre:
+                                break               # ya se leyeron todos los carteles: no hace falta esperar más
                     except Exception:
                         log.exception("No pude leer el minimapa al entrar")
                     if any(vig.es_top(v.nombre) for v in radar.registro.vetas if v.nombre):
