@@ -614,3 +614,20 @@ def test_registra_cuanto_cambia_la_imagen_caminando():
     c.espera_ruta = 0.0
     c.ir_a((260, 800), tiempo_max=60)
     assert c.cambios_imagen and set(c.cambios_imagen) == {3.14}
+
+
+def test_la_imagen_quieta_con_w_apretada_corta_como_traba_sin_esperar_la_posicion():
+    m = Mundo()
+    c = _viajero(m, Mapa("t"), (100.0, 800.0))
+    c.espera_ruta = 0.0
+    lecturas = iter([30.0, 28.0, 31.0] + [0.3] * 50)
+    c.medir_imagen = lambda: next(lecturas)
+    c.traba_por_imagen = 6.0
+    assert c._quieta_la_imagen() is False
+    c.cambios_imagen = [30.0, 0.2, 0.1]
+    assert c._quieta_la_imagen() is True
+    c.cambios_imagen = [0.1, 30.0, 0.2]
+    assert c._quieta_la_imagen() is False
+    c.traba_por_imagen = 0.0
+    c.cambios_imagen = [0.1, 0.1, 0.1]
+    assert c._quieta_la_imagen() is False

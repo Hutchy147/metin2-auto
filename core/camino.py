@@ -69,6 +69,7 @@ class Camino:
         self.al_trabarse: Optional[Callable[[dict], None]] = None   # recibe el contexto de cada traba (para guardar captura y datos)
         self.medir_imagen: Optional[Callable[[], float]] = None   # cuánto cambió la imagen desde la última vez (0 = idéntica)
         self.cambios_imagen: List[float] = []   # los últimos valores medidos caminando: datos para calibrar la visión en tiempo real
+        self.traba_por_imagen = 0.0             # umbral: con la W apretada, 2 lecturas seguidas bajo esto = traba (0 = apagado)
         self.espera_mobs = 15.0                 # segundos máx. que se espera a que se vayan antes de reintentar
         self.max_reinicios = 3                  # veces que se vuelve a empezar (zona prohibida, traba)
         self.medir_giro: Optional[Callable[[str, float], Optional[float]]] = None   # (tecla, segundos) → rad girados (+ como D)
@@ -558,6 +559,13 @@ class Camino:
                         self.mapa.bloquear(x, y)
         return "ruta_prohibida" if resultado == "ruta_prohibida" else "trabado"
 
+    def _quieta_la_imagen(self) -> bool:
+        """Visión rápida: caminando libre la imagen cambia 20-45 (medido en el juego) y contra una pared o un mob, 0-4.
+        Dos lecturas seguidas bajo el umbral con la W apretada es una traba, sin esperar la lectura lenta de la posición."""
+        if self.traba_por_imagen <= 0 or len(self.cambios_imagen) < 3:
+            return False
+        return all(v < self.traba_por_imagen for v in self.cambios_imagen[-2:])
+
     def _destrabar(self) -> None:
         """Antes de replanificar: retrocede un poco (S) y busca salir girando, y deja el rumbo sin medir."""
         if self.abortar():
@@ -691,6 +699,8 @@ class Camino:
                         self.cambios_imagen = (self.cambios_imagen + [round(float(self.medir_imagen()), 2)])[-8:]
                     except Exception:
                         pass
+                if self._quieta_la_imagen():
+                    return "trabado_directo"
                 dist = _norma((destino[0] - p[0], destino[1] - p[1]))
                 if dist <= tolerancia:
                     return "llego"
@@ -779,6 +789,8 @@ class Camino:
                         self.cambios_imagen = (self.cambios_imagen + [round(float(self.medir_imagen()), 2)])[-8:]
                     except Exception:
                         pass
+                if self._quieta_la_imagen():
+                    return "trabado_directo"
                 dist = _norma((destino[0] - p[0], destino[1] - p[1]))
                 if dist <= tolerancia:
                     return "llego"

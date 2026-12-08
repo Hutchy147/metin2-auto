@@ -568,6 +568,7 @@ class Bot:
             antes, _previo["g"] = _previo["g"], g
             return 0.0 if antes is None else float(abs(g - antes).mean())
         camino.medir_imagen = cambio_de_imagen
+        camino.traba_por_imagen = float(cfg.get("traba_imagen", 6.0))
         def medir_giro(tecla: str, seg: float):
             """Aprieta `tecla` `seg` segundos y devuelve cuánto giró la vista (rad, positivo = como D); None si no se pudo medir."""
             from core.giro import rotacion_entre
