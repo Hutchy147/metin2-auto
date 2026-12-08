@@ -821,10 +821,6 @@ class Bot:
                 radar.registro.canal = f"CH{actual}"
             avisar(f"Vigilante de canales: {'estoy en CH' + str(actual) if actual else 'no sé en qué canal estoy: arranco por el CH1'}.")
 
-        def peligro() -> bool:
-            v = vista.detectar(cap.capture())
-            return bool(v.mobs_cerca(90)) or any(d.distancia() <= 60 for d in v.desconocidos)
-
         def reponer_pendientes() -> None:
             for v in radar.registro.vetas:
                 if v.exacta and not v.visitada and vig.valor(v.nombre) > 0 and v not in radar.pendientes:
@@ -840,25 +836,13 @@ class Bot:
                             vig.anotar(v.nombre, v.x, v.y, time.time())
                             avisar(f"Anoto {v.nombre} en ({v.x}, {v.y}) del CH{vig.canal}: sigo buscando lágrima.")
 
-        espera_cambio: dict = {}
-
         def siguiente_canal() -> None:
             ahora = time.time()
             sin_leer = sum(1 for v in radar.registro.vetas if not v.exacta and v.intentos < 4)
             if radar.pendientes or not vig.lectura_lista(ahora, sin_leer):
                 return
-            motivo = "el juego no tiene el foco" if not game_focused() else ("hay gente o un mob cerca" if peligro() else None)
-            if motivo:
-                espera_cambio.setdefault("desde", ahora)
-                if ahora - espera_cambio["desde"] < 60:           # con gente cerca se espera un poco, no para siempre
-                    if ahora - espera_cambio.get("aviso", 0) > 20:
-                        espera_cambio["aviso"] = ahora
-                        avisar(f"Quiero cambiar de canal pero espero: {motivo}.")
-                    return
-                if not game_focused():
-                    return
-                avisar(f"Llevo {ahora - espera_cambio['desde']:.0f} s esperando ({motivo}): cambio igual.")
-            espera_cambio.clear()
+            if not game_focused():
+                return
             destino = vig.proximo(ahora)
             if destino is None:
                 if vig.fase == COSECHAR:
