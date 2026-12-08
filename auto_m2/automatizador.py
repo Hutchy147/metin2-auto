@@ -794,6 +794,7 @@ class Bot:
                     resultado = camino.ir_a(punto_de_parada(v), tolerancia=llegada, tiempo_max=float(cfg.get("tiempo_max", 90)))
                 avisar(f"Resultado de caminar a ({v.x}, {v.y}): {resultado}")
                 v.resuelta = resultado == "llego" and not cfg.get("minar", True)
+                v.llego = resultado == "llego"
                 if resultado == "llego" and cfg.get("minar", True) and not getattr(v, "solo_ir", False):
                     camino.soltar_todo()
                     fin = minar_con_defensa(v)
@@ -839,7 +840,7 @@ class Bot:
         def siguiente_canal() -> None:
             ahora = time.time()
             sin_leer = sum(1 for v in radar.registro.vetas if not v.exacta and v.intentos < 4)
-            if radar.pendientes or not vig.lectura_lista(ahora, sin_leer):
+            if run.stop.is_set() or radar.pendientes or not vig.lectura_lista(ahora, sin_leer):
                 return
             if not game_focused():
                 return
@@ -894,7 +895,7 @@ class Bot:
                         avisar(f"Elijo {v.nombre or 'veta'} entre {len(radar.pendientes)} pendientes.")
                     radar.pendientes.remove(v)
                     caminar_a(v)
-                    if vig and vig.es_top(v.nombre) and not getattr(v, "resuelta", False) and not run.stop.is_set():
+                    if vig and vig.es_top(v.nombre) and not getattr(v, "resuelta", False) and not getattr(v, "llego", False) and not run.stop.is_set():
                         v.reintentos = getattr(v, "reintentos", 0) + 1       # una lágrima no se deja por un viaje fallido
                         if v.reintentos <= 2:
                             avisar(f"No llegué a {v.nombre}: la reintento ({v.reintentos}/2) antes de cambiar de canal.")
