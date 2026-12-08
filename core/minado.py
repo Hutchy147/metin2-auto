@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Callable, List, Optional, Tuple
 
 import math
+import time
 
 import cv2
 import numpy as np
@@ -222,7 +223,7 @@ class Minero:
                  registrar: Optional[Callable[[str, np.ndarray, dict], None]] = None,
                  donde: Optional[Callable[[], Optional[Tuple[int, int]]]] = None,
                  eventos: Optional[Callable[[str, dict], None]] = None,
-                 espera_confirmar: float = 45.0, max_sin_confirmar: int = 2,
+                 espera_confirmar: float = 45.0, max_sin_confirmar: int = 2, max_duracion: float = 180.0,
                  max_gente_roca: int = 4, radio_gente_roca: float = 70.0,
                  camara: Optional[Callable[[str, float], None]] = None, zoom_revision: bool = False):
         self.capturar, self.mover, self.clic, self.dormir = capturar, mover, clic, dormir
@@ -237,6 +238,7 @@ class Minero:
         # Hay que CONFIRMAR que está minando: el primer mensaje de minería (éxito o falla) tiene que salir en `espera_confirmar` s.
         # Si no sale tras `max_sin_confirmar` clics, el personaje no llega a la roca (gente encima, obstáculo): 'bloqueada'.
         self.espera_confirmar, self.max_sin_confirmar = espera_confirmar, max_sin_confirmar
+        self.max_duracion = max_duracion                      # tope de tiempo por veta (0 = sin tope)
         self.max_gente_roca, self.radio_gente_roca = max_gente_roca, radio_gente_roca
         self.camara, self.zoom_revision = camara, zoom_revision      # camara(tecla, segundos): R acerca, F aleja, G sube, T baja
         self.eventos = eventos                  # (nombre, datos): cada transición queda en el diario (eventos.csv)
@@ -582,9 +584,14 @@ class Minero:
             self.avisar(f"Hay {gente} personajes pegados a la roca: no hay lugar para entrar a picar.")
             self._caso("roca_rodeada", gente=gente)
             return "bloqueada"
+        inicio = time.monotonic()
         while clics < self.reintentos:
             if self.abortar():
                 return "abortado"
+            if self.max_duracion > 0 and time.monotonic() - inicio > self.max_duracion:
+                self.avisar(f"Llevo más de {self.max_duracion:g} s en esta veta: sigo con otra.")
+                self._caso("tope_tiempo", clics=clics)
+                return "tope"
             if resultado is not None:
                 nueva, motivo = self._refrescar()
                 if nueva is None:
