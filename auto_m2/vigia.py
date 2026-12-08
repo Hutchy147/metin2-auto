@@ -206,6 +206,18 @@ class Vigia:
                         self.reviver().disparar(modo_id)
             self.detector.process_frame(frame, ahora, cb)
 
+        if not tapada and self.bot is not None and ahora - getattr(self, "_afk_t", -99.0) >= 5.0:
+            try:
+                from core import afk
+                ok = afk.buscar(frame)
+                if ok:
+                    self._afk_t = ahora
+                    self.guardar_captura(frame, "afk")
+                    log.info("Cartel de AFK a la vista: le doy OK en %s.", ok)
+                    self.bot.aceptar_afk(*ok)
+            except Exception:
+                log.exception("No pude resolver el cartel de AFK")
+
         # La EXP (y con ella el ancla de la interfaz) cuesta ~0,5 s: se lee cada `exp_seg`.
         # La vida cuesta casi nada y se lee en cada ciclo, así el vigía puede ir rápido.
         exp = None

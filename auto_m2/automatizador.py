@@ -1358,6 +1358,27 @@ class Bot:
                 aprender_canal(cap(), n)
         return ok
 
+    def aceptar_afk(self, x: int, y: int) -> None:
+        """Clic en el OK del cartel «Estás en modo AFK» (x, y en coordenadas del juego). Trae el juego al frente si hace falta."""
+        import ctypes
+        from auto_m2.mouse import mover
+        rev = self.vigia.reviver()
+        if not rev.traer_juego():
+            return
+        d = rev.a_pantalla(int(x), int(y))
+        if not d:
+            return
+        mover(*d)
+        time.sleep(0.4)
+        u = ctypes.windll.user32
+        for dx, dy in ((3, 1), (-2, -1), (1, 1), (-2, -1)):
+            u.mouse_event(0x0001, dx, dy, 0, 0)
+            time.sleep(0.08)
+        time.sleep(0.2)
+        u.mouse_event(0x0002, 0, 0, 0, 0)
+        time.sleep(0.12)
+        u.mouse_event(0x0004, 0, 0, 0, 0)
+
     def parar(self, causa: str) -> None:
         """Corte de seguridad: anota la causa, frena, suelta todas las teclas y avisa."""
         registrar_parada(causa, self.active)
