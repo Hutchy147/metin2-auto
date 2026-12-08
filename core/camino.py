@@ -66,6 +66,7 @@ class Camino:
         self.margen_atajo = 3.0                 # unidades que un atajo de la ruta deja a las esquinas de las zonas
         self.hay_mobs: Optional[Callable[[], bool]] = None   # con mobs cerca, una traba no es pared: se espera y no se marca el mapa
         self.trabas: dict = {}                  # celda → veces que se trabó ahí sin mobs: recién a la 2.ª se marca bloqueada
+        self.al_trabarse: Optional[Callable[[dict], None]] = None   # recibe el contexto de cada traba (para guardar captura y datos)
         self.espera_mobs = 15.0                 # segundos máx. que se espera a que se vayan antes de reintentar
         self.max_reinicios = 3                  # veces que se vuelve a empezar (zona prohibida, traba)
         self.medir_giro: Optional[Callable[[str, float], Optional[float]]] = None   # (tecla, segundos) → rad girados (+ como D)
@@ -525,6 +526,16 @@ class Camino:
             if resultado in ("llego", "abortado", "timeout", "sin_posicion"):
                 return resultado
             self.avisar(f"El viaje terminó en «{resultado}»: vuelvo a empezar desde donde quedé ({intento + 1}/{self.max_reinicios}).")
+            if resultado == "trabado_directo" and self.al_trabarse is not None:
+                try:
+                    q = self._leer_estable(2)
+                    self.al_trabarse({"pos": q, "rumbo_grados": None if self.rumbo is None else round(math.degrees(self.rumbo)),
+                                      "destino": destino, "intento": intento + 1,
+                                      "mobs": bool(self.hay_mobs and self.hay_mobs()),
+                                      "celda_bloqueada": bool(q and self.mapa and self.mapa.estado(int(q[0]), int(q[1])) == "bloqueada"),
+                                      "zona": (self._prohibida_en(q) if q else None)})
+                except Exception:
+                    pass
             if resultado == "trabado_directo" and self.hay_mobs is not None and self.hay_mobs():
                 self.avisar("Hay mobs encima: espero a que se vayan antes de reintentar (no marco el mapa).")
                 falta = self.espera_mobs

@@ -547,6 +547,14 @@ class Bot:
                         abortar=lambda: run.stop.is_set() or not game_focused() or veta_se_fue(), avisar=avisar)
         from core.vista import detectar as _ver_mobs
         camino.hay_mobs = lambda: _ver_mobs(cap.capture()).cuenta > 0
+
+        def contar_traba(ctx: dict) -> None:
+            avisar(f"Traba #{ctx['intento']} en {ctx['pos']} rumbo {ctx['rumbo_grados']}° hacia {tuple(round(v) for v in ctx['destino'])}: "
+                   f"mobs={'sí' if ctx['mobs'] else 'no'}, celda_bloqueada={'sí' if ctx['celda_bloqueada'] else 'no'}, zona={ctx['zona'] or '-'}.")
+            if diario:
+                diario.caso("traba", cap.capture(), **{k: v for k, v in ctx.items() if k != "destino"}, destino=str(ctx["destino"]))
+                diario.evento("traba", **{k: str(v) for k, v in ctx.items()})
+        camino.al_trabarse = contar_traba
         def medir_giro(tecla: str, seg: float):
             """Aprieta `tecla` `seg` segundos y devuelve cuánto giró la vista (rad, positivo = como D); None si no se pudo medir."""
             from core.giro import rotacion_entre
