@@ -1012,8 +1012,8 @@ class Bot:
                             run.stop.wait(1.0)
                     except Exception:
                         log.exception("No pude leer el minimapa al entrar")
-                    if radar.pendientes:
-                        avisar(f"Veta a la vista al entrar al CH{destino}: voy directo, sin pasar por el punto medio.")
+                    if any(vig.es_top(v.nombre) for v in radar.registro.vetas if v.nombre):
+                        avisar(f"Lágrima a la vista al entrar al CH{destino}: voy directo, sin pasar por el punto medio.")
                         hito("cambié de canal")
                         fases.entrar(LEER)
                         return
