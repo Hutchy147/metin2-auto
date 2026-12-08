@@ -93,8 +93,18 @@ def recorte(frame: np.ndarray, region: Tuple[int, int, int, int] = REGION) -> np
     return frame[y0:y1, x0:x1].copy()
 
 
+def _rosa_limpio(frame: np.ndarray, region: Tuple[int, int, int, int] = REGION) -> np.ndarray:
+    """Como `_rosa`, pero sin las líneas ajenas a la minería («X está online.»): no son un resultado."""
+    m = _rosa(frame, region)
+    x0, y0 = region[0], region[1]
+    for _x, y in buscar(frame, "online", region):
+        m[max(0, y - y0 - 1): y - y0 + 10, :] = False
+    return m
+
+
 def crecio(antes: np.ndarray, despues: np.ndarray, minimo: int = 40) -> bool:
-    """¿Salió texto nuevo en el chat? Hay más píxeles de texto que antes (una línea que se apaga no cuenta)."""
+    """¿Salió texto nuevo en el chat? Hay más píxeles de texto que antes (una línea que se apaga no cuenta).
+    Las líneas de «X está online.» no cuentan: que se conecte un amigo no es el resultado de la minería."""
     if antes is None or despues is None or antes.ndim != 3 or despues.ndim != 3:
         return False
-    return int(_rosa(despues).sum()) - int(_rosa(antes).sum()) >= minimo
+    return int(_rosa_limpio(despues).sum()) - int(_rosa_limpio(antes).sum()) >= minimo

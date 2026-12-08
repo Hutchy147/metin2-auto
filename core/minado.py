@@ -646,8 +646,10 @@ class Minero:
             if chat.nuevo(frame, "satisfactoria", marca):
                 self.avisar(f"«La minería ha resultado satisfactoria.» ({transcurrido:g} s)")
                 return "exito"
-            conocido = chat.nuevo(frame, self.nombre_fallo, marca_f)
-            if conocido or chat.crecio(anterior, frame):
+            crecio = chat.crecio(anterior, frame)
+            # con el chat lleno la línea nueva cae en la misma fila que la anterior: «falló» a la vista y texto que crece = falló
+            conocido = chat.nuevo(frame, self.nombre_fallo, marca_f) or (crecio and bool(chat.buscar(frame, self.nombre_fallo)))
+            if conocido or crecio:
                 ruta = ""
                 if not conocido and self.guardar_desconocido:
                     ruta = self.guardar_desconocido(chat.recorte(frame))
