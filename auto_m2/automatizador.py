@@ -545,6 +545,8 @@ class Bot:
 
         camino = Camino(leer_con_traza, key_down, key_up, mapa,
                         abortar=lambda: run.stop.is_set() or not game_focused() or veta_se_fue(), avisar=avisar)
+        from core.vista import detectar as _ver_mobs
+        camino.hay_mobs = lambda: _ver_mobs(cap.capture()).cuenta > 0
         def medir_giro(tecla: str, seg: float):
             """Aprieta `tecla` `seg` segundos y devuelve cuánto giró la vista (rad, positivo = como D); None si no se pudo medir."""
             from core.giro import rotacion_entre
