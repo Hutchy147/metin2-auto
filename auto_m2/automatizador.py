@@ -682,6 +682,7 @@ class Bot:
 
         def volver_a_base() -> str:
             """Con la veta agotada, vuelve al punto de vigilancia."""
+            fases.entrar(BASE)
             casa = rev.a_pantalla(*CURSOR_CASA)
             if not base or not casa or not game_focused():
                 return "sin_foco"
@@ -818,6 +819,7 @@ class Bot:
 
         def caminar_a(v) -> None:
             v.visitada = True
+            fases.entrar(CAMINAR)
             casa = rev.a_pantalla(*CURSOR_CASA)
             if not casa or not game_focused():
                 return
@@ -861,6 +863,7 @@ class Bot:
                 v.llego = resultado == "llego"
                 if resultado == "llego" and cfg.get("minar", True) and not getattr(v, "solo_ir", False):
                     camino.soltar_todo()
+                    fases.entrar(MINAR)
                     fin = minar_con_defensa(v)
                     if fin == "minada":
                         v.resuelta = True
@@ -870,6 +873,7 @@ class Bot:
                     if fin != "abortado":                     # terminó (se agotó o no se pudo): al medio y a seguir
                         volver_a_base()
             finally:
+                fases.entrar(LEER)
                 viaje["v"] = None
                 camino.soltar_todo()
                 guardar_traza()
@@ -906,6 +910,22 @@ class Bot:
                             vig.anotar(v.nombre, v.x, v.y, time.time())
                             avisar(f"Anoto {v.nombre} en ({v.x}, {v.y}) del CH{vig.canal}: sigo buscando lágrima.")
 
+        from core.fases import BASE, CAMINAR, CANAL, LEER, MINAR, Fases
+        fases = Fases({k: float(v) for k, v in (cfg.get("fase_deadline_s") or {}).items()})
+
+        def vigia_de_fases() -> None:
+            """Hilo aparte: si una fase pasa de su tope, suelta las teclas y avisa; a la 2.ª vez seguida, frena."""
+            while not run.stop.wait(5.0):
+                if fases.vencida():
+                    soltar_todo()
+                    self.vigia.avisar("fase", f"⚠️ La fase «{fases.fase}» lleva {fases.segundos() / 60:.0f} min sin terminar: suelto las teclas.",
+                                      cooldown=60, grave=True)
+                    if fases.avisos >= 2 and cfg.get("recuperacion", True):
+                        self.parar(f"la fase «{fases.fase}» lleva {fases.segundos() / 60:.0f} min colgada")
+                        return
+
+        threading.Thread(target=vigia_de_fases, name="vigia-fases", daemon=True).start()
+
         ultimo_hito = {"t": time.time(), "que": "arranque"}
 
         def hito(que: str) -> None:
@@ -929,13 +949,12 @@ class Bot:
                 ruta = os.path.join(BASE_DIR, "vetas", "visitas.csv")
                 os.makedirs(os.path.dirname(ruta), exist_ok=True)
                 nuevo = not os.path.exists(ruta)
-                vs = [v for v in radar.registro.vetas]
+                from core.visitas import COLUMNAS, fila_visita
                 with open(ruta, "a", newline="", encoding="utf-8") as f:
                     w = csv.writer(f)
                     if nuevo:
-                        w.writerow(["hora", "canal", "segundos_leyendo", "n_vetas", "nombres"])
-                    w.writerow([time.strftime("%Y-%m-%d %H:%M:%S"), radar.registro.canal, round(time.time() - vig.llegada, 1),
-                                len(vs), "|".join(sorted({v.nombre or "?" for v in vs}))])
+                        w.writerow(COLUMNAS)
+                    w.writerow(fila_visita(radar.registro.canal, time.time() - vig.llegada, radar.registro.vetas))
             except Exception:
                 log.exception("No pude anotar la visita")
 
@@ -953,9 +972,11 @@ class Bot:
                     reponer_pendientes()
                 return
             registrar_visita()
+            fases.entrar(CANAL)
             for intento in range(3):
                 avisar(f"Vigilante: {'cosecha en' if vig.fase == COSECHAR else 'sigo buscando en'} el CH{destino}.")
                 if self.cambiar_canal(destino, avisar, run.stop.is_set):
+                    destino = self.canal_real or destino
                     vig.llego(destino, time.time())
                     radar.registro.vetas.clear()
                     radar.pendientes.clear()
@@ -974,6 +995,7 @@ class Bot:
                         vig.llegada = time.time()                # los 14 s de lectura cuentan desde que llegó
                         radar.ultimo_hover = float("-inf")
                     hito("cambié de canal")
+                    fases.entrar(LEER)
                     return
                 if run.stop.is_set():                        # lo frenaron: no se toca nada más
                     return
@@ -982,11 +1004,14 @@ class Bot:
                 destino = vig.proximo(time.time())
                 if destino is None:
                     break
+            fases.entrar(LEER)
             if not en_el_mundo():
                 avisar("No logré volver al mundo tras varios cambios de canal fallidos: freno para no dejarlo en el menú.")
                 self.parar("no pude volver al mundo tras un cambio de canal fallido")
 
         while not run.stop.wait(float(cfg.get("cada", 1.5))):
+            if fases.fase == LEER:
+                fases.entrar(LEER)                      # el bucle sigue girando: el reloj de «leer» se reinicia solo si se cuelga
             if not game_focused():
                 continue
             try:
@@ -1277,8 +1302,15 @@ class Bot:
             ok = Cambiador(cap, clic, self.tocar, avisar, time.sleep, cancelar=cancelar).cambiar(n)
         finally:
             self.vigia.cambiando_canal = False
+        self.canal_real = None
         if ok:
-            aprender_canal(cap(), n)
+            from core.canal import leer_canal
+            real = leer_canal(cap())                      # se lee ANTES de aprender: si no, el recorte se aprendería con el número equivocado
+            if real is not None and real != n:
+                avisar(f"Pedí el CH{n} pero el cartel dice CH{real}: me quedo con lo que dice el cartel.")
+                self.canal_real = real
+            else:
+                aprender_canal(cap(), n)
         return ok
 
     def parar(self, causa: str) -> None:
