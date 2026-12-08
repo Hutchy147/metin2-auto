@@ -675,13 +675,6 @@ class Minero:
             self._revisar_de_cerca()
         roca, motivo = self._apuntar()
         if roca is None:
-            if motivo in ("sin_veta", "no_es_veta") and self.max_gente_roca > 0:
-                v = vista.detectar(self.capturar())
-                total = len(v.mobs) + len(v.desconocidos)
-                if total >= self.max_gente_roca + 2:           # árbol y tumulto: la roca no se ve, pero el lugar está tomado
-                    self.avisar(f"No veo la roca y hay {total} personajes en pantalla: lo tomo como zona concurrida.")
-                    self._caso("zona_concurrida", gente=total)
-                    return "bloqueada"
             return motivo
         clics, resultado, recogidos, sin_confirmar, confirmado, reubicado = 0, None, 0, 0, False, 0
         gente = self._gente_alrededor(self.capturar(), roca)
