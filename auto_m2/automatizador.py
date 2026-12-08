@@ -1585,9 +1585,10 @@ def main() -> None:
     if vigia:
         vigia.bot = bot
         vigia.iniciar()
-    for key, mode_id in HOTKEYS.items():
-        keyboard.add_hotkey(key, lambda m=mode_id: game_focused() and bot.toggle(m))   # solo con el juego en foco
-    keyboard.add_hotkey(STOP_HOTKEY, lambda: game_focused() and bot.frenar())          # (Pause sigue global)
+    if cfg.get("teclas_modo", True):          # con false, el 0/7/8/9 no hacen nada (con dos clientes abiertos, las teclas del otro lo frenaban)
+        for key, mode_id in HOTKEYS.items():
+            keyboard.add_hotkey(key, lambda m=mode_id: game_focused() and bot.toggle(m))   # solo con el juego en foco
+        keyboard.add_hotkey(STOP_HOTKEY, lambda: game_focused() and bot.frenar())          # (Pause sigue global)
     cfg_guardia = cfg.get("guardia") if isinstance(cfg.get("guardia"), dict) else {}
     guardia = None
     if cfg_guardia.get("activo", True):
