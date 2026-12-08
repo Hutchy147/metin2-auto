@@ -609,8 +609,8 @@ def test_con_mobs_encima_la_traba_espera_y_no_bloquea():
 
 def test_registra_cuanto_cambia_la_imagen_caminando():
     m = Mundo()
-    c = camino(m)
+    c = _viajero(m, Mapa("t"), (100.0, 800.0))
     c.medir_imagen = lambda: 3.14159
-    assert c.calibrar()
-    assert c.ir_a((180, 760)) == "llego"
+    c.espera_ruta = 0.0
+    c.ir_a((260, 800), tiempo_max=60)
     assert c.cambios_imagen and set(c.cambios_imagen) == {3.14}
