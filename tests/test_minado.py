@@ -570,12 +570,12 @@ def test_si_el_minimapa_todavia_ve_la_veta_sigue_girando_mas_alla_del_maximo():
     assert m.minar() == "sin_veta" and len(pedidos) == 3
 
 
-def test_si_el_minimapa_tampoco_ve_la_veta_no_gasta_giros_de_rescate():
+def test_si_el_minimapa_tampoco_ve_la_veta_no_gasta_giros_ni_busca_con_el_mouse():
     j = Juego([])
     j.vivo = False
     pedidos = []
     m, _a = _minero(j, girar=pedidos.append, max_giros=1, giros_rescate=2, veta_en_minimapa=lambda: False, reposo=(5, 5))
-    assert m.minar() == "sin_veta" and len(pedidos) == 1
+    assert m.minar() == "sin_veta" and pedidos == []     # sin roca a la vista y ausente en el minimapa: se suelta ya
 
 
 def test_servo_avanza_con_w_hasta_tener_la_roca_cerca_y_no_hace_nada_si_esta_apagado():

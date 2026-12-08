@@ -400,7 +400,14 @@ class Minero:
         while True:
             if self.abortar():
                 return None, "abortado"
-            roca = self._roca_estable() or self._roca_cerca_de_lo_previsto() or self._buscar_con_mouse()
+            roca = self._roca_estable() or self._roca_cerca_de_lo_previsto()
+            if roca is None and self.veta_en_minimapa is not None and self.veta_en_minimapa() is False:
+                # sin roca a la vista y el minimapa ya no la muestra: se agotó (o se la llevaron). No se pierde tiempo con el mouse ni los giros.
+                self.evento("veta_ausente", n=giros)
+                self.avisar("La roca no está y el minimapa tampoco muestra la veta: ya no existe, sigo con otra.")
+                self._caso("sin_veta", donde="ausente_en_minimapa")
+                return None, "sin_veta"
+            roca = roca or self._buscar_con_mouse()
             if roca is None and self._girar(giros):             # un árbol o un mob la tapa: otro ángulo la destapa
                 giros += 1
                 continue
