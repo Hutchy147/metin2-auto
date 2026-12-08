@@ -88,3 +88,13 @@ def test_limpiar_sesiones_borra_las_revisadas_y_salta_la_que_esta_en_uso(tmp_pat
     monkeypatch.setattr("sys.argv", ["x", "--todo"])
     ls.main()
     assert not actual.exists()
+
+
+def test_nueva_sesion_poda_las_viejas_y_deja_las_ultimas(tmp_path):
+    from core.diario import nueva_sesion, podar_sesiones
+    for n in ("20260101_000000", "20260102_000000", "20260103_000000", "20260104_000000"):
+        (tmp_path / n / "casos").mkdir(parents=True)
+        (tmp_path / n / "casos" / "x.png").write_bytes(b"x")
+    assert podar_sesiones(str(tmp_path / "no_existe")) == 0
+    nueva_sesion(str(tmp_path), conservar=3)  # deja 2 viejas + la nueva
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["20260103_000000", "20260104_000000"]

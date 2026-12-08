@@ -5,13 +5,14 @@ Solo escribe en disco (no toca teclas ni mouse), nunca levanta y tiene tope de a
   - `veta(**fila)`: una fila por veta trabajada en `resumen.csv` (resultado, clics, fallos, giros…).
   - `linea(frame)`: un cuadro JPEG liviano de la sesión (en `linea/`), para ver cómo fue y no solo lo que falló.
 Cada sesión tiene su propia carpeta (ver `nueva_sesion`) y se borra entera una vez revisada
-(`python -m tools.limpiar_sesiones`): no hay rotación por cantidad, solo un tope grande de seguridad por si el
-bot queda prendido días. Un mismo motivo no se repite antes de `enfriar` segundos.
+(`python -m tools.limpiar_sesiones`); además, al abrir una sesión nueva se podan las más viejas y quedan las 8 últimas
+(`podar_sesiones`). Dentro de una sesión hay un tope de archivos por si el bot queda prendido días. Un mismo motivo no se repite antes de `enfriar` segundos.
 """
 import csv
 import json
 import logging
 import os
+import shutil
 import time
 from typing import Callable, Dict, Optional
 
@@ -103,8 +104,27 @@ class Diario:
                 pass
 
 
-def nueva_sesion(raiz: str, reloj: Callable[[], float] = time.time) -> Diario:
-    """Un Diario con carpeta propia: raiz/AAAAmmdd_HHMMSS/{casos, linea, resumen.csv}."""
+def podar_sesiones(raiz: str, conservar: int = 8) -> int:
+    """Borra las sesiones más viejas de `raiz` (carpetas AAAAmmdd_HHMMSS) y deja las `conservar` últimas.
+    Nunca levanta: si una carpeta no se puede borrar, sigue. Devuelve cuántas borró."""
+    try:
+        nombres = sorted(n for n in os.listdir(raiz) if os.path.isdir(os.path.join(raiz, n)))
+    except OSError:
+        return 0
+    borradas = 0
+    for n in nombres[:max(0, len(nombres) - conservar)]:
+        try:
+            shutil.rmtree(os.path.join(raiz, n))
+            borradas += 1
+        except OSError:
+            log.warning("No pude borrar la sesión vieja %s", n)
+    return borradas
+
+
+def nueva_sesion(raiz: str, reloj: Callable[[], float] = time.time, conservar: int = 8) -> Diario:
+    """Un Diario con carpeta propia: raiz/AAAAmmdd_HHMMSS/{casos, linea, resumen.csv}.
+    Antes poda las sesiones viejas: quedan las `conservar` últimas (la nueva no cuenta)."""
+    podar_sesiones(raiz, max(0, conservar - 1))
     base = os.path.join(raiz, time.strftime("%Y%m%d_%H%M%S", time.localtime(reloj())))
     return Diario(os.path.join(base, "casos"), resumen=os.path.join(base, "resumen.csv"),
                   linea=os.path.join(base, "linea"), reloj=reloj)
