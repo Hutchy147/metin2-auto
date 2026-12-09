@@ -31,6 +31,7 @@ class Config:
     adelanto: float = 0.0             # s extra de adelanto sobre el pez (ya se compensa solo la latencia medida de captura y clic)
     jitter: int = 1                   # px de variación del toque
     tecla_lanzar: str = "space"
+    atun_dorado: str = "abrir"        # qué hacer con la ventana del atún dorado: "abrir" (¡Cortarlo en dos!), "liberar" o "cebo"
     cebo_pez: bool = True             # si hay un pez pequeño en el inventario (abierto), se usa de cebo antes que la tecla (clic der. sobre él)
     tecla_cebo_alternas: Tuple[str, ...] = ()   # otras teclas con cebo (p. ej. ("f2",) con los peces pequeños pescados); se pasa a la siguiente si una no engancha
     tecla_cebo: str = "f1"            # tecla del acceso rápido donde Mateo deja el cebo; vacía = clic der. en `cebo` (inventario)
@@ -46,6 +47,7 @@ class Resultado:
     historial: List[Tuple[int, str]] = field(default_factory=list)
     golpes: List[int] = field(default_factory=list)       # golpes («Hit») de cada ronda
     capturas: int = 0                                     # peces que de verdad llegaron al inventario (solo si hay detector)
+    atunes: int = 0                                       # atunes dorados atendidos
     sin_pez: int = 0                                      # minijuegos completos donde el pez no vino
 
 
@@ -60,7 +62,8 @@ class Pescador:
                  capturado: Optional[Callable[[object], Optional[bool]]] = None,
                  seguir: Optional[Callable[[int, int], None]] = None,
                  pulsar: Optional[Callable[[], None]] = None,
-                 buscar_pez: Optional[Callable[[object], Optional[Tuple[int, int]]]] = None) -> None:
+                 buscar_pez: Optional[Callable[[object], Optional[Tuple[int, int]]]] = None,
+                 buscar_atun: Optional[Callable[[object, str], Optional[Tuple[int, int]]]] = None) -> None:
         self.ver, self.clic, self.clic_der, self.tecla = ver, clic, clic_der, tecla
         self.cebo, self.parado, self.cfg = cebo, parado, config or Config()
         self.dormir, self.reloj, self.rng, self.aviso = dormir, reloj, rng, aviso
@@ -73,6 +76,7 @@ class Pescador:
         self._fallos_seguidos = 0
         self._i_cebo = 0                  # índice de la tecla de cebo en uso
         self.buscar_pez = buscar_pez      # frame -> (x, y) del pez pequeño en el inventario, o None
+        self.buscar_atun = buscar_atun    # (frame, opción) -> (x, y) del botón de la ventana del atún dorado, o None
         self._con_pez = False             # esta ronda se usó un pez pequeño como cebo
         self._pez_descartado = False      # el clic derecho sobre el pez no enganchó: no se insiste
 
@@ -81,13 +85,30 @@ class Pescador:
         self.res.motivo_parada = motivo
         self.aviso(motivo)
 
+    def _atender_atun(self, frame=None) -> bool:
+        """Si está la ventana del atún dorado, hace clic en la opción configurada. True si la atendió."""
+        if self.buscar_atun is None:
+            return False
+        pos = self.buscar_atun(frame if frame is not None else self.ver(), self.cfg.atun_dorado)
+        if pos is None:
+            return False
+        self.clic(*pos)
+        self.res.atunes += 1
+        self.evento("atun_dorado", opcion=self.cfg.atun_dorado, pos=pos)
+        self.aviso(f"atún dorado: elegí «{self.cfg.atun_dorado}»")
+        self.dormir(1.5)                                   # la ventana tarda en cerrarse y el premio en llegar
+        return True
+
     def _esperar_ventana(self) -> bool:
         t0 = self.reloj()
         while self.reloj() - t0 < self.cfg.espera_ventana:
             if self.parado():
                 return False
-            if pesca.ventana_abierta(self.ver()):
+            f = self.ver()
+            if pesca.ventana_abierta(f):
                 return True
+            if self._atender_atun(f):                      # la ventana del atún tapa todo: se resuelve y se sigue esperando
+                t0 = self.reloj()
             self.dormir(0.15)
         return False
 
@@ -167,6 +188,7 @@ class Pescador:
         self.res.estado = COLOCAR
         if self.parado():
             return "parado"
+        self._atender_atun()                              # por si quedó abierta la ventana del atún de la ronda anterior
         self._con_pez = False
         pos_pez = None
         if self.cfg.cebo_pez and self.buscar_pez is not None and not self._pez_descartado:
@@ -201,6 +223,8 @@ class Pescador:
         self._sin_ventana = 0
         self.res.estado = MINIJUEGO
         ultimo, golpes = self._minijuego()
+        self.dormir(0.8)                                  # el atún dorado, si salió, pregunta justo al cerrarse el minijuego
+        self._atender_atun()
         self.res.estado = RESULTADO
         self.res.golpes.append(golpes)
         completo = golpes >= 3 or ultimo >= 2

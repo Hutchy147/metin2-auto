@@ -13,5 +13,5 @@
   "mapa": "templo_hwang",
   "control": {"activo": false},
   "radar": {"vigilante": true, "zoom_revision": false},
-  "pesca": {"tecla_cebo": "f1", "cebo_pez": true, "tecla_cebo_alternas": [], "cebo": [775, 294], "max_fallos": 6, "max_sin_ventana": 3, "espera_ventana": 6.0, "espera_cebo": 2.0, "pausa_ronda": 3.0, "enfriar_tras_golpe": 1.35}
+  "pesca": {"tecla_cebo": "f1", "cebo_pez": true, "atun_dorado": "abrir", "tecla_cebo_alternas": [], "cebo": [775, 294], "max_fallos": 6, "max_sin_ventana": 3, "espera_ventana": 6.0, "espera_cebo": 2.0, "pausa_ronda": 3.0, "enfriar_tras_golpe": 1.35}
 }

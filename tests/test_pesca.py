@@ -109,3 +109,26 @@ def test_el_pez_pequeno_se_encuentra_en_cualquier_slot_del_inventario():
 def test_en_las_capturas_vivas_sin_pez_pequeno_no_hay_falso_positivo():
     from core import inventario
     assert inventario.pez_pequeno(cv2.imread(str(FX / "vivo_sin_pez.png"))) is None
+
+
+def test_ventana_del_atun_dorado_se_detecta_y_se_elige_el_boton():
+    from core import atun
+    d = cv2.imread(str(FX / "atun_dorado_dialogo.png"))
+    assert atun.boton(d, "abrir") == (361, 150) or all(abs(a - b) <= 2 for a, b in zip(atun.boton(d, "abrir"), (361, 150)))
+    x1, y1 = atun.boton(d, "liberar")
+    x2, y2 = atun.boton(d, "cebo")
+    assert 25 <= (y2 - y1) <= 70 and atun.boton(d, "otra") is None
+
+
+def test_el_atun_dorado_no_depende_de_donde_aparezca_ni_da_falsos_positivos():
+    from core import atun
+    d = cv2.imread(str(FX / "atun_dorado_dialogo.png"))
+    bg = cv2.imread(str(FX / "vivo_sin_pez.png")).copy()
+    reg = bg[20:348, 40:762]
+    reg[:] = (reg * 0.35).astype(np.uint8)
+    m = cv2.cvtColor(d, cv2.COLOR_BGR2GRAY) > 150
+    reg[m] = d[m]
+    x, y = atun.boton(bg, "abrir")
+    assert abs(x - 401) <= 2 and abs(y - 170) <= 2          # el mismo botón desplazado (40, 20)
+    for n in ("vivo_sin_pez", "vivo_pez_rosa", "inventario_con_peces", "final_cerrada", "cuenta_1"):
+        assert atun.boton(cv2.imread(str(FX / f"{n}.png")), "abrir") is None, n

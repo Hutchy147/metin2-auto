@@ -286,3 +286,29 @@ def test_cebo_pez_apagado_no_mira_el_inventario(monkeypatch):
     p.buscar_pez = lambda f: (700, 300)
     p.ronda()
     assert s.clics_der == [] and s.teclas == ["f1", "space"]
+
+
+def test_atun_dorado_elige_la_opcion_configurada(monkeypatch):
+    s = Sim(monkeypatch, cuenta_final=2)
+    vistas = []
+    estado = {"hay": True}
+
+    def atun(frame, opcion):
+        vistas.append(opcion)
+        if estado["hay"]:
+            estado["hay"] = False                       # al hacer clic la ventana se cierra
+            return (401, 170)
+        return None
+    p = s.pescador()
+    p.buscar_atun = atun
+    assert p.ronda() == "acierto"
+    assert p.res.atunes == 1 and (401, 170) in s.clics and set(vistas) == {"abrir"}
+
+
+def test_atun_dorado_con_otra_opcion_y_si_tapa_la_pantalla_sigue_esperando(monkeypatch):
+    s = Sim(monkeypatch, cuenta_final=2)
+    vistas = []
+    p = s.pescador(atun_dorado="liberar")
+    p.buscar_atun = lambda f, o: (vistas.append(o), None)[1]
+    p.ronda()
+    assert set(vistas) == {"liberar"} and p.res.atunes == 0

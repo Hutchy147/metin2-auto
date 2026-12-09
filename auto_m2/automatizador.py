@@ -415,7 +415,7 @@ class Bot:
         base = Config()
         conf = Config(**{k: type(getattr(base, k))(cfg[k]) for k in
                          ("espera_ventana", "minijuego_max", "max_fallos", "max_sin_ventana", "entre_toques", "adelanto", "jitter",
-                          "tecla_cebo", "cebo_pez", "tecla_cebo_alternas", "enfriar_tras_golpe", "espera_cebo", "pausa_ronda")
+                          "tecla_cebo", "atun_dorado", "cebo_pez", "tecla_cebo_alternas", "enfriar_tras_golpe", "espera_cebo", "pausa_ronda")
                          if k in cfg})
 
         def en_juego(accion, x: int, y: int) -> None:
@@ -429,7 +429,7 @@ class Bot:
             else:
                 log.info("Pesca: clic descartado (ventana del juego %s, foco %s, parado %s)", d, game_focused(), run.stop.is_set())
 
-        from core import inventario
+        from core import atun, inventario
 
         def pez_en_inventario(frame):
             return inventario.pez_pequeno(frame)
@@ -471,7 +471,7 @@ class Bot:
         p = Pescador(ver=lambda: cap.capture(), clic=lambda x, y: en_juego(clic_rapido, x, y),
                      clic_der=lambda x, y: en_juego(clic_derecho, x, y), tecla=tecla, cebo=cebo,
                      parado=run.stop.is_set, config=conf, dormir=lambda s: run.stop.wait(s), aviso=aviso,
-                     evento=evento, caso=caso, seguir=seguir, pulsar=pulsar, buscar_pez=pez_en_inventario)
+                     evento=evento, caso=caso, seguir=seguir, pulsar=pulsar, buscar_pez=pez_en_inventario, buscar_atun=atun.boton)
         log.info("Pesca prendida · cebo: %s", f"tecla {conf.tecla_cebo.upper()}" if conf.tecla_cebo else f"clic der. en {cebo}")
         res = p.correr()
         log.info("Pesca terminó: %d rondas, %d aciertos, %d perdidas", res.rondas, res.aciertos, res.fallos)
