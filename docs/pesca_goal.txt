@@ -1,0 +1,20 @@
+Armar el modo 9 «Pesca» del bot metin2-auto (C:\dev\metin2-auto), hoy reservado (`Mode("Pesca","9",...,listo=False)` en auto_m2/automatizador.py:74). Leer docs/pesca.md y el README; seguir el estilo de core/minado.py, core/chat.py, core/fases.py. Español rioplatense; código como usa el repo.
+
+REGLA DURA: Claude no puede probar en vivo (el juego corre como admin). Se desarrolla contra el video y tests; Mateo prueba con Automatizador.bat + tecla 9. No inventar plantillas ni colores: medirlos en los cuadros.
+
+EVIDENCIA (video de Mateo: C:\Users\mateo\Videos\Metin2\2026-12-08 22-41-06.mp4, 640x480, 118 s, varios intentos con aciertos y fallos). Cuadros ya sacados en docs/evidencia_pesca/ (cuadros/f_NNN.jpg a 1 fps y mini_a.png; sacar más con ffmpeg a 4-10 fps donde haga falta). Observado:
+- Flujo de Mateo: clic der. en el Gusano del inventario (chat: «Has enganchado Gusano al anzuelo como cebo.») -> ESPACIO -> se abre la ventana «Pesca» (en pantalla ~x80-305, y45-245): agua azul, un círculo grande (blanco; se ve rosado/rojo en otros momentos), un aro rojo chico, la silueta oscura de un pez que nada, contador «n/3» con icono de pez arriba a la derecha y una barra de tiempo (amarilla, se pone roja al acabarse) abajo.
+- La meta: dar 3 toques al pez (0/3 -> 3/3). Un toque errado muestra «Miss» rojo. Si el tiempo se acaba o falla: chat «Perdiste el cebo.» y hay que poner otro cebo.
+- Sin medir todavía (hacerlo mirando los cuadros): qué significa el color del círculo (¿blanco = pez fuera, rosa = dentro?), si el aro rojo chico es la mira del mouse, trayectoria y velocidad del pez, cuántos segundos dura la barra, qué pasa al llegar a 3/3 (mensaje de captura, cómo se ve), dónde queda el Gusano en el inventario (se ve el contador 200).
+Si algo no se puede resolver con el video, listar exactamente qué captura extra pedirle a Mateo, pero dejar todo lo demás armado.
+
+ENTREGABLES:
+1. core/pesca.py puro y testeable: ventana «Pesca» presente (plantilla del marco/título), `pez(img)` -> (x,y) o None por contraste oscuro sobre azul dentro del área, contador n/3 (plantillas de dígitos), barra de tiempo, texto del chat por plantillas en core_templates/pesca/ (patrón core/chat.py). Deadlines por fase (core/fases.py).
+2. Máquina de estados: COLOCAR CEBO (clic der. en el Gusano del inventario, plantilla del ícono) -> LANZAR (ESPACIO) -> MINIJUEGO (seguir al pez y dar 3 toques con jitter humano: auto_m2/humano.py y mouse.py; el pez se mueve, predecir un poco su posición) -> RESULTADO por chat y contador -> repetir. Siempre apuntar a 3/3. Sin cebo: frenar y avisar.
+3. Integración: Mode listo=True, tecla 9 solo con el juego en foco, reusar guardia.py, vigia.py, revivir.py, core/diario.py (capturas/hora, aciertos y fallos). El personaje queda quieto.
+4. Seguridad: tope de fallos seguidos, tecla Pause de pánico, desconexión = parar, cada parada a paradas.log.
+5. Config opcional `pesca` (max_fallos, espera_ventana, cebo) en config.json y config.example.json.
+6. Tests con fixtures de los cuadros reales en tests/fixtures/pesca/ y máquina de estados con lector falso (acierto, Miss, tiempo agotado, sin cebo, foco perdido). Suite verde: `python -m pytest -q | tail -15`.
+7. README y docs/pesca.md al día; commit local por etapa, sin push.
+
+ALCANCE: no tocar el modo 7 ni el minimapa; un tema al costado se anota en una línea. Terminado = tests en verde, modo 9 selectable y una nota «qué probar en vivo» con pasos exactos para Mateo.
