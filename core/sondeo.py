@@ -23,7 +23,10 @@ from typing import Callable, List, Optional, Tuple
 Punto = Tuple[float, float]
 PREFIJOS_PELIGRO = ("portal",)
 MARGEN_PELIGRO = 12.0          # unidades que se guardan de un portal, al apuntar y por el camino
-MISMO_LUGAR = 3.0               # unidades: dos fallos tan juntos son el mismo choque
+MISMO_LUGAR = 12.0              # unidades (una celda): dos fallos tan juntos son el mismo choque (deslizarse por un muro no es movimiento)
+AVANCE_MIN = 12.0               # unidades que tiene que acercarse al destino para no contar como choque
+LATERAL = 10.0                  # unidades del paso al costado que se prueba antes de dar un choque por real
+TIEMPO_LATERAL = 10.0           # segundos máximos para cada tramo del desvío
 REPETIDOS_PARA_ESCAPAR = 2     # fallos repetidos en el mismo lugar antes de intentar liberarse
 MAX_ESCAPES = 4                # escapes seguidos sin llegar a ningún punto: se corta
 SALTO_TELEPORT = 45.0          # unidades de salto entre dos lecturas que no puede ser caminando
@@ -147,8 +150,11 @@ class Sondeo:
         self.avisar(f"Sondeo: {total} puntos por probar (grilla de {self.paso} u).")
         sin_pos = 0
         pos = self.camino._leer_estable()
-        ult, repet, reintentados = None, 0, set()
-        while pend and not self.abortar():
+        ult, repet, reintentados, diferidos, lado = None, 0, set(), [], 1
+        while (pend or diferidos) and not self.abortar():
+            if not pend:
+                pend, diferidos = diferidos, []          # al final se reintentan los que se saltearon
+                self.avisar(f"Sondeo: reintento {len(pend)} puntos salteados.")
             if pos is None:
                 sin_pos += 1
                 if sin_pos >= self.max_sin_posicion:
@@ -178,19 +184,33 @@ class Sondeo:
                                                "llego" if llego else r, round(self.reloj() - t0, 1), mobs])
             if fin is not None and not llego and r not in ("abortado", "sin_posicion"):
                 # Atasco: varios fallos seguidos desde el mismo lugar no son obstáculos nuevos, es el personaje clavado.
+                avance = math.hypot(pos[0] - destino[0], pos[1] - destino[1]) - math.hypot(fin[0] - destino[0], fin[1] - destino[1])
                 repet = repet + 1 if ult is not None and math.hypot(fin[0] - ult[0], fin[1] - ult[1]) <= MISMO_LUGAR else 0
                 ult = fin
                 if repet == 0:
+                    lado = -lado
+                    if avance < AVANCE_MIN and self._lateral(fin, destino, lado):
+                        self.avisar(f"Sondeo: en {tuple(fin)} era un enganche, no un muro: pasó de costado.")
+                        self.escapes = 0
+                        repet, ult = 0, None
+                        pos = self.camino._leer_estable() or fin
+                        self.mapa.visitar(int(pos[0]), int(pos[1]))
+                        self._estado(total, pos)
+                        continue
                     self._choque(fin, destino, r, mobs)
                 if destino not in reintentados and repet >= 1:
                     reintentados.add(destino)
-                    pend.append(destino)                     # se vuelve a probar más tarde, ya liberado
+                    diferidos.append(destino)                # se saltea y se prueba al final, ya liberado
                 self._retroceder(fin)                        # sale del choque y mide hacia dónde quedó mirando
                 if repet >= REPETIDOS_PARA_ESCAPAR:
                     self.escapes += 1
                     self.avisar(f"Sondeo: clavado en {tuple(fin)} ({repet + 1} fallos seguidos): intento liberarme ({self.escapes}).")
                     if self.escapes > MAX_ESCAPES:
                         return self._fin(total, fin, "atascado")
+                    cerca = [q for q in pend if math.hypot(q[0] - fin[0], q[1] - fin[1]) <= self.paso * 2]
+                    if cerca:                                # lo vecino casi seguro falla igual: se deja para el final
+                        diferidos.extend(cerca)
+                        pend = [q for q in pend if q not in cerca]
                     self._retroceder(fin, 2.2)
                     self.camino.liberar(8)
                     repet = 1                                # `ult` queda: si sigue ahí, no se anota otra vez
@@ -204,6 +224,24 @@ class Sondeo:
             pos = fin or self.camino._leer_estable()
             self._estado(total, pos)
         return self._fin(total, pos, "abortado" if self.abortar() else "terminado")
+
+    def _lateral(self, fin: Punto, destino: Punto, lado: int) -> bool:
+        """Se corre de costado y vuelve a apuntar al destino. Si llega, el choque era un enganche y no un muro."""
+        dx, dy = destino[0] - fin[0], destino[1] - fin[1]
+        L = math.hypot(dx, dy) or 1.0
+        lat = (fin[0] - dy / L * LATERAL * lado, fin[1] + dx / L * LATERAL * lado)
+        if pasa_por_peligro(self.mapa, fin, lat) or pasa_por_peligro(self.mapa, lat, destino):
+            return False
+        try:
+            self.camino._ir_directo(lat, self.tolerancia, TIEMPO_LATERAL)
+            self.camino.soltar_todo()
+            r = self.camino._ir_directo(destino, self.tolerancia, min(TIEMPO_LATERAL, self.tiempo_punto))
+            self.camino.soltar_todo()
+            self.camino.dormir(0.4)
+            f2 = self.camino._leer_estable()
+        except Exception:
+            return False
+        return f2 is not None and math.hypot(f2[0] - destino[0], f2[1] - destino[1]) <= self.tolerancia * 1.6
 
     def _retroceder(self, antes: Optional[Punto], segundos: float = 1.5) -> None:
         """Camina hacia atrás para salir del choque. Retroceder no gira al personaje, así que el movimiento da hacia dónde

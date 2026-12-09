@@ -50,6 +50,9 @@ class CaminoFalso:
     def soltar_todo(self):
         pass
 
+    def liberar(self, n):
+        pass
+
     def _mantener(self, teclas, seg):
         self.teclas.append((set(teclas), seg))
         if set(teclas) == {"s"}:
@@ -145,3 +148,30 @@ def test_tras_el_choque_el_rumbo_queda_medido_con_el_retroceso(tmp_path):
     s = S.Sondeo(cam, m, str(tmp_path), avisar=lambda t: None, paso=12)
     s.correr()
     assert abs(cam.rumbo) < 1e-6                                   # mira hacia +x (ángulo 0), medido del retroceso
+
+
+class CaminoEnganche(CaminoFalso):
+    """No pasa por x=30 salvo que antes se corra de costado (y distinto de 20): un enganche, no un muro."""
+    def _ir_directo(self, d, tol, tmax):
+        if abs(d[1] - 20.0) > 5 or abs(self.p[1] - 20.0) > 5:
+            self.p = (d[0], d[1])
+            return "llego"
+        return super()._ir_directo(d, tol, tmax)
+
+
+def test_el_choque_que_se_salva_de_costado_no_se_anota(tmp_path):
+    m = mapa_chico()
+    m.zonas.clear()
+    s = S.Sondeo(CaminoEnganche(), m, str(tmp_path), avisar=lambda t: None, paso=12)
+    s.correr()
+    assert s.choques < 3
+
+
+def test_los_vecinos_de_un_clavado_se_dejan_para_el_final_y_se_reintentan(tmp_path):
+    m = mapa_chico()
+    m.zonas.clear()
+    avisos = []
+    cam = CaminoFalso()
+    s = S.Sondeo(cam, m, str(tmp_path), avisar=avisos.append, paso=12)
+    s.correr()
+    assert any("reintento" in a for a in avisos)
