@@ -483,7 +483,8 @@ class Bot:
         if not self.vigia:
             log.warning("Sin vigía no puedo leer el minimapa")
             return
-        import cv2
+        import csv
+import cv2
         from pathlib import Path
         from auto_m2.mouse import mover
         from core.posicion import leer_posicion
@@ -1287,6 +1288,17 @@ class Bot:
                     return
             else:
                 avisar("No pude calibrar tras 5 intentos: probá en un lugar despejado.")
+                return
+            if scfg.get("zonas"):
+                import csv
+                from core.verificar_zonas import VerificadorZonas
+                hechas = []
+                for pv in scfg.get("zonas_previas", []) or []:
+                    rz = Path(BASE_DIR) / "mapas" / "sondeo" / pv / "zonas.csv"
+                    if rz.exists():
+                        with open(rz, newline="", encoding="utf-8") as fz:
+                            hechas += [(r["zona"], float(r["sx"]), float(r["sy"])) for r in csv.DictReader(fz)]
+                VerificadorZonas(camino, mapa, str(carpeta), avisar=avisar, abortar=parar, captura=captura, hechas=hechas).correr()
                 return
             s = Sondeo(camino, mapa, str(carpeta), avisar=avisar, abortar=parar, captura=captura,
                        hay_mobs=camino.hay_mobs, probados=previos, choques_previos=choques_prev, paso=int(scfg.get("paso", 12)), tiempo_punto=float(scfg.get("tiempo_punto", 25.0)))
