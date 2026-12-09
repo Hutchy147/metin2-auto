@@ -141,6 +141,11 @@ class VerificadorZonas:
                 continue
             t0 = self.reloj()
             r = self.camino.ir_a(a, 6.0, 60.0)
+            if r != "llego":                 # si arranca dentro de una zona dibujada, ir_a no sale: recta hasta el arranque
+                self.camino._ir_directo(a, 6.0, 25.0)
+                self.camino.soltar_todo()
+                p2 = self.camino._leer_estable()
+                r = "llego" if p2 is not None and math.hypot(p2[0] - a[0], p2[1] - a[1]) <= 9.0 else r
             if r != "llego":
                 sin_acceso += 1
                 self.resultados.setdefault(nombre, []).append((0.0, "sin_acceso"))
