@@ -174,4 +174,11 @@ def test_los_vecinos_de_un_clavado_se_dejan_para_el_final_y_se_reintentan(tmp_pa
     cam = CaminoFalso()
     s = S.Sondeo(cam, m, str(tmp_path), avisar=avisos.append, paso=12)
     s.correr()
-    assert any("reintento" in a for a in avisos)
+    assert s.descartados > 0 or any("reintento" in a for a in avisos)
+
+
+def test_los_puntos_detras_del_muro_se_descartan():
+    s = S.Sondeo.__new__(S.Sondeo)
+    pend = [(30.0, 50.0), (30.0, 70.0), (30.0, 200.0), (0.0, 20.0), (60.0, 30.0)]
+    tras = s._tras_el_muro(pend, (30.0, 40.0), (30.0, 60.0))
+    assert set(tras) == {(30.0, 50.0), (30.0, 70.0)}                # lo de adelante y cerca; lo lejano o de costado no

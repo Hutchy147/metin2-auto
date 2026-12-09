@@ -26,6 +26,7 @@ MARGEN_PELIGRO = 12.0          # unidades que se guardan de un portal, al apunta
 MISMO_LUGAR = 12.0              # unidades (una celda): dos fallos tan juntos son el mismo choque (deslizarse por un muro no es movimiento)
 AVANCE_MIN = 12.0               # unidades que tiene que acercarse al destino para no contar como choque
 LATERAL = 10.0                  # unidades del paso al costado que se prueba antes de dar un choque por real
+PROFUNDIDAD_MURO = 40.0         # unidades que se descartan detrás de un choque sin avance
 TIEMPO_LATERAL = 10.0           # segundos máximos para cada tramo del desvío
 REPETIDOS_PARA_ESCAPAR = 2     # fallos repetidos en el mismo lugar antes de intentar liberarse
 MAX_ESCAPES = 4                # escapes seguidos sin llegar a ningún punto: se corta
@@ -124,6 +125,7 @@ class Sondeo:
         self.hechos = 0
         self.choques = 0
         self.escapes = 0
+        self.descartados = 0
         self.motivo_fin = ""
         os.makedirs(carpeta, exist_ok=True)
 
@@ -198,6 +200,12 @@ class Sondeo:
                         self._estado(total, pos)
                         continue
                     self._choque(fin, destino, r, mobs)
+                if avance < AVANCE_MIN:
+                    tras = self._tras_el_muro(pend, fin, destino)
+                    if tras:
+                        pend = [q for q in pend if q not in tras]
+                        self.descartados += len(tras)
+                        self.avisar(f"Sondeo: {len(tras)} puntos quedan del otro lado del muro en {tuple(fin)}: los descarto.")
                 if destino not in reintentados and repet >= 1:
                     reintentados.add(destino)
                     diferidos.append(destino)                # se saltea y se prueba al final, ya liberado
@@ -224,6 +232,20 @@ class Sondeo:
             pos = fin or self.camino._leer_estable()
             self._estado(total, pos)
         return self._fin(total, pos, "abortado" if self.abortar() else "terminado")
+
+    def _tras_el_muro(self, pend: List[Punto], fin: Punto, destino: Punto) -> List[Punto]:
+        """Pendientes en el cono que empuja el personaje, hasta PROFUNDIDAD_MURO: están del otro lado del muro y probarlos
+        solo gasta escapes (el sondeo se quedaba empujando contra el mismo muro punto tras punto)."""
+        dx, dy = destino[0] - fin[0], destino[1] - fin[1]
+        L = math.hypot(dx, dy) or 1.0
+        dx, dy = dx / L, dy / L
+        out = []
+        for q in pend:
+            vx, vy = q[0] - fin[0], q[1] - fin[1]
+            d = math.hypot(vx, vy)
+            if 0 < d <= PROFUNDIDAD_MURO and (vx * dx + vy * dy) / d >= 0.8:
+                out.append(q)
+        return out
 
     def _lateral(self, fin: Punto, destino: Punto, lado: int) -> bool:
         """Se corre de costado y vuelve a apuntar al destino. Si llega, el choque era un enganche y no un muro."""
