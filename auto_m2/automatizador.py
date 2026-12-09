@@ -1048,8 +1048,17 @@ class Bot:
                         centro = Veta(id=-2, x=int(base[0]), y=int(base[1]), visto=ahora2, primero=ahora2,
                                       nombre="(punto medio)", exacta=True)
                         centro.solo_ir = True
-                        avisar(f"Entré al CH{destino}: voy al punto medio {tuple(base)} antes de leer el minimapa.")
-                        caminar_a(centro)
+                        pos_ini = None
+                        casa_ini = rev.a_pantalla(*CURSOR_CASA)
+                        if casa_ini and game_focused():
+                            mover(*casa_ini)                    # mouse sobre la flecha: así se lee la posición
+                            run.stop.wait(0.5)
+                            pos_ini = leer_posicion(cap.capture())
+                        if pos_ini and math.hypot(pos_ini[0] - base[0], pos_ini[1] - base[1]) <= llegada:
+                            avisar(f"Entré al CH{destino} y ya estoy en el punto medio {tuple(pos_ini)}: no camino ni calibro.")
+                        else:
+                            avisar(f"Entré al CH{destino}: voy al punto medio {tuple(base)} antes de leer el minimapa.")
+                            caminar_a(centro)
                         vig.llegada = time.time()                # los 14 s de lectura cuentan desde que llegó
                         radar.ultimo_hover = float("-inf")
                     hito("cambié de canal")
