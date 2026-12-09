@@ -73,3 +73,16 @@ def test_en_vivo_el_juego_es_800x600_y_las_coordenadas_vuelven_a_ese_tamano():
     assert pesca.ventana_abierta(vivo)
     cuenta = cv2.resize(cv2.imread(str(FX / "cuenta_2.png")), (800, 600), interpolation=cv2.INTER_CUBIC)
     assert pesca.contador(cuenta) == 2 and pesca.hit(cv2.resize(cv2.imread(str(FX / "final_hit1.png")), (800, 600)))
+
+
+def test_captura_en_vivo_la_linea_del_borde_no_es_un_pez():
+    """Regresión del 08/12 23:47: en vivo (800x600) la línea fina del marco del agua se leía como pez en (222, 92)."""
+    im = cv2.imread(str(FX / "vivo_sin_pez.png"))
+    assert pesca.ventana_abierta(im) and pesca.pez(im) is None
+
+
+def test_captura_en_vivo_pez_con_el_circulo_rosado():
+    im = cv2.imread(str(FX / "vivo_pez_rosa.png"))
+    p = pesca.pez(im)
+    assert p is not None and abs(p[0] - 220) <= 8 and abs(p[1] - 185) <= 8, p
+    assert pesca.circulo_blanco(im) is False                  # pez adentro = rosado

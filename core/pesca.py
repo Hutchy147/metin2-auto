@@ -12,6 +12,7 @@ import numpy as np
 AGUA = (88, 68, 286, 214)        # x0, y0, x1, y1 del agua sin la barra, el contador ni el NPC de la derecha
 CONTADOR = (148, 0, 198, 25)     # parte del área (relativa al agua) tapada por el cartel «n/3»
 AREA_PEZ = (40, 600)             # px de la silueta
+LADO_PEZ = (4, 45)                # lado mayor y menor admitidos de la caja del pez (la línea fina del borde del agua mide ~200×3)
 
 BASE = (640, 480)                 # resolución en la que se midió todo (el video de OBS salió reducido; el juego corre a 800x600)
 
@@ -35,9 +36,12 @@ def pez(frame: np.ndarray) -> Optional[Tuple[int, int]]:
     m = ((sub[..., 0] < 150) & (sub[..., 1] < 110) & (sub[..., 2] < 90)).astype(np.uint8)
     cx0, cy0, cx1, cy1 = CONTADOR
     m[cy0:cy1, cx0:cx1] = 0
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))     # borra las líneas finas del marco del agua (si no, el pez pegado a ellas se funde)
     m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
     n, _l, st, c = cv2.connectedComponentsWithStats(m)
-    cand = [(int(st[i, 4]), i) for i in range(1, n) if AREA_PEZ[0] <= st[i, 4] <= AREA_PEZ[1]]
+    cand = [(int(st[i, 4]), i) for i in range(1, n) if AREA_PEZ[0] <= st[i, 4] <= AREA_PEZ[1]
+            and LADO_PEZ[0] <= min(st[i, 2], st[i, 3]) and max(st[i, 2], st[i, 3]) <= LADO_PEZ[1]
+            and max(st[i, 2], st[i, 3]) <= 4 * min(st[i, 2], st[i, 3])]
     if not cand:
         return None
     _a, i = max(cand)
