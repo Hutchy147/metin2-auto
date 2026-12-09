@@ -45,3 +45,10 @@ def test_contador_en_cuadros_reales():
 def test_sin_ventana_no_hay_contador_ni_barra():
     im = np.zeros((480, 640, 3), np.uint8)
     assert not pesca.ventana_abierta(im) and pesca.contador(im) is None and pesca.barra(im) is None
+
+
+def test_hit_amarillo_en_cuadros_reales():
+    assert not pesca.hit(cv2.imread(str(FX / "cuenta_0.png")))
+    assert pesca.hit(cv2.imread(str(FX / "cuenta_1.png")))
+    assert pesca.hit(cv2.imread(str(FX / "cuenta_2.png")))
+    assert not pesca.hit(np.zeros((480, 640, 3), np.uint8))

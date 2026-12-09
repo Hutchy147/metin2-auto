@@ -98,3 +98,14 @@ def barra(frame: np.ndarray) -> Optional[Tuple[float, bool]]:
     roja = (sub[..., 2] > 150) & (sub[..., 1] < 80) & (sub[..., 0] < 80)
     lleno = (amar | roja).mean(axis=0) > 0.5
     return float(lleno.mean()), bool(roja.sum() > amar.sum())
+
+
+def hit(frame: np.ndarray) -> bool:
+    """True si se ve el «Hit» amarillo que aparece sobre el pez al acertar (100–137 px amarillos; 0 en el resto de los cuadros)."""
+    if not ventana_abierta(frame):
+        return False
+    x0, y0, x1, y1 = AGUA
+    sub = frame[y0:y1, x0:x1].astype(np.int16)
+    cx0, cy0, cx1, cy1 = CONTADOR
+    sub[cy0:cy1, cx0:cx1] = 0
+    return int(((sub[..., 2] > 220) & (sub[..., 1] > 190) & (sub[..., 0] < 90)).sum()) > 40

@@ -402,6 +402,7 @@ class Bot:
 
     def _pesca_loop(self, run: Run) -> None:
         """Modo Pesca: core/pescador.py con la pantalla, el mouse y el teclado reales. Sin foco no toca nada."""
+        from pathlib import Path
         if not self.vigia:
             log.warning("Sin vigía no puedo leer la pantalla")
             return
@@ -434,9 +435,22 @@ class Bot:
         def aviso(t: str) -> None:
             log.info("Pesca: %s", t)
 
+        from core.diario import nueva_sesion
+        diario = nueva_sesion(str(Path(BASE_DIR) / "pesca" / "sesiones")) if cfg.get("diario", True) else None
+        self._diario_actual = diario
+
+        def caso(motivo: str, frame, **ctx) -> None:
+            if diario:
+                diario.caso(motivo, frame, **ctx)
+
+        def evento(nombre: str, **datos) -> None:
+            if diario:
+                diario.evento(nombre, **datos)
+
         p = Pescador(ver=lambda: cap.capture(), clic=lambda x, y: en_juego(clic_rapido, x, y),
                      clic_der=lambda x, y: en_juego(clic_derecho, x, y), tecla=tecla, cebo=cebo,
-                     parado=run.stop.is_set, config=conf, dormir=lambda s: run.stop.wait(s), aviso=aviso)
+                     parado=run.stop.is_set, config=conf, dormir=lambda s: run.stop.wait(s), aviso=aviso,
+                     evento=evento, caso=caso)
         log.info("Pesca prendida · cebo en %s", cebo)
         res = p.correr()
         log.info("Pesca terminó: %d rondas, %d aciertos, %d perdidas", res.rondas, res.aciertos, res.fallos)

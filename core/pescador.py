@@ -36,6 +36,7 @@ class Resultado:
     fallos: int = 0
     motivo_parada: Optional[str] = None
     historial: List[Tuple[int, str]] = field(default_factory=list)
+    golpes: List[int] = field(default_factory=list)       # golpes («Hit») de cada ronda
 
 
 class Pescador:
@@ -43,10 +44,14 @@ class Pescador:
                  clic_der: Callable[[int, int], None], tecla: Callable[[str], None],
                  cebo: Tuple[int, int], parado: Callable[[], bool], config: Optional[Config] = None,
                  dormir: Callable[[float], None] = time.sleep, reloj: Callable[[], float] = time.monotonic,
-                 rng=random, aviso: Callable[[str], None] = lambda _m: None) -> None:
+                 rng=random, aviso: Callable[[str], None] = lambda _m: None,
+                 evento: Callable[..., None] = lambda *_a, **_k: None,
+                 caso: Callable[..., None] = lambda *_a, **_k: None) -> None:
         self.ver, self.clic, self.clic_der, self.tecla = ver, clic, clic_der, tecla
         self.cebo, self.parado, self.cfg = cebo, parado, config or Config()
         self.dormir, self.reloj, self.rng, self.aviso = dormir, reloj, rng, aviso
+        self.evento, self.caso = evento, caso                  # diario: evento(nombre, **datos) y caso(motivo, frame)
+        self.ultimo_frame = None
         self.res = Resultado()
         self._sin_ventana = 0
         self._fallos_seguidos = 0
@@ -66,10 +71,11 @@ class Pescador:
             self.dormir(0.15)
         return False
 
-    def _minijuego(self) -> int:
-        """Juega hasta que la ventana cierra o vence el tiempo. Devuelve el último contador visto."""
+    def _minijuego(self) -> Tuple[int, int]:
+        """Juega hasta que la ventana cierra o vence el tiempo. Devuelve (último contador visto, golpes «Hit» vistos)."""
         cfg = self.cfg
         t0, ultimo_toque, ultimo = self.reloj(), -1e9, 0
+        golpes, hit_antes = 0, False                          # golpes = subidas del «Hit» amarillo (el 3.º cierra la ventana sin verse el 3/3)
         previo: Optional[Tuple[int, int, float]] = None      # (x, y, t) del pez en el cuadro anterior
         vx = vy = 0.0                                         # velocidad suavizada del pez (px/s)
         lat_clic = 0.03                                       # s que tarda el clic en llegar (se mide)
@@ -77,6 +83,7 @@ class Pescador:
         while self.reloj() - t0 < cfg.minijuego_max and not self.parado():
             antes = self.reloj()
             f = self.ver()
+            self.ultimo_frame = f
             ahora = self.reloj()
             t_cuadro = (antes + ahora) / 2                    # el cuadro muestra el pez a mitad de la captura
             if not pesca.ventana_abierta(f):
@@ -89,6 +96,10 @@ class Pescador:
             n = pesca.contador(f)
             if n is not None:
                 ultimo = max(ultimo, n)
+            h = pesca.hit(f)
+            if h and not hit_antes:
+                golpes += 1
+            hit_antes = h
             p = pesca.pez(f)
             dentro = pesca.circulo_blanco(f) is False
             if p is not None:
@@ -109,7 +120,7 @@ class Pescador:
                     self.clic(x, y)
                     ultimo_toque = self.reloj()
                     lat_clic = 0.5 * lat_clic + 0.5 * (ultimo_toque - c0)
-        return ultimo
+        return ultimo, golpes
 
     # -- una ronda ------------------------------------------------------------
     def ronda(self) -> str:
@@ -129,9 +140,10 @@ class Pescador:
             return "sin_ventana"
         self._sin_ventana = 0
         self.res.estado = MINIJUEGO
-        ultimo = self._minijuego()
+        ultimo, golpes = self._minijuego()
         self.res.estado = RESULTADO
-        return "acierto" if ultimo >= 2 else "fallo"
+        self.res.golpes.append(golpes)
+        return "acierto" if (golpes >= 3 or ultimo >= 2) else "fallo"
 
     def correr(self) -> Resultado:
         """Rondas hasta que lo frenen o se corte por seguridad."""
@@ -141,6 +153,9 @@ class Pescador:
                 break
             self.res.rondas += 1
             self.res.historial.append((self.res.rondas, r))
+            self.evento("ronda", numero=self.res.rondas, resultado=r, golpes=(self.res.golpes[-1] if self.res.golpes else 0))
+            if r == "sin_ventana":
+                self.caso("pesca_sin_ventana", self.ultimo_frame, ronda=self.res.rondas)
             if r == "acierto":
                 self.res.aciertos += 1
                 self._fallos_seguidos = 0

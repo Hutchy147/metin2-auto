@@ -29,7 +29,7 @@ Centro del círculo ≈ (192,152), radio ≈ 50–60. **Rosado** cuando el pez e
 
 ## 5. Estado del modo 9 (08/12/2026)
 Hecho: `core/pesca.py` (pez, círculo, ventana, contador 0–2, barra), `core/pescador.py` (máquina de estados con E/S inyectada), `auto_m2/mouse.clic_rapido`, modo 9 armado (`Mode.pesca`, `_pesca_loop`, guardia de foco), config `pesca`, 365+ tests en verde. Velocidad: el lector tarda <1 ms por cuadro; el clic rápido ~40 ms; la puntería apunta a dónde va a estar el pez cuando cae el clic (velocidad suavizada + latencia medida de captura y clic).
-Medido pero sin usar: al acertar aparece «Hit» amarillo y la barra de tiempo se vacía (no es por pez: se reinicia).
+Al acertar aparece «Hit» amarillo (100–137 px amarillos, 0 en el resto: `pesca.hit`) y la barra de tiempo se vacía. La máquina cuenta las subidas del «Hit»: 3 golpes = acierto aunque el «3/3» no se vea; el diario (`pesca/sesiones/`) guarda un evento por ronda y un caso con captura por cada lanzamiento sin ventana; cada parada queda en `paradas.log` vía `Bot.parar`.
 **Sin resolver con el video (pedirle a Mateo):** (1) un acierto completo con el «3/3» y el mensaje de captura (el video nunca llegó al 3: hoy «acierto» = la ventana cierra con el contador ≥2); (2) cuál slot del inventario es el Gusano (se usó (620,235) por el tooltip del cuadro; confirmar); (3) los textos del chat quedaron sin plantillas porque el video está comprimido: sacar una captura PNG del chat con «Perdiste el cebo.» si se quiere detectar la pérdida de cebo.
 
 ### Qué probar en vivo (Mateo)

@@ -17,6 +17,8 @@ class Sim:
         monkeypatch.setattr(pesca, "contador", lambda f: self.n() if self.abierta() else None)
         monkeypatch.setattr(pesca, "pez", lambda f: (150 + int(self.t * 10), 120) if self.hay_pez else None)
         monkeypatch.setattr(pesca, "circulo_blanco", lambda f: not self.pez_dentro)
+        self.golpe = lambda: False
+        monkeypatch.setattr(pesca, "hit", lambda f: self.golpe())
 
     def abierta(self):
         return self.lanzado_en is not None and self.abre_en <= self.t - self.lanzado_en < self.abre_en + self.dura
@@ -106,3 +108,36 @@ def test_apunta_adelante_del_pez_en_movimiento(monkeypatch):
     x, t = s.clics[-1][0], s.t_clics[-1]
     # el clic cae ~30 ms después de registrarse: debe apuntar a donde el pez está cuando cae, no al cuadro viejo
     assert abs(x - (100 + (t + 0.03) * 100)) < 8, (x, t)
+
+
+def test_tres_golpes_son_acierto_aunque_no_se_vea_el_3_de_3(monkeypatch):
+    s = Sim(monkeypatch, cuenta_final=0, dura=6.0)
+    s.golpe = lambda: int((s.t - s.lanzado_en) * 5) % 5 == 0       # pulsos del «Hit»: sube y baja varias veces
+    p = s.pescador()
+    assert p.ronda() == "acierto" and p.res.golpes[-1] >= 3
+
+
+def test_tiempo_agotado_corta_aunque_la_ventana_siga_abierta(monkeypatch):
+    s = Sim(monkeypatch, dura=999.0, cuenta_final=0)
+    s.pez_dentro = False                                          # nunca toca nada
+    p = s.pescador(minijuego_max=5.0)
+    assert p.ronda() == "fallo" and s.t < 20
+
+
+def test_foco_perdido_en_pleno_minijuego_frena_sin_mas_clics(monkeypatch):
+    s = Sim(monkeypatch, dura=30.0)
+    p = s.pescador()
+    p.parado = lambda: len(s.clics) >= 1                          # la guardia frena apenas hubo un clic
+    p.ronda()
+    assert len(s.clics) == 1
+
+
+def test_el_diario_recibe_eventos_y_casos(monkeypatch):
+    s = Sim(monkeypatch, abre_en=999.0)
+    ev, cs = [], []
+    p = s.pescador(max_sin_ventana=1, espera_ventana=1.0)
+    p.evento = lambda n, **d: ev.append((n, d))
+    p.caso = lambda m, f, **c: cs.append(m)
+    p.correr()
+    assert ev and ev[0][0] == "ronda" and ev[0][1]["resultado"] == "sin_ventana"
+    assert cs == ["pesca_sin_ventana"]
