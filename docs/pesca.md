@@ -26,3 +26,16 @@ Botín: peces vivos (hay que "matarlos" con clic der. en el inventario: muere / 
 
 ### Círculo = pez adentro (medido sobre 27 cuadros, 08/12)
 Centro del círculo ≈ (192,152), radio ≈ 50–60. **Rosado** cuando el pez está dentro (distancia 5–60 al centro); **blanco** cuando está afuera (68–98). Regla para el bot: tocar al pez solo mientras el círculo está rosado y el mouse está sobre el pez; un toque fuera da «Miss». Falta medir la mira roja (el umbral R>170,G<70,B<90 solo la detectó en 2 de 27 cuadros) y qué cuenta como acierto (¿hace falta que el pez esté dentro?).
+
+## 5. Estado del modo 9 (08/12/2026)
+Hecho: `core/pesca.py` (pez, círculo, ventana, contador 0–2, barra), `core/pescador.py` (máquina de estados con E/S inyectada), `auto_m2/mouse.clic_rapido`, modo 9 armado (`Mode.pesca`, `_pesca_loop`, guardia de foco), config `pesca`, 365+ tests en verde. Velocidad: el lector tarda <1 ms por cuadro; el clic rápido ~40 ms; la puntería apunta a dónde va a estar el pez cuando cae el clic (velocidad suavizada + latencia medida de captura y clic).
+Medido pero sin usar: al acertar aparece «Hit» amarillo y la barra de tiempo se vacía (no es por pez: se reinicia).
+**Sin resolver con el video (pedirle a Mateo):** (1) un acierto completo con el «3/3» y el mensaje de captura (el video nunca llegó al 3: hoy «acierto» = la ventana cierra con el contador ≥2); (2) cuál slot del inventario es el Gusano (se usó (620,235) por el tooltip del cuadro; confirmar); (3) los textos del chat quedaron sin plantillas porque el video está comprimido: sacar una captura PNG del chat con «Perdiste el cebo.» si se quiere detectar la pérdida de cebo.
+
+### Qué probar en vivo (Mateo)
+1. Reabrir `Automatizador.bat` (admin). Parate frente al agua con la caña equipada y el cebo en el inventario, inventario abierto y visible.
+2. Apretá `9` con el juego en foco. Mirá el log (`automatizador.log`, líneas «Pesca:»).
+3. Primero: ¿hace el clic derecho en el Gusano correcto? Si no, ajustá `pesca.cebo` en `config.json` ([x, y] en píxeles del juego).
+4. ¿Lanza con ESPACIO y abre la ventana? ¿Toca al pez solo con el círculo rosado? Contá aciertos vs «Miss».
+5. Probá quedarte sin cebo: tiene que frenar a los 3 lanzamientos sin ventana (y anotarlo en `paradas.log`). `Pause` = pánico.
+6. Si falla el trackeo, mandá un video corto (Win+Alt+R) del intento y ajusto `jitter`, `entre_toques` y `adelanto`.

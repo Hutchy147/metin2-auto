@@ -1,0 +1,108 @@
+import random
+
+from core import pesca
+from core.pescador import Config, Pescador
+
+
+class Sim:
+    """Pantalla falsa con reloj propio: la ventana abre `abre_en` s después del ESPACIO y cierra tras `dura` s."""
+
+    def __init__(self, monkeypatch, abre_en=1.0, dura=4.0, cuenta_final=3, pez_dentro=True, hay_pez=True):
+        self.t = 0.0
+        self.lanzado_en = None
+        self.abre_en, self.dura, self.cuenta_final = abre_en, dura, cuenta_final
+        self.pez_dentro, self.hay_pez = pez_dentro, hay_pez
+        self.clics, self.clics_der, self.teclas, self.t_clics = [], [], [], []
+        monkeypatch.setattr(pesca, "ventana_abierta", lambda f: self.abierta())
+        monkeypatch.setattr(pesca, "contador", lambda f: self.n() if self.abierta() else None)
+        monkeypatch.setattr(pesca, "pez", lambda f: (150 + int(self.t * 10), 120) if self.hay_pez else None)
+        monkeypatch.setattr(pesca, "circulo_blanco", lambda f: not self.pez_dentro)
+
+    def abierta(self):
+        return self.lanzado_en is not None and self.abre_en <= self.t - self.lanzado_en < self.abre_en + self.dura
+
+    def n(self):
+        frac = (self.t - self.lanzado_en - self.abre_en) / self.dura
+        return min(self.cuenta_final, int(frac * (self.cuenta_final + 1)))
+
+    def ver(self):
+        self.t += 0.03                                  # lo que tarda una captura
+        return object()
+
+    def dormir(self, s):
+        self.t += s
+
+    def tecla(self, k):
+        self.teclas.append(k)
+        self.lanzado_en = self.t
+
+    def pescador(self, **cfg):
+        return Pescador(ver=self.ver, clic=lambda x, y: (self.clics.append((x, y)), self.t_clics.append(self.t), self.dormir(0.03)),
+                        clic_der=lambda x, y: self.clics_der.append((x, y)), tecla=self.tecla, cebo=(620, 235),
+                        parado=lambda: False, config=Config(**cfg), dormir=self.dormir, reloj=lambda: self.t,
+                        rng=random.Random(1))
+
+
+def test_ronda_con_acierto(monkeypatch):
+    s = Sim(monkeypatch, cuenta_final=2)
+    assert s.pescador().ronda() == "acierto"
+    assert s.clics_der == [(620, 235)] and s.teclas == ["space"]
+    assert s.clics                                    # tocó al pez
+
+
+def test_no_toca_si_el_pez_esta_afuera_del_circulo(monkeypatch):
+    s = Sim(monkeypatch, pez_dentro=False)
+    s.pescador().ronda()
+    assert s.clics == []
+
+
+def test_ronda_perdida_si_el_contador_no_llega(monkeypatch):
+    s = Sim(monkeypatch, cuenta_final=0)
+    assert s.pescador().ronda() == "fallo"
+
+
+def test_sin_ventana_frena_por_seguridad(monkeypatch):
+    s = Sim(monkeypatch, abre_en=999.0)
+    p = s.pescador(max_sin_ventana=3, espera_ventana=2.0)
+    p.parado = lambda: len(p.res.historial) >= 10
+    r = p.correr()
+    assert r.rondas == 3 and "sin ventana" in (r.motivo_parada or "")
+
+
+def test_fallos_seguidos_frenan(monkeypatch):
+    s = Sim(monkeypatch, cuenta_final=0)
+    p = s.pescador(max_fallos=2)
+    p.parado = lambda: p.res.rondas >= 10
+    r = p.correr()
+    assert r.fallos == 2 and "perdidas seguidas" in (r.motivo_parada or "")
+
+
+def test_un_acierto_corta_la_racha_de_fallos(monkeypatch):
+    s = Sim(monkeypatch, cuenta_final=2)
+    p = s.pescador(max_fallos=2)
+    p.parado = lambda: p.res.rondas >= 4
+    r = p.correr()
+    assert r.aciertos == 4 and r.motivo_parada is None
+
+
+def test_parado_corta_en_cualquier_punto(monkeypatch):
+    s = Sim(monkeypatch)
+    p = s.pescador()
+    p.parado = lambda: True
+    assert p.ronda() == "parado" and s.teclas == []
+
+
+def test_sin_pez_visible_no_hace_clics(monkeypatch):
+    s = Sim(monkeypatch, hay_pez=False)
+    s.pescador().ronda()
+    assert s.clics == []
+
+
+def test_apunta_adelante_del_pez_en_movimiento(monkeypatch):
+    s = Sim(monkeypatch, cuenta_final=2)
+    monkeypatch.setattr(pesca, "pez", lambda f: (100 + int(s.t * 100), 120))   # 100 px/s hacia la derecha
+    s.pescador(jitter=0).ronda()
+    assert len(s.clics) >= 2
+    x, t = s.clics[-1][0], s.t_clics[-1]
+    # el clic cae ~30 ms después de registrarse: debe apuntar a donde el pez está cuando cae, no al cuadro viejo
+    assert abs(x - (100 + (t + 0.03) * 100)) < 8, (x, t)

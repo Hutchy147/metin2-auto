@@ -29,11 +29,21 @@ def test_cambiar_de_modo_mata_la_corrida_anterior(bot, monkeypatch):
     assert bot.active == auto.MODES["exp"].name
 
 
-def test_las_secciones_sin_armar_no_hacen_nada_ni_frenan_lo_que_anda(bot):
+def test_las_secciones_sin_armar_no_hacen_nada_ni_frenan_lo_que_anda(bot, monkeypatch):
+    monkeypatch.setitem(auto.MODES, "reservado", auto.Mode("Reservado", "6", "", zps=(1,), jitter=(1, 1), listo=False))
     bot.toggle("exp")
-    assert not auto.MODES["pesca"].listo
-    bot.toggle("pesca")
+    bot.toggle("reservado")
     assert bot.active == auto.MODES["exp"].name
+
+
+def test_pesca_esta_armada_y_corre_su_bucle_sin_atacar(bot, monkeypatch):
+    llamado = []
+    monkeypatch.setattr(bot, "_pesca_loop", lambda run: llamado.append(run.mode.name))
+    monkeypatch.setattr(bot, "_attack_loop", lambda run: llamado.append("ataque"))
+    assert auto.MODES["pesca"].listo and auto.MODES["pesca"].pesca
+    bot.toggle("pesca")
+    time.sleep(0.2)
+    assert llamado == ["Pesca"]
 
 
 @pytest.mark.parametrize("modo,esperado", [("mapear", "mapeo"), ("explorar", "explorar"), ("radar", "radar")])

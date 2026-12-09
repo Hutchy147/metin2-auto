@@ -34,3 +34,14 @@ def test_la_mira_roja_no_es_pez():
 def test_circulo_devuelve_bool_o_none():
     assert pesca.circulo_blanco(None) is None
     assert isinstance(pesca.circulo_blanco(_img("032")), bool)
+
+
+def test_contador_en_cuadros_reales():
+    for n in (0, 1, 2):
+        im = cv2.imread(str(FX / f"cuenta_{n}.png"))
+        assert pesca.ventana_abierta(im) and pesca.contador(im) == n
+
+
+def test_sin_ventana_no_hay_contador_ni_barra():
+    im = np.zeros((480, 640, 3), np.uint8)
+    assert not pesca.ventana_abierta(im) and pesca.contador(im) is None and pesca.barra(im) is None

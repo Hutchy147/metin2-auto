@@ -1,0 +1,157 @@
+"""Máquina de estados de la pesca (modo 9). Pura: la pantalla, el mouse, el teclado y el reloj se inyectan.
+
+Ronda: COLOCAR CEBO (clic der. en el Gusano) -> LANZAR (ESPACIO) -> ESPERAR la ventana «Pesca» -> MINIJUEGO
+(3 toques al pez, solo con el círculo rosado = pez adentro) -> RESULTADO -> otra ronda.
+Lo que se sabe y lo que no (docs/pesca.md §4): el contador «n/3» sube con cada acierto y el 3 cierra la ventana (nunca se
+vio el «3/3» en el video); si se acaba el tiempo se pierde el cebo. Por eso «acierto» = la ventana cerró con el
+contador en 2 o más; sin ventana tras lanzar varias veces seguidas = sin cebo (o no hay agua adelante): frena.
+"""
+import random
+import time
+from dataclasses import dataclass, field
+from typing import Callable, List, Optional, Tuple
+
+from core import pesca
+
+COLOCAR, LANZAR, ESPERAR, MINIJUEGO, RESULTADO = "colocar", "lanzar", "esperar", "minijuego", "resultado"
+
+
+@dataclass
+class Config:
+    espera_ventana: float = 6.0       # s desde ESPACIO hasta que debe aparecer la ventana
+    minijuego_max: float = 18.0       # s (el juego da 15)
+    max_fallos: int = 6               # rondas perdidas seguidas antes de frenar
+    max_sin_ventana: int = 3          # lanzamientos seguidos sin que aparezca la ventana: sin cebo / sin agua
+    entre_toques: float = 0.30        # s mínimos entre dos toques (el contador tarda en actualizar)
+    adelanto: float = 0.0             # s extra de adelanto sobre el pez (ya se compensa solo la latencia medida de captura y clic)
+    jitter: int = 1                   # px de variación del toque
+    tecla_lanzar: str = "space"
+
+
+@dataclass
+class Resultado:
+    estado: str = ""
+    rondas: int = 0
+    aciertos: int = 0
+    fallos: int = 0
+    motivo_parada: Optional[str] = None
+    historial: List[Tuple[int, str]] = field(default_factory=list)
+
+
+class Pescador:
+    def __init__(self, *, ver: Callable[[], object], clic: Callable[[int, int], None],
+                 clic_der: Callable[[int, int], None], tecla: Callable[[str], None],
+                 cebo: Tuple[int, int], parado: Callable[[], bool], config: Optional[Config] = None,
+                 dormir: Callable[[float], None] = time.sleep, reloj: Callable[[], float] = time.monotonic,
+                 rng=random, aviso: Callable[[str], None] = lambda _m: None) -> None:
+        self.ver, self.clic, self.clic_der, self.tecla = ver, clic, clic_der, tecla
+        self.cebo, self.parado, self.cfg = cebo, parado, config or Config()
+        self.dormir, self.reloj, self.rng, self.aviso = dormir, reloj, rng, aviso
+        self.res = Resultado()
+        self._sin_ventana = 0
+        self._fallos_seguidos = 0
+
+    # -- piezas --------------------------------------------------------------
+    def _parar(self, motivo: str) -> None:
+        self.res.motivo_parada = motivo
+        self.aviso(motivo)
+
+    def _esperar_ventana(self) -> bool:
+        t0 = self.reloj()
+        while self.reloj() - t0 < self.cfg.espera_ventana:
+            if self.parado():
+                return False
+            if pesca.ventana_abierta(self.ver()):
+                return True
+            self.dormir(0.15)
+        return False
+
+    def _minijuego(self) -> int:
+        """Juega hasta que la ventana cierra o vence el tiempo. Devuelve el último contador visto."""
+        cfg = self.cfg
+        t0, ultimo_toque, ultimo = self.reloj(), -1e9, 0
+        previo: Optional[Tuple[int, int, float]] = None      # (x, y, t) del pez en el cuadro anterior
+        vx = vy = 0.0                                         # velocidad suavizada del pez (px/s)
+        lat_clic = 0.03                                       # s que tarda el clic en llegar (se mide)
+        sin_ventana = 0
+        while self.reloj() - t0 < cfg.minijuego_max and not self.parado():
+            antes = self.reloj()
+            f = self.ver()
+            ahora = self.reloj()
+            t_cuadro = (antes + ahora) / 2                    # el cuadro muestra el pez a mitad de la captura
+            if not pesca.ventana_abierta(f):
+                sin_ventana += 1
+                if sin_ventana >= 3:                      # cerró (acierto o tiempo): 3 lecturas para no tomar un parpadeo
+                    break
+                self.dormir(0.05)
+                continue
+            sin_ventana = 0
+            n = pesca.contador(f)
+            if n is not None:
+                ultimo = max(ultimo, n)
+            p = pesca.pez(f)
+            dentro = pesca.circulo_blanco(f) is False
+            if p is not None:
+                if previo is not None and t_cuadro > previo[2]:
+                    dt = t_cuadro - previo[2]
+                    if dt < 0.5:                              # un hueco largo (pez perdido) no vale como velocidad
+                        vx = 0.5 * vx + 0.5 * (p[0] - previo[0]) / dt
+                        vy = 0.5 * vy + 0.5 * (p[1] - previo[1]) / dt
+                    else:
+                        vx = vy = 0.0
+                previo = (p[0], p[1], t_cuadro)
+                if dentro and ahora - ultimo_toque >= cfg.entre_toques:
+                    # el clic cae lat_proc + lat_clic después del cuadro: se apunta a dónde va a estar el pez entonces
+                    h = (self.reloj() - t_cuadro) + lat_clic + cfg.adelanto
+                    x = int(round(p[0] + vx * h)) + self.rng.randint(-cfg.jitter, cfg.jitter)
+                    y = int(round(p[1] + vy * h)) + self.rng.randint(-cfg.jitter, cfg.jitter)
+                    c0 = self.reloj()
+                    self.clic(x, y)
+                    ultimo_toque = self.reloj()
+                    lat_clic = 0.5 * lat_clic + 0.5 * (ultimo_toque - c0)
+        return ultimo
+
+    # -- una ronda ------------------------------------------------------------
+    def ronda(self) -> str:
+        """Una vuelta completa. Devuelve 'acierto', 'fallo', 'sin_ventana' o 'parado'."""
+        self.res.estado = COLOCAR
+        self.clic_der(*self.cebo)
+        self.dormir(self.rng.uniform(0.5, 1.0))
+        if self.parado():
+            return "parado"
+        self.res.estado = LANZAR
+        self.tecla(self.cfg.tecla_lanzar)
+        self.res.estado = ESPERAR
+        if not self._esperar_ventana():
+            if self.parado():
+                return "parado"
+            self._sin_ventana += 1
+            return "sin_ventana"
+        self._sin_ventana = 0
+        self.res.estado = MINIJUEGO
+        ultimo = self._minijuego()
+        self.res.estado = RESULTADO
+        return "acierto" if ultimo >= 2 else "fallo"
+
+    def correr(self) -> Resultado:
+        """Rondas hasta que lo frenen o se corte por seguridad."""
+        while not self.parado():
+            r = self.ronda()
+            if r == "parado":
+                break
+            self.res.rondas += 1
+            self.res.historial.append((self.res.rondas, r))
+            if r == "acierto":
+                self.res.aciertos += 1
+                self._fallos_seguidos = 0
+            else:
+                self.res.fallos += 1
+                self._fallos_seguidos += 1
+            if self._sin_ventana >= self.cfg.max_sin_ventana:
+                self._parar(f"pesca: {self._sin_ventana} lanzamientos sin ventana (¿sin cebo, sin agua adelante o sin la caña?)")
+                break
+            if self._fallos_seguidos >= self.cfg.max_fallos:
+                self._parar(f"pesca: {self._fallos_seguidos} rondas perdidas seguidas")
+                break
+            self.dormir(self.rng.uniform(0.6, 1.4))
+        return self.res

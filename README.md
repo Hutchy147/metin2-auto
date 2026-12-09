@@ -17,7 +17,7 @@ con su tecla (con el juego en foco) o con un clic en la fila.
 | Tecla | Modo |
 |---|---|
 | `7` | **Minar → Mapeo (por ahora):** el mouse va a la flecha del minimapa, anota por dónde caminás y dibuja el mapa en una ventana abajo a la izquierda. `F6` contorno · `F7`/`F8` vértice y cierre de zona prohibida · `F9` cancela. Guarda en `mapas/<mapa>.json`. Con `"minar_modo": "radar"` en `config.json` vuelve el radar de vetas |
-| `9` | **Pesca:** reservado, todavía no está armado |
+| `9` | **Pesca:** clic derecho al cebo → ESPACIO → 3 toques al pez cuando el círculo del minijuego se pone rosado (pez adentro), en bucle. El personaje queda quieto frente al agua, con la caña equipada. Frena solo si no aparece la ventana (sin cebo o sin agua) o tras varias rondas perdidas. Config en `pesca` de `config.json` (`cebo`: [x, y] del Gusano en el inventario, por defecto [620, 235]). Detalle en `docs/pesca.md` |
 | `8` | **Autocaza (EXP):** enciende el auto caza (K → Atacar → Empezar), Z, habilidades 1 y 2, F4 según la vida (F4 cada 2 s si no se lee la barra), 3 cada 15 s, F3 y 1 cada 60 s, 2 cada 113 s |
 | `0` | Frena el modo activo |
 | `F10` | Guarda una muestra de la pantalla del juego en `muestras/` |

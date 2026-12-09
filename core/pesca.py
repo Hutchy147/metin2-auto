@@ -40,3 +40,61 @@ def circulo_blanco(frame: np.ndarray) -> Optional[bool]:
     hsv = cv2.cvtColor(frame[y0:y1, x0:x1], cv2.COLOR_BGR2HSV)
     n = int(((hsv[..., 1] < 60) & (hsv[..., 2] > 235)).sum())
     return n > 200
+
+
+# --- ventana, contador y barra (medidos en el video del 08/12, cuadros de 640x480) ---------------------------------
+from pathlib import Path
+from typing import Dict
+
+DIR = Path(__file__).resolve().parent.parent / "core_templates" / "pesca"
+DIGITO = (269, 72, 280, 85)       # x0, y0, x1, y1 del número antes de « / 3»
+BARRA = (125, 222, 278, 233)      # x0, y0, x1, y1 de la barra de tiempo
+_digitos: Optional[Dict[int, np.ndarray]] = None
+
+
+def ventana_abierta(frame: np.ndarray) -> bool:
+    """True si la ventana «Pesca» está en pantalla: el agua azul (B alto, R bajo) llena su centro."""
+    if frame is None or frame.ndim != 3 or frame.shape[0] < 240 or frame.shape[1] < 300:
+        return False
+    w = frame[100:200, 100:250]
+    return float(((w[..., 0] > 180) & (w[..., 2] < 60)).mean()) > 0.5
+
+
+def _plantillas() -> Dict[int, np.ndarray]:
+    global _digitos
+    if _digitos is None:
+        _digitos = {}
+        for p in sorted(DIR.glob("digito_*.png")):
+            im = cv2.imdecode(np.fromfile(str(p), np.uint8), cv2.IMREAD_GRAYSCALE)
+            if im is not None:
+                _digitos[int(p.stem.split("_")[1])] = (im > 127).astype(np.uint8)
+    return _digitos
+
+
+def contador(frame: np.ndarray) -> Optional[int]:
+    """El «n» de «n / 3» (0, 1, 2…), o None si no hay ventana o no se reconoce. El 3 todavía no se vio en el video."""
+    if not ventana_abierta(frame):
+        return None
+    x0, y0, x1, y1 = DIGITO
+    g = cv2.cvtColor(frame[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY)
+    m = (g > 150).astype(np.uint8)
+    mejor, dif_mejor = None, 1e9
+    for n, t in _plantillas().items():
+        if t.shape != m.shape:
+            continue
+        dif = int((t != m).sum())
+        if dif < dif_mejor:
+            mejor, dif_mejor = n, dif
+    return mejor if dif_mejor <= 0.30 * float(m.size) else None
+
+
+def barra(frame: np.ndarray) -> Optional[Tuple[float, bool]]:
+    """(fracción llena 0–1, está_roja) de la barra de tiempo, o None sin ventana. Amarilla al principio, roja al acabarse."""
+    if not ventana_abierta(frame):
+        return None
+    x0, y0, x1, y1 = BARRA
+    sub = frame[y0:y1, x0:x1].astype(np.int16)
+    amar = (sub[..., 2] > 170) & (sub[..., 1] > 170) & (sub[..., 0] < 90)
+    roja = (sub[..., 2] > 150) & (sub[..., 1] < 80) & (sub[..., 0] < 80)
+    lleno = (amar | roja).mean(axis=0) > 0.5
+    return float(lleno.mean()), bool(roja.sum() > amar.sum())

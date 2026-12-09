@@ -49,3 +49,19 @@ def doble_clic(x: int, y: int, rng=random, dormir: Callable[[float], None] = tim
         if i == 0:
             dormir(rng.uniform(0.06, 0.12))  # dentro del intervalo de doble clic de Windows (500 ms)
 
+
+
+def clic_rapido(x: int, y: int, rng=random, dormir: Callable[[float], None] = time.sleep) -> None:
+    """Clic izquierdo lo más corto posible (minijuegos con timer, como la pesca): curva de pocos pasos, sin esperas largas.
+
+    Sigue siendo una curva suave y con tiempos que varían un poco, pero tarda ~40 ms en vez de ~300."""
+    u = ctypes.windll.user32
+    p = wintypes.POINT()
+    u.GetCursorPos(ctypes.byref(p))
+    for px, py in humano.curva((p.x, p.y), (x, y), pasos=rng.randint(3, 5), rng=rng):
+        u.SetCursorPos(px, py)
+        dormir(rng.uniform(0.001, 0.003))
+    dormir(rng.uniform(0.004, 0.012))
+    u.mouse_event(0x0002, 0, 0, 0, 0)
+    dormir(rng.uniform(0.012, 0.03))
+    u.mouse_event(0x0004, 0, 0, 0, 0)

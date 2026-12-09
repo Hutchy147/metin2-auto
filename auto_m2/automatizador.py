@@ -4,7 +4,7 @@ Tres secciones, una por actividad, cada una definida como datos (ver MODES):
   8  Autocaza (EXP). Enciende el auto caza (K), Z, habilidades y pociones por tiempo.
   7  Minar. Hoy: Mapeo del terreno (el mouse va al minimapa y se dibuja el mapa mientras caminás).
      Con `minar_modo: explorar` recorre solo el interior; con `radar`, el radar de vetas.
-  9  Pesca. Todavía no está armado.
+  9  Pesca. Pone el cebo, lanza y juega el minijuego (core/pescador.py); frena sin cebo o tras varias rondas perdidas.
   0  Frena el modo activo. Cerrar la ventana cierra el programa.
 
 Cada vez que se activa un modo se crea una «corrida» con su propio Event de
@@ -59,6 +59,7 @@ class Mode:
     timers: List[Tuple[float, Action]] = field(default_factory=list)
     listo: bool = True                    # False: sección reservada, todavía no hace nada
     radar: bool = False                   # True: no ataca ni toca teclas; corre el radar de vetas
+    pesca: bool = False                   # True: corre la pesca (core/pescador.py); con la guardia de foco como el radar
 
 
 MODES = {
@@ -71,7 +72,8 @@ MODES = {
     ),
     "minar": Mode("Minar", "7", "Mapeo: el mouse va al minimapa y se dibuja el mapa mientras caminás (F6 contorno · F7/F8 zona prohibida)",
                   zps=(1,), jitter=(1.0, 1.0), radar=True),
-    "pesca": Mode("Pesca", "9", "Todavía no está armado", zps=(1,), jitter=(1.0, 1.0), listo=False),
+    "pesca": Mode("Pesca", "9", "Cebo (clic der.) → ESPACIO → 3 toques al pez cuando el círculo se pone rosado, en bucle",
+                  zps=(1,), jitter=(1.0, 1.0), pesca=True),
 }
 
 HOTKEYS = {mode.hotkey: mode_id for mode_id, mode in MODES.items()}
@@ -397,6 +399,49 @@ class Bot:
         finally:
             camino.soltar_todo()
             mapeador.guardar()
+
+    def _pesca_loop(self, run: Run) -> None:
+        """Modo Pesca: core/pescador.py con la pantalla, el mouse y el teclado reales. Sin foco no toca nada."""
+        if not self.vigia:
+            log.warning("Sin vigía no puedo leer la pantalla")
+            return
+        from auto_m2.mouse import clic_derecho, clic_rapido
+        from core.pescador import Config, Pescador
+        cfg = load_config().get("pesca", {})
+        cfg = cfg if isinstance(cfg, dict) else {}
+        cap, rev = self.vigia.capture, self.vigia.reviver()
+        cebo = tuple(int(v) for v in cfg.get("cebo", (620, 235)))
+        base = Config()
+        conf = Config(**{k: type(getattr(base, k))(cfg[k]) for k in
+                         ("espera_ventana", "minijuego_max", "max_fallos", "max_sin_ventana", "entre_toques", "adelanto", "jitter")
+                         if k in cfg})
+
+        def en_juego(accion, x: int, y: int) -> None:
+            for _ in range(25):                           # sin foco el clic caería en otra ventana: se espera (hasta 5 s)
+                if (game_focused() and not self._usuario()) or run.stop.is_set():
+                    break
+                time.sleep(0.2)
+            d = rev.a_pantalla(int(x), int(y))
+            if d and game_focused() and not run.stop.is_set():
+                accion(*d)
+
+        def tecla(k: str) -> None:
+            if game_focused() and not run.stop.is_set():
+                key_down(k)
+                run.stop.wait(0.08)
+                key_up(k)
+
+        def aviso(t: str) -> None:
+            log.info("Pesca: %s", t)
+
+        p = Pescador(ver=lambda: cap.capture(), clic=lambda x, y: en_juego(clic_rapido, x, y),
+                     clic_der=lambda x, y: en_juego(clic_derecho, x, y), tecla=tecla, cebo=cebo,
+                     parado=run.stop.is_set, config=conf, dormir=lambda s: run.stop.wait(s), aviso=aviso)
+        log.info("Pesca prendida · cebo en %s", cebo)
+        res = p.correr()
+        log.info("Pesca terminó: %d rondas, %d aciertos, %d perdidas", res.rondas, res.aciertos, res.fallos)
+        if res.motivo_parada and not run.stop.is_set():
+            self.parar(res.motivo_parada)
 
     def _radar_loop(self, run: Run) -> None:
         """Modo Minar: radar de vetas (core/radar.py). El mouse espera lejos del minimapa; va al punto verde y vuelve."""
@@ -1159,7 +1204,9 @@ class Bot:
         self.stop()
         run = self._run = Run(MODES[mode_id], mode_id)
         log.info("%s activado", run.mode.name)
-        if run.mode.radar:
+        if run.mode.pesca:
+            threads = [lambda: self._pesca_loop(run), lambda: self._hp_loop(run)]
+        elif run.mode.radar:
             minar = str(load_config().get("minar_modo", "mapear"))   # «mapear» (por defecto), «explorar» o «radar»
             bucle = {"mapear": self._mapeo_loop, "explorar": self._explorar_loop}.get(minar, self._radar_loop)
             threads: List[Callable[[], None]] = [lambda: bucle(run), lambda: self._hp_loop(run)]
@@ -1607,7 +1654,7 @@ def main() -> None:
     if cfg_guardia.get("activo", True):
         panico = str(cfg_guardia.get("tecla_panico", PANICO_HOTKEY)).lower()
         keyboard.add_hotkey(panico, bot.panico)
-        guardia = Guardia(activo=lambda: bot.active_id, es_radar=lambda i: MODES[i].radar, foco=game_focused,
+        guardia = Guardia(activo=lambda: bot.active_id, es_radar=lambda i: MODES[i].radar or MODES[i].pesca, foco=game_focused,
                           apretadas=apretadas, soltar=soltar_todo, parar=bot.parar,
                           periodo=float(cfg_guardia.get("periodo", 0.5)), lecturas=int(cfg_guardia.get("lecturas", 2)),
                           gracia=float(cfg_guardia.get("gracia", 10.0)))
