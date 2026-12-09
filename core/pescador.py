@@ -55,12 +55,15 @@ class Pescador:
                  rng=random, aviso: Callable[[str], None] = lambda _m: None,
                  evento: Callable[..., None] = lambda *_a, **_k: None,
                  caso: Callable[..., None] = lambda *_a, **_k: None,
-                 capturado: Optional[Callable[[object], Optional[bool]]] = None) -> None:
+                 capturado: Optional[Callable[[object], Optional[bool]]] = None,
+                 seguir: Optional[Callable[[int, int], None]] = None,
+                 pulsar: Optional[Callable[[], None]] = None) -> None:
         self.ver, self.clic, self.clic_der, self.tecla = ver, clic, clic_der, tecla
         self.cebo, self.parado, self.cfg = cebo, parado, config or Config()
         self.dormir, self.reloj, self.rng, self.aviso = dormir, reloj, rng, aviso
         self.evento, self.caso = evento, caso                  # diario: evento(nombre, **datos) y caso(motivo, frame)
         self.ultimo_frame = None
+        self.seguir, self.pulsar = seguir, pulsar          # modo teledirigido: el cursor persigue al pez cada cuadro y el clic se da donde está
         self.capturado = capturado        # frame -> True (llegó el pez) / False (no vino) / None (no se sabe); sin él no se cuenta
         self.res = Resultado()
         self._sin_ventana = 0
@@ -123,13 +126,19 @@ class Pescador:
                     else:
                         vx = vy = 0.0
                 previo = (p[0], p[1], t_cuadro)
-                if dentro and ahora - ultimo_toque >= cfg.entre_toques and ahora >= bloqueo_hasta:
-                    # el clic cae lat_proc + lat_clic después del cuadro: se apunta a dónde va a estar el pez entonces
-                    h = (self.reloj() - t_cuadro) + lat_clic + cfg.adelanto
-                    x = int(round(p[0] + vx * h)) + self.rng.randint(-cfg.jitter, cfg.jitter)
-                    y = int(round(p[1] + vy * h)) + self.rng.randint(-cfg.jitter, cfg.jitter)
+                tele = self.seguir is not None and self.pulsar is not None
+                # el cursor/clic cae un rato después del cuadro: se apunta a dónde va a estar el pez entonces
+                hor = (self.reloj() - t_cuadro) + (0.015 if tele else lat_clic) + cfg.adelanto
+                x = int(round(p[0] + vx * hor))
+                y = int(round(p[1] + vy * hor))
+                if tele:
+                    self.seguir(x, y)                             # teledirigido: el cursor persigue al pez en cada cuadro…
+                    if dentro and ahora - ultimo_toque >= cfg.entre_toques and ahora >= bloqueo_hasta:
+                        self.pulsar()                              # …y el clic se da donde ya está parado
+                        ultimo_toque = self.reloj()
+                elif dentro and ahora - ultimo_toque >= cfg.entre_toques and ahora >= bloqueo_hasta:
                     c0 = self.reloj()
-                    self.clic(x, y)
+                    self.clic(x + self.rng.randint(-cfg.jitter, cfg.jitter), y + self.rng.randint(-cfg.jitter, cfg.jitter))
                     ultimo_toque = self.reloj()
                     lat_clic = 0.5 * lat_clic + 0.5 * (ultimo_toque - c0)
         return ultimo, golpes

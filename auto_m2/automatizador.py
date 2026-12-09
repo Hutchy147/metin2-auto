@@ -406,7 +406,7 @@ class Bot:
         if not self.vigia:
             log.warning("Sin vigía no puedo leer la pantalla")
             return
-        from auto_m2.mouse import clic_derecho, clic_rapido
+        from auto_m2.mouse import clic_derecho, clic_rapido, pulsar as pulsar_mouse, seguir as seguir_mouse
         from core.pescador import Config, Pescador
         cfg = load_config().get("pesca", {})
         cfg = cfg if isinstance(cfg, dict) else {}
@@ -426,6 +426,17 @@ class Bot:
             d = rev.a_pantalla(int(x), int(y))
             if d and game_focused() and not run.stop.is_set():
                 accion(*d)
+
+        def seguir(x: int, y: int) -> None:
+            """El cursor persigue al pez; sin foco no se mueve (el guardia frena)."""
+            if game_focused() and not run.stop.is_set():
+                d = rev.a_pantalla(int(x), int(y))
+                if d:
+                    seguir_mouse(*d)
+
+        def pulsar() -> None:
+            if game_focused() and not run.stop.is_set():
+                pulsar_mouse()
 
         def tecla(k: str) -> None:
             if game_focused() and not run.stop.is_set():
@@ -451,7 +462,7 @@ class Bot:
         p = Pescador(ver=lambda: cap.capture(), clic=lambda x, y: en_juego(clic_rapido, x, y),
                      clic_der=lambda x, y: en_juego(clic_derecho, x, y), tecla=tecla, cebo=cebo,
                      parado=run.stop.is_set, config=conf, dormir=lambda s: run.stop.wait(s), aviso=aviso,
-                     evento=evento, caso=caso)
+                     evento=evento, caso=caso, seguir=seguir, pulsar=pulsar)
         log.info("Pesca prendida · cebo: %s", f"tecla {conf.tecla_cebo.upper()}" if conf.tecla_cebo else f"clic der. en {cebo}")
         res = p.correr()
         log.info("Pesca terminó: %d rondas, %d aciertos, %d perdidas", res.rondas, res.aciertos, res.fallos)

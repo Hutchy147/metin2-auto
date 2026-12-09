@@ -187,3 +187,37 @@ def test_el_cebo_y_el_espacio_no_van_pegados(monkeypatch):
     p.ronda()
     (_k1, t1), (_k2, t2) = marcas[:2]
     assert 1.6 <= t2 - t1 <= 2.5
+
+
+def _tele(s, **cfg):
+    p = s.pescador(**cfg)
+    s.sigue, s.pulsos = [], []
+    p.seguir = lambda x, y: s.sigue.append((x, y, s.t))
+    p.pulsar = lambda: (s.pulsos.append(s.t), s.dormir(0.02))
+    return p
+
+
+def test_teledirigido_el_cursor_persigue_al_pez_en_cada_cuadro(monkeypatch):
+    s = Sim(monkeypatch, cuenta_final=0, dura=4.0)
+    monkeypatch.setattr(pesca, "pez", lambda f: (100 + int(s.t * 50), 120))
+    p = _tele(s)
+    p.ronda()
+    assert len(s.sigue) >= 40                                   # una posición por cuadro, no solo al clic
+    xs = [x for x, _y, _t in s.sigue]
+    assert xs == sorted(xs) and xs[-1] - xs[0] > 100            # sigue la trayectoria del pez
+    assert s.clics == []                                        # no usa el clic con curva
+
+
+def test_teledirigido_pulsa_solo_con_el_circulo_rosado_y_respeta_el_enfriamiento(monkeypatch):
+    s = Sim(monkeypatch, cuenta_final=0, dura=6.0)
+    s.pez_dentro = False
+    p = _tele(s)
+    p.ronda()
+    assert s.pulsos == [] and s.sigue                           # persigue igual, pero no toca con el círculo blanco
+    s2 = Sim(monkeypatch, cuenta_final=0, dura=8.0)
+    s2.golpe = lambda: 3.0 <= s2.t - s2.lanzado_en < 3.4
+    p2 = _tele(s2, enfriar_tras_golpe=1.35)
+    p2.ronda()
+    t_hit = s2.lanzado_en + 3.0
+    assert not [t for t in s2.pulsos if t_hit <= t < t_hit + 1.3]
+    assert any(t > t_hit + 1.3 for t in s2.pulsos)

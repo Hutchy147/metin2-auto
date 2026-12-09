@@ -65,3 +65,16 @@ def clic_rapido(x: int, y: int, rng=random, dormir: Callable[[float], None] = ti
     u.mouse_event(0x0002, 0, 0, 0, 0)
     dormir(rng.uniform(0.012, 0.03))
     u.mouse_event(0x0004, 0, 0, 0, 0)
+
+
+def seguir(x: int, y: int) -> None:
+    """Pone el cursor en (x, y) de una (sin curva): para perseguir algo que se mueve, una vez por cuadro."""
+    ctypes.windll.user32.SetCursorPos(int(x), int(y))
+
+
+def pulsar(rng=random, dormir: Callable[[float], None] = time.sleep) -> None:
+    """Clic izquierdo donde ya está el cursor (después de `seguir`)."""
+    u = ctypes.windll.user32
+    u.mouse_event(0x0002, 0, 0, 0, 0)
+    dormir(rng.uniform(0.012, 0.03))
+    u.mouse_event(0x0004, 0, 0, 0, 0)
