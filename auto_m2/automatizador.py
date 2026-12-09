@@ -1274,15 +1274,18 @@ class Bot:
             cv2.imwrite(destino, cap.capture())
 
         try:
-            for intento in range(1, 4):
-                avisar(f"Calibrando el movimiento ({intento}/3)…")
+            for intento in range(1, 6):
+                avisar(f"Calibrando el movimiento ({intento}/5)…")
                 if camino.calibrar():
                     break
-                run.stop.wait(3)
+                camino._mantener({"s"}, 1.0)                  # puede estar de cara a una pared: atrás y un giro distinto cada vez
+                camino._mantener({"d"}, 0.5 + 0.3 * intento)
+                camino.soltar_todo()
+                run.stop.wait(1)
                 if run.stop.is_set():
                     return
             else:
-                avisar("No pude calibrar tras 3 intentos: probá en un lugar despejado.")
+                avisar("No pude calibrar tras 5 intentos: probá en un lugar despejado.")
                 return
             s = Sondeo(camino, mapa, str(carpeta), avisar=avisar, abortar=parar, captura=captura,
                        hay_mobs=camino.hay_mobs, probados=previos, paso=int(scfg.get("paso", 12)), tiempo_punto=float(scfg.get("tiempo_punto", 25.0)))
