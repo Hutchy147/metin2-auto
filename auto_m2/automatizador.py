@@ -1226,6 +1226,69 @@ class Bot:
         if not self.active:
             self.toggle(mode_id)
 
+    def _sondeo_loop(self, run: Run) -> None:
+        """Modo Minar en «sondeo» (`"minar_modo": "sondeo"`): camina derecho a los puntos que el mapa no sabe si se pisan
+        y anota los choques en `mapas/sondeo/<fecha>/` (ver core/sondeo.py). No mina ni cambia de canal."""
+        if not self.vigia:
+            log.warning("Sin vigía no puedo leer el minimapa")
+            return
+        import cv2
+        from pathlib import Path
+        from auto_m2.mouse import mover
+        from core.camino import Camino
+        from core.mapa import Mapa
+        from core.posicion import leer_posicion
+        from core.radar import CURSOR_CASA
+        from core.sondeo import Sondeo
+        from core.vista import detectar as ver_vista
+
+        cfg = load_config()
+        nombre = str(cfg.get("mapa", "templo_hwang"))
+        ruta = Path(BASE_DIR) / "mapas" / f"{nombre}.json"
+        rev, cap = self.vigia.reviver(), self.vigia.capture
+        copia = Mapa.respaldar(ruta, "antes_del_sondeo")
+        mapa = Mapa.cargar(ruta, nombre)
+        scfg = cfg.get("sondeo", {}) or {}
+
+        def avisar(texto: str) -> None:
+            log.info("Sondeo: %s", texto)
+            self.vigia.avisar("sondeo", f"🧭 {texto}", cooldown=0)
+
+        casa = rev.a_pantalla(*CURSOR_CASA)
+        if not casa or not game_focused():
+            avisar("Poné el juego al frente y volvé a prender el 7.")
+            return
+        mover(*casa)
+        run.stop.wait(0.6)
+        if copia:
+            avisar(f"Respaldo del mapa: {copia.name}")
+        parar = lambda: run.stop.is_set() or not game_focused()
+        camino = Camino(lambda: leer_posicion(cap.capture()), key_down, key_up, mapa, abortar=parar, avisar=avisar)
+        camino.hay_mobs = lambda: ver_vista(cap.capture()).cuenta > 0
+        carpeta = Path(BASE_DIR) / "mapas" / "sondeo" / time.strftime("%Y%m%d_%H%M%S")
+
+        def captura(destino: str) -> None:
+            cv2.imwrite(destino, cap.capture())
+
+        try:
+            for intento in range(1, 4):
+                avisar(f"Calibrando el movimiento ({intento}/3)…")
+                if camino.calibrar():
+                    break
+                run.stop.wait(3)
+                if run.stop.is_set():
+                    return
+            else:
+                avisar("No pude calibrar tras 3 intentos: probá en un lugar despejado.")
+                return
+            s = Sondeo(camino, mapa, str(carpeta), avisar=avisar, abortar=parar, captura=captura,
+                       hay_mobs=camino.hay_mobs, paso=int(scfg.get("paso", 12)), tiempo_punto=float(scfg.get("tiempo_punto", 25.0)))
+            s.correr()
+        finally:
+            camino.soltar_todo()
+            mapa.guardar(ruta)
+            avisar(f"Mapa guardado: {mapa.resumen()}")
+
     def toggle(self, mode_id: str) -> None:
         """Prende el modo; si ya estaba prendido, lo apaga."""
         if not MODES[mode_id].listo:  # no se toca lo que esté andando
@@ -1243,7 +1306,7 @@ class Bot:
             threads = [lambda: self._pesca_loop(run), lambda: self._hp_loop(run)]
         elif run.mode.radar:
             minar = str(load_config().get("minar_modo", "mapear"))   # «mapear» (por defecto), «explorar» o «radar»
-            bucle = {"mapear": self._mapeo_loop, "explorar": self._explorar_loop}.get(minar, self._radar_loop)
+            bucle = {"mapear": self._mapeo_loop, "explorar": self._explorar_loop, "sondeo": self._sondeo_loop}.get(minar, self._radar_loop)
             threads: List[Callable[[], None]] = [lambda: bucle(run), lambda: self._hp_loop(run)]
         else:
             threads = [lambda: self._attack_loop(run), lambda: self._start_actions(run),

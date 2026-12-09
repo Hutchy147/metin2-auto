@@ -1,0 +1,194 @@
+"""Sondeo del terreno: camina en línea recta a puntos todavía no pisados y anota dónde se traba.
+
+El mapa de zonas prohibidas salió de una imagen pintada a mano (aproximada). Esto lo mide con el personaje: para
+cada punto de una grilla que el mapa no sabe si se pisa, camina derecho (sin esquivar zonas), lee dónde quedó y, si
+no llegó, anota el choque (posición, dirección en que empujaba, captura). Con esos choques más el video se redibujan
+las zonas con exactitud.
+
+Salida en `mapas/sondeo/<fecha>/`:
+  pasos.csv       un renglón por punto: hora (unix), destino, dónde empezó y terminó, resultado, mobs cerca
+  obstaculos.csv  un renglón por choque: dónde quedó, hacia dónde empujaba y la celda estimada del obstáculo
+  caso_N.png      captura del juego en cada choque
+  estado.json     avance (se lee desde afuera para saber cómo va)
+
+Seguridad: nunca camina cerca de un portal (zonas `portal*`: teletransportan) y se corta si la posición salta de golpe.
+"""
+import csv
+import json
+import math
+import os
+import time
+from typing import Callable, List, Optional, Tuple
+
+Punto = Tuple[float, float]
+PREFIJOS_PELIGRO = ("portal",)
+MARGEN_PELIGRO = 12.0          # unidades que se guardan de un portal, al apuntar y por el camino
+SALTO_TELEPORT = 45.0          # unidades de salto entre dos lecturas que no puede ser caminando
+
+
+def _dentro(poligono, x: float, y: float) -> bool:
+    d, j = False, len(poligono) - 1
+    for i, (xi, yi) in enumerate(poligono):
+        xj, yj = poligono[j]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
+            d = not d
+        j = i
+    return d
+
+
+def _cerca_de_poligono(poligono, x: float, y: float, margen: float) -> bool:
+    if _dentro(poligono, x, y):
+        return True
+    n = len(poligono)
+    for i in range(n):
+        (ax, ay), (bx, by) = poligono[i], poligono[(i + 1) % n]
+        dx, dy = bx - ax, by - ay
+        L = dx * dx + dy * dy
+        t = 0.0 if L == 0 else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / L))
+        if math.hypot(x - (ax + t * dx), y - (ay + t * dy)) <= margen:
+            return True
+    return False
+
+
+def zonas_peligrosas(mapa) -> List[list]:
+    return [p for n, p in mapa.zonas.items() if n.startswith(PREFIJOS_PELIGRO)]
+
+
+def pasa_por_peligro(mapa, a: Punto, b: Punto, margen: float = MARGEN_PELIGRO) -> bool:
+    """¿El tramo a→b toca (a menos de `margen`) una zona de portal?"""
+    zonas = zonas_peligrosas(mapa)
+    if not zonas:
+        return False
+    largo = math.hypot(b[0] - a[0], b[1] - a[1])
+    for i in range(int(largo // 2) + 2):
+        t = min(1.0, i * 2.0 / largo) if largo else 0.0
+        x, y = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
+        if any(_cerca_de_poligono(z, x, y, margen) for z in zonas):
+            return True
+    return False
+
+
+def objetivos(mapa, paso: int = 12, margen: int = 12) -> List[Punto]:
+    """Puntos de una grilla sobre el mapa conocido que el mapa todavía no sabe si se pisan (ni caminados ni portal)."""
+    pts = [(c[0] * mapa.celda, c[1] * mapa.celda) for c in mapa.celdas]
+    if len(mapa.contorno) >= 3:
+        pts += list(mapa.contorno)
+    if not pts:
+        return []
+    x0, x1 = min(p[0] for p in pts) - margen, max(p[0] for p in pts) + margen
+    y0, y1 = min(p[1] for p in pts) - margen, max(p[1] for p in pts) + margen
+    zonas = zonas_peligrosas(mapa)
+    out = []
+    y = y0
+    while y <= y1:
+        x = x0
+        while x <= x1:
+            pisable = mapa.celdas.get((int(x // mapa.celda), int(y // mapa.celda))) == "p"
+            if not pisable and not any(_cerca_de_poligono(z, x, y, MARGEN_PELIGRO) for z in zonas):
+                out.append((float(x), float(y)))
+            x += paso
+        y += paso
+    return out
+
+
+def siguiente(pendientes: List[Punto], desde: Punto) -> Optional[Punto]:
+    return min(pendientes, key=lambda p: math.hypot(p[0] - desde[0], p[1] - desde[1])) if pendientes else None
+
+
+class Sondeo:
+    def __init__(self, camino, mapa, carpeta: str, avisar: Callable[[str], None] = print,
+                 abortar: Callable[[], bool] = lambda: False, captura: Optional[Callable[[str], None]] = None,
+                 hay_mobs: Optional[Callable[[], bool]] = None, reloj: Callable[[], float] = time.time,
+                 paso: int = 12, tiempo_punto: float = 25.0, tolerancia: float = 4.0, max_sin_posicion: int = 5) -> None:
+        self.camino, self.mapa, self.carpeta = camino, mapa, carpeta
+        self.avisar, self.abortar, self.captura, self.hay_mobs, self.reloj = avisar, abortar, captura, hay_mobs, reloj
+        self.paso, self.tiempo_punto, self.tolerancia, self.max_sin_posicion = paso, tiempo_punto, tolerancia, max_sin_posicion
+        self.hechos = 0
+        self.choques = 0
+        self.motivo_fin = ""
+        os.makedirs(carpeta, exist_ok=True)
+
+    # -- archivos ----------------------------------------------------------------
+    def _csv(self, nombre: str, cabecera: List[str], fila: list) -> None:
+        ruta = os.path.join(self.carpeta, nombre)
+        nuevo = not os.path.exists(ruta)
+        with open(ruta, "a", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            if nuevo:
+                w.writerow(cabecera)
+            w.writerow(fila)
+
+    def _estado(self, total: int, pos, fin: bool = False) -> None:
+        with open(os.path.join(self.carpeta, "estado.json"), "w", encoding="utf-8") as f:
+            json.dump({"hechos": self.hechos, "total": total, "choques": self.choques, "pos": pos, "t": self.reloj(),
+                       "fin": fin, "motivo": self.motivo_fin}, f)
+
+    # -- el sondeo -----------------------------------------------------------------
+    def correr(self) -> str:
+        pend = objetivos(self.mapa, self.paso)
+        total = len(pend)
+        self.avisar(f"Sondeo: {total} puntos por probar (grilla de {self.paso} u).")
+        sin_pos = 0
+        pos = self.camino._leer_estable()
+        while pend and not self.abortar():
+            if pos is None:
+                sin_pos += 1
+                if sin_pos >= self.max_sin_posicion:
+                    return self._fin(total, pos, "sin_posicion")
+                self.camino.dormir(1.0)
+                pos = self.camino._leer_estable()
+                continue
+            sin_pos = 0
+            destino = siguiente(pend, pos)
+            pend.remove(destino)
+            if pasa_por_peligro(self.mapa, pos, destino):
+                self._csv("pasos.csv", CAB_PASOS, [round(self.reloj(), 1), *map(round, destino), *pos, "", "", "portal_cerca", 0, False])
+                continue
+            t0 = self.reloj()
+            r = self.camino._ir_directo(destino, self.tolerancia, self.tiempo_punto)
+            self.camino.soltar_todo()
+            self.camino.dormir(0.4)
+            fin = self.camino._leer_estable()
+            mobs = bool(self.hay_mobs and self.hay_mobs())
+            self.hechos += 1
+            if fin is not None and math.hypot(fin[0] - pos[0], fin[1] - pos[1]) > SALTO_TELEPORT and r != "llego" and \
+                    math.hypot(fin[0] - destino[0], fin[1] - destino[1]) > SALTO_TELEPORT:
+                self._csv("pasos.csv", CAB_PASOS, [round(t0, 1), *map(round, destino), *pos, *fin, "salto", round(self.reloj() - t0, 1), mobs])
+                return self._fin(total, fin, "salto_de_posicion")
+            llego = fin is not None and math.hypot(fin[0] - destino[0], fin[1] - destino[1]) <= self.tolerancia * 1.6
+            self._csv("pasos.csv", CAB_PASOS, [round(t0, 1), *map(round, destino), *pos, *(fin or ("", "")),
+                                               "llego" if llego else r, round(self.reloj() - t0, 1), mobs])
+            if fin is not None and not llego and r not in ("abortado", "sin_posicion"):
+                self._choque(fin, destino, r, mobs)
+                self.camino._mantener({"s"}, 0.6)            # un paso atrás para salir del choque
+                self.camino.soltar_todo()
+                fin = self.camino._leer_estable() or fin
+            if fin is not None:
+                self.mapa.visitar(int(fin[0]), int(fin[1]))
+            pos = fin or self.camino._leer_estable()
+            self._estado(total, pos)
+        return self._fin(total, pos, "abortado" if self.abortar() else "terminado")
+
+    def _choque(self, fin: Punto, destino: Punto, r: str, mobs: bool) -> None:
+        dx, dy = destino[0] - fin[0], destino[1] - fin[1]
+        L = math.hypot(dx, dy) or 1.0
+        dx, dy = dx / L, dy / L
+        bx, by = fin[0] + dx * 3.0, fin[1] + dy * 3.0
+        self.choques += 1
+        self._csv("obstaculos.csv", CAB_OBST, [round(self.reloj(), 1), *fin, round(dx, 3), round(dy, 3), round(bx, 1), round(by, 1), r, mobs])
+        if self.captura:
+            try:
+                self.captura(os.path.join(self.carpeta, f"caso_{self.choques}.png"))
+            except Exception:
+                pass
+        self.avisar(f"Sondeo: choque #{self.choques} en {tuple(fin)} empujando hacia ({dx:+.2f}, {dy:+.2f}); {r}{', con mobs' if mobs else ''}.")
+
+    def _fin(self, total: int, pos, motivo: str) -> str:
+        self.motivo_fin = motivo
+        self._estado(total, pos, fin=True)
+        self.avisar(f"Sondeo terminado: {motivo}. {self.hechos} puntos, {self.choques} choques.")
+        return motivo
+
+
+CAB_PASOS = ["t", "dest_x", "dest_y", "ini_x", "ini_y", "fin_x", "fin_y", "resultado", "seg", "mobs"]
+CAB_OBST = ["t", "x", "y", "dir_x", "dir_y", "obst_x", "obst_y", "resultado", "mobs"]
