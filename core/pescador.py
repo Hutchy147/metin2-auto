@@ -1,6 +1,6 @@
 """Máquina de estados de la pesca (modo 9). Pura: la pantalla, el mouse, el teclado y el reloj se inyectan.
 
-Ronda: COLOCAR CEBO (clic der. en el Gusano) -> LANZAR (ESPACIO) -> ESPERAR la ventana «Pesca» -> MINIJUEGO
+Ronda: COLOCAR CEBO (tecla del acceso rápido, F1; o clic der. en el Gusano del inventario) -> LANZAR (ESPACIO) -> ESPERAR la ventana «Pesca» -> MINIJUEGO
 (3 toques al pez, solo con el círculo rosado = pez adentro) -> RESULTADO -> otra ronda.
 Ojo: «acierto» = se completó el minijuego (3 golpes); el pez puede igual no venir (la captura es una chance),
 por eso `capturas`/`sin_pez` se cuentan aparte, solo si se pasa un detector `capturado` (hoy no hay plantilla del chat).
@@ -28,6 +28,7 @@ class Config:
     adelanto: float = 0.0             # s extra de adelanto sobre el pez (ya se compensa solo la latencia medida de captura y clic)
     jitter: int = 1                   # px de variación del toque
     tecla_lanzar: str = "space"
+    tecla_cebo: str = "f1"            # tecla del acceso rápido donde Mateo deja el cebo; vacía = clic der. en `cebo` (inventario)
 
 
 @dataclass
@@ -132,7 +133,10 @@ class Pescador:
     def ronda(self) -> str:
         """Una vuelta completa. Devuelve 'acierto', 'fallo', 'sin_ventana' o 'parado'."""
         self.res.estado = COLOCAR
-        self.clic_der(*self.cebo)
+        if self.cfg.tecla_cebo:
+            self.tecla(self.cfg.tecla_cebo)               # el cebo está en un acceso rápido: una tecla lo engancha
+        else:
+            self.clic_der(*self.cebo)
         self.dormir(self.rng.uniform(0.5, 1.0))
         if self.parado():
             return "parado"

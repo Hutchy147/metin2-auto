@@ -414,7 +414,8 @@ class Bot:
         cebo = tuple(int(v) for v in cfg.get("cebo", (620, 235)))
         base = Config()
         conf = Config(**{k: type(getattr(base, k))(cfg[k]) for k in
-                         ("espera_ventana", "minijuego_max", "max_fallos", "max_sin_ventana", "entre_toques", "adelanto", "jitter")
+                         ("espera_ventana", "minijuego_max", "max_fallos", "max_sin_ventana", "entre_toques", "adelanto", "jitter",
+                          "tecla_cebo")
                          if k in cfg})
 
         def en_juego(accion, x: int, y: int) -> None:
@@ -451,7 +452,7 @@ class Bot:
                      clic_der=lambda x, y: en_juego(clic_derecho, x, y), tecla=tecla, cebo=cebo,
                      parado=run.stop.is_set, config=conf, dormir=lambda s: run.stop.wait(s), aviso=aviso,
                      evento=evento, caso=caso)
-        log.info("Pesca prendida · cebo en %s", cebo)
+        log.info("Pesca prendida · cebo: %s", f"tecla {conf.tecla_cebo.upper()}" if conf.tecla_cebo else f"clic der. en {cebo}")
         res = p.correr()
         log.info("Pesca terminó: %d rondas, %d aciertos, %d perdidas", res.rondas, res.aciertos, res.fallos)
         if res.motivo_parada and not run.stop.is_set():

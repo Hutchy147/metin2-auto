@@ -13,5 +13,5 @@
   "mapa": "templo_hwang",
   "control": {"activo": false},
   "radar": {"vigilante": true, "zoom_revision": false},
-  "pesca": {"cebo": [620, 235], "max_fallos": 6, "max_sin_ventana": 3, "espera_ventana": 6.0}
+  "pesca": {"tecla_cebo": "f1", "cebo": [620, 235], "max_fallos": 6, "max_sin_ventana": 3, "espera_ventana": 6.0}
 }

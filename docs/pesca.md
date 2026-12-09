@@ -57,3 +57,6 @@ Al acertar aparece «Hit» amarillo (100–137 px amarillos, 0 en el resto: `pes
 - Cuadros de prueba en `tests/fixtures/pesca/final_*.png`.
 - Sigue sin plantillas del chat (el video está comprimido): no hacen falta para decidir acierto/fallo; solo servirían para el aviso «Perdiste el cebo.». Pendiente aparte: el pez capturado queda en el inventario sin procesar (el modo 9 todavía no lo mata/descarta).
 - **Completar el minijuego no garantiza el pez** (Mateo, 08/12): puede fallar la captura. La máquina cuenta «acierto» = minijuego completo, y aparte `capturas` / `sin_pez` si se le pasa un detector (`Pescador(capturado=...)`: True si llegó el pez, False si no). Falta ese detector: hace falta (a) un PNG real del chat con «La longitud del pez capturado es de NN.NNcm.» y (b) un video/PNG de un 3/3 donde el pez NO viene, con su mensaje. Mientras tanto el diario guarda `golpes` por ronda y no se afirma cuántos peces salieron.
+
+## 8. Primera prueba en vivo (08/12 23:25)
+Mateo probó la tecla 9: **arrancó pero no puso el cebo** (el clic derecho en (620,235) no enganchó nada; el diario registró `sin_ventana` en la ronda 1). Mateo deja el cebo en el acceso rápido **F1** y lo engancha desde ahí: ahora `pesca.tecla_cebo` (por defecto `f1`) aprieta esa tecla en lugar del clic derecho; con `""` vuelve el clic derecho al inventario.

@@ -48,7 +48,7 @@ class Sim:
 def test_ronda_con_acierto(monkeypatch):
     s = Sim(monkeypatch, cuenta_final=2)
     assert s.pescador().ronda() == "acierto"
-    assert s.clics_der == [(620, 235)] and s.teclas == ["space"]
+    assert s.teclas == ["f1", "space"] and s.clics_der == []      # el cebo se engancha con F1, sin tocar el inventario
     assert s.clics                                    # tocó al pez
 
 
@@ -157,3 +157,9 @@ def test_sin_detector_no_se_cuentan_capturas(monkeypatch):
     p = s.pescador()
     p.ronda()
     assert (p.res.capturas, p.res.sin_pez) == (0, 0)
+
+
+def test_sin_tecla_de_cebo_usa_el_clic_derecho_del_inventario(monkeypatch):
+    s = Sim(monkeypatch, cuenta_final=2)
+    s.pescador(tecla_cebo="").ronda()
+    assert s.clics_der == [(620, 235)] and s.teclas == ["space"]
