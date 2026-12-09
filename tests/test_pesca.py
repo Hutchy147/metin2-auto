@@ -106,6 +106,15 @@ def test_el_pez_pequeno_se_encuentra_en_cualquier_slot_del_inventario():
             assert r is not None and abs(r[0] - cx) <= 3 and abs(r[1] - cy) <= 3, (fila, col, r)
 
 
+def test_el_pez_pequeno_con_brillo_de_item_nuevo_tambien_se_encuentra():
+    from core import inventario
+    region = (0, 0, 191, 356)
+    b = cv2.imread(str(FX / "inventario_pez_con_brillo.png"))     # captura real del bot, 09/12 00:18: halo blanco-azulado
+    r = inventario.buscar(b, region=region)
+    assert r is not None and abs(r[0] - 103) <= 4 and abs(r[1] - 111) <= 4      # 3.ª casilla de la fila nueva
+    assert inventario.buscar(b, region=region, margen=0) is None  # sin recortar el borde el halo lo tapaba (el bug)
+
+
 def test_en_las_capturas_vivas_sin_pez_pequeno_no_hay_falso_positivo():
     from core import inventario
     assert inventario.pez_pequeno(cv2.imread(str(FX / "vivo_sin_pez.png"))) is None

@@ -13,6 +13,10 @@ import numpy as np
 DIR = Path(__file__).resolve().parent.parent / "core_templates" / "pesca"
 UMBRAL = 0.80
 ESCALAS = (1.0, 0.95, 1.05)
+# Un ítem recién llegado al inventario trae un halo blanco-azulado alrededor de la casilla hasta que se le pasa el mouse
+# por encima (09/12, sesión 001603: con el halo la plantilla entera daba 0,56 y el bot no lo agarraba). El halo vive en
+# el borde: se compara solo el centro de la plantilla. Medido en 285 capturas: positivos >= 0,95, mejor negativo 0,54.
+MARGEN = 6
 _cache = {}
 
 
@@ -24,12 +28,15 @@ def _plantilla(nombre: str) -> Optional[np.ndarray]:
 
 
 def buscar(frame: np.ndarray, nombre: str = "pez_pequeno", region: Optional[Tuple[int, int, int, int]] = None,
-           umbral: float = UMBRAL) -> Optional[Tuple[int, int]]:
+           umbral: float = UMBRAL, margen: int = MARGEN) -> Optional[Tuple[int, int]]:
     """Centro (x, y) del ítem `nombre` en `frame` (coordenadas del cuadro), o None. `region` = (x0, y0, x1, y1);
-    por defecto el 45 % derecho del cuadro, donde vive el inventario."""
+    por defecto el 45 % derecho del cuadro, donde vive el inventario. `margen` = píxeles del borde de la plantilla que
+    se ignoran (el halo del ítem nuevo)."""
     t0 = _plantilla(nombre)
     if t0 is None or frame is None or frame.ndim != 3:
         return None
+    if margen and min(t0.shape[:2]) > 2 * margen + 8:
+        t0 = t0[margen:t0.shape[0] - margen, margen:t0.shape[1] - margen]
     h, w = frame.shape[:2]
     x0, y0, x1, y1 = region or (int(w * 0.55), 0, w, h)
     sub = frame[y0:y1, x0:x1]
