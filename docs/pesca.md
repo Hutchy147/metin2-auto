@@ -23,3 +23,6 @@ Botín: peces vivos (hay que "matarlos" con clic der. en el inventario: muere / 
 - Círculo grande: **blanco** (~450 px casi blancos S<60,V>235) o **rosado** (~20 px). Es la señal de estado; falta confirmar qué significa (¿mouse dentro/fuera? ¿pez dentro/fuera?) mirando cuadros a 10 fps.
 - Pez: silueta azul oscura, contraste bajo (con V<125 y S>60 se pierde en 6 de 14 cuadros). Hace falta contraste local (gris menos desenfoque) o diferencia entre cuadros. `tools/medir_pesca.py` es el primer intento.
 - Mensajes de chat vistos: «Has enganchado Gusano al anzuelo como cebo.», «Perdiste el cebo.»; en pantalla, «Miss» rojo sobre el pez al errar.
+
+### Círculo = pez adentro (medido sobre 27 cuadros, 08/12)
+Centro del círculo ≈ (192,152), radio ≈ 50–60. **Rosado** cuando el pez está dentro (distancia 5–60 al centro); **blanco** cuando está afuera (68–98). Regla para el bot: tocar al pez solo mientras el círculo está rosado y el mouse está sobre el pez; un toque fuera da «Miss». Falta medir la mira roja (el umbral R>170,G<70,B<90 solo la detectó en 2 de 27 cuadros) y qué cuenta como acierto (¿hace falta que el pez esté dentro?).
