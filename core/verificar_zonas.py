@@ -125,7 +125,7 @@ class VerificadorZonas:
         total = len(pend)
         self.avisar(f"Zonas: {total} muestras de borde por verificar en {len({t[0] for t in pend})} zonas.")
         pos = self.camino._leer_estable()
-        sin_acceso = 0
+        sin_acceso = saltos = 0
         while pend and not self.abortar():
             if pos is None:
                 self.camino.dormir(1.0)
@@ -165,7 +165,13 @@ class VerificadorZonas:
                 pos = None
                 continue
             if ini is not None and math.hypot(fin[0] - ini[0], fin[1] - ini[1]) > SALTO_TELEPORT:
-                return self._fin(total, fin, "salto_de_posicion")
+                saltos += 1
+                self.avisar(f"Zonas: salto de posición {tuple(ini)} → {tuple(fin)} en la muestra de {nombre} ({tuple(map(round, s))}).")
+                self._csv([round(t0, 1), nombre, *map(round, s), *map(lambda v: round(v, 2), n), *fin, "", "salto", round(self.reloj() - t0, 1)])
+                if saltos >= 3:
+                    return self._fin(total, fin, "salto_de_posicion")
+                pos = fin
+                continue
             llego = math.hypot(fin[0] - b[0], fin[1] - b[1]) <= self.tolerancia * 1.6
             desvio = (fin[0] - s[0]) * n[0] + (fin[1] - s[1]) * n[1]
             res = clasificar(desvio, llego)
