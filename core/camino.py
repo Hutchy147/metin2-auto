@@ -446,6 +446,7 @@ class Camino:
         d = creible(tasa("d"), self.giro_d) if not self.solo_marcha else None
         if d is None and e is None:
             self.avisar("Giro por imagen: no pude medir; sigo con la calibración por posición.")
+            self._t_rumbo = float("-inf")                    # probar las teclas lo hizo girar: el rumbo guardado ya no vale
             return False
         msg = "Giro medido por imagen:"
         if d is not None:
@@ -766,9 +767,9 @@ class Camino:
             mejor = _norma((destino[0] - pos[0], destino[1] - pos[1]))
             if mejor <= tolerancia:
                 return "llego"
-            error = _envolver(_angulo((ruta[0][0] - pos[0], ruta[0][1] - pos[1])) - self.rumbo)
-            if abs(error) > math.radians(30):                  # un giro grande se hace parado, antes de arrancar
-                self._girar_marcha(error)
+            pos, estado = self._orientar(ruta[0], pos)         # gira, da un paso corto y verifica hacia dónde mira de verdad
+            if estado != "ok":
+                return estado
             self._teclas({"w"})
             historia, sin_avance, viento, i = [(self.reloj(), pos)], 0, 0.0, 0
             s3, s5 = math.sqrt(3), math.sqrt(5)
@@ -840,6 +841,35 @@ class Camino:
                     historia = [(self.reloj(), p)]
         finally:
             self.soltar_todo()
+
+    def _orientar(self, meta: Punto, pos: Punto, tolerancia_grados: float = 20.0, intentos: int = 3) -> Tuple[Optional[Punto], str]:
+        """Deja al personaje mirando hacia `meta` ANTES de arrancar la marcha larga. Gira lo que dice la calibración, da un
+        paso corto, mide hacia dónde mira de verdad (por cuánto se movió) y, si falta, corrige. De paso aprende la tasa real
+        de giro: la calibrada puede estar al doble o a la mitad (se midió de 39 a 96 °/s), y con la tasa mal el giro
+        a ciegas lo mandaba 70° desviado contra un pilar. Devuelve (posición, estado): 'ok', 'abortado', 'sin_posicion'
+        o 'trabado_directo' (el paso corto no lo movió)."""
+        for _ in range(intentos):
+            error = _envolver(_angulo((meta[0] - pos[0], meta[1] - pos[1])) - self.rumbo)
+            if abs(error) <= math.radians(tolerancia_grados):
+                break
+            antes = self.rumbo
+            self._girar_marcha(error)
+            if not self._caminar_tiempo(0.7):
+                return pos, "abortado"
+            self.dormir(0.15)
+            b = self._leer_estable()
+            if b is None:
+                return None, "sin_posicion"
+            self._visitar_tramo(pos, b)
+            if _norma((b[0] - pos[0], b[1] - pos[1])) < 2.0:
+                return pos, "trabado_directo"
+            real = _angulo((b[0] - pos[0], b[1] - pos[1]))
+            hecho = _envolver(real - antes)                     # lo que giró de verdad con lo que se pidió
+            ratio = hecho / error
+            if abs(error) >= 0.3 and 0.25 <= ratio <= 3.0 and self.giro_marcha:
+                self.giro_marcha *= 1.0 + 0.6 * (ratio - 1.0)   # acerca la tasa a la real sin tirarse de un golpe
+            self.rumbo, self._t_rumbo, pos = real, self.reloj(), b
+        return pos, "ok"
 
     def _visitar_tramo(self, a: Punto, b: Punto) -> None:
         """Marca como pisadas las celdas del tramo recto a→b (entre dos lecturas no se lee nada)."""

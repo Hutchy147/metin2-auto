@@ -631,3 +631,31 @@ def test_la_imagen_quieta_con_w_apretada_corta_como_traba_sin_esperar_la_posicio
     c.traba_por_imagen = 0.0
     c.cambios_imagen = [0.1, 0.1, 0.1]
     assert c._quieta_la_imagen() is False
+
+
+class _ConPilar(Mundo):
+    """Mundo con un pilar rectangular que frena al personaje, y anota si alguna vez lo tocó."""
+    def __init__(self, pilar, **k):
+        super().__init__(**k)
+        self.pilar, self.choco = pilar, False
+
+    def dormir(self, s):
+        antes = list(self.pos)
+        super().dormir(s)
+        x0, y0, x1, y1 = self.pilar
+        if x0 <= self.pos[0] <= x1 and y0 <= self.pos[1] <= y1:
+            self.pos, self.choco = antes, True
+
+
+def test_con_la_tasa_de_giro_mal_calibrada_no_sale_desviado_contra_el_pilar():
+    """Caso real (08/12): giro calibrado al doble del real → el giro de arranque se quedaba corto, salía 70° desviado
+    hacia el sur y chocaba con un pilar. Ahora gira, da un paso corto, mide hacia dónde mira y corrige antes de seguir."""
+    for factor in (2.2, 3.0, 0.5):
+        m = _ConPilar(pilar=(162, 856, 176, 872), pos=(161, 852), rumbo=79, vel=4.0, giro_e=70)
+        c = camino(m, Mapa("t"))
+        assert c.calibrar() and c.calibrar_marcha()
+        m.pos, m.rumbo, m.choco = [161.0, 852.0], math.radians(79), False
+        c.rumbo, c._t_rumbo, c.ruta_primero, c.humano = math.radians(79), c.reloj(), True, True
+        c.giro_marcha *= factor                       # la calibración dice otra cosa que el juego
+        assert c.ir_a((235, 852), tolerancia=4, tiempo_max=120) == "llego", factor
+        assert not m.choco, f"factor {factor}: chocó con el pilar"
