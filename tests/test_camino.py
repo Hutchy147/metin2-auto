@@ -659,3 +659,24 @@ def test_con_la_tasa_de_giro_mal_calibrada_no_sale_desviado_contra_el_pilar():
         c.giro_marcha *= factor                       # la calibración dice otra cosa que el juego
         assert c.ir_a((235, 852), tolerancia=4, tiempo_max=120) == "llego", factor
         assert not m.choco, f"factor {factor}: chocó con el pilar"
+
+
+def test_una_traba_con_imagen_quieta_y_sin_mobs_marca_el_mapa_a_la_primera():
+    """Pared real (imagen quieta con la W apretada, sin mobs): se marca al primer choque, no al segundo."""
+    for quieta, marca in ((True, 1), (False, 0)):
+        m = _ConPilar(pilar=(120, 790, 130, 810), pos=(100, 800), rumbo=0, vel=4.0)
+        mapa = Mapa("t")
+        c = _viajero(m, mapa, (100.0, 800.0))
+        c.espera_ruta, c.max_reinicios, c.traba_por_imagen = 0.0, 0, 6.0
+        estado = {"antes": None}
+        dormir = m.dormir
+        def dormir_y_medir(s, dormir=dormir):
+            antes = tuple(m.pos)
+            dormir(s)
+            estado["quieta"] = tuple(m.pos) == antes
+        c.dormir = dormir_y_medir
+        c.medir_imagen = lambda: (0.1 if quieta and estado.get("quieta") else 30.0)
+        c.ir_a((200, 800), tiempo_max=60)
+        assert sum(1 for v in mapa.celdas.values() if v == "b") >= marca, (quieta, marca)
+        if not quieta:
+            assert sum(1 for v in mapa.celdas.values() if v == "b") == 0

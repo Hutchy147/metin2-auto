@@ -548,16 +548,20 @@ class Camino:
                     self.dormir(1.0)
                     falta -= 1.0
                 continue
+            p_traba, rumbo_traba, evidente = None, self.rumbo, False
             if resultado == "trabado_directo":
+                # Antes de destrabar (que deja el rumbo sin medir): dónde y hacia dónde empujaba, y si la traba es evidente.
+                p_traba = self._leer_estable() if self.mapa else None
+                evidente = self._quieta_la_imagen()      # imagen quieta con la W apretada y sin mobs: es una pared
                 self._destrabar()                # sin esto se reintentaba parado contra la misma pared (8 veces seguidas)
-            if resultado == "trabado_directo" and self.mapa:
-                p = self._leer_estable()
-                if p is not None and self.rumbo is not None:
-                    x, y = p[0] + math.cos(self.rumbo) * 5, p[1] + math.sin(self.rumbo) * 5
-                    c = (int(x // self.mapa.celda), int(y // self.mapa.celda))
-                    self.trabas[c] = self.trabas.get(c, 0) + 1
-                    if self.trabas[c] >= 2:      # una sola traba puede ser un empujón: no ensucia el mapa
-                        self.mapa.bloquear(x, y)
+            if resultado == "trabado_directo" and self.mapa and p_traba is not None and rumbo_traba is not None:
+                x, y = p_traba[0] + math.cos(rumbo_traba) * 5, p_traba[1] + math.sin(rumbo_traba) * 5
+                c = (int(x // self.mapa.celda), int(y // self.mapa.celda))
+                self.trabas[c] = self.trabas.get(c, 0) + 1
+                if self.trabas[c] >= (1 if evidente else 2):   # sin imagen quieta una traba puede ser un empujón: espera a la 2.ª
+                    self.mapa.bloquear(x, y)
+                    self.avisar(f"Marco la celda ({int(x // self.mapa.celda)}, {int(y // self.mapa.celda)}) como bloqueada "
+                                f"({'imagen quieta' if evidente else 'traba repetida'}).")
         return "ruta_prohibida" if resultado == "ruta_prohibida" else "trabado"
 
     def _quieta_la_imagen(self) -> bool:
