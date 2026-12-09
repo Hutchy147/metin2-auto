@@ -141,7 +141,8 @@ class Sondeo:
 
     # -- el sondeo -----------------------------------------------------------------
     def correr(self) -> str:
-        pend = [p for p in objetivos(self.mapa, self.paso) if p not in self.probados]
+        pend = [p for p in objetivos(self.mapa, self.paso)
+                if not any(math.hypot(p[0] - q[0], p[1] - q[1]) < self.paso / 2 for q in self.probados)]
         total = len(pend)
         self.avisar(f"Sondeo: {total} puntos por probar (grilla de {self.paso} u).")
         sin_pos = 0

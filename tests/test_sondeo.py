@@ -117,3 +117,16 @@ def test_si_logra_liberarse_sigue_y_vuelve_a_probar_los_puntos_fallados(tmp_path
     assert s.correr() == "terminado" and cam.llamadas_liberar == 1
     pasos = list(csv.DictReader(open(tmp_path / "pasos.csv")))
     assert sum(1 for p in pasos if p["resultado"] == "llego") >= len(pasos) // 2
+
+
+def test_los_puntos_ya_probados_se_excluyen_aunque_la_grilla_se_corra(tmp_path):
+    m = mapa_chico()
+    m.zonas.clear()
+    todos = S.objetivos(m, 12)
+    probados = [(x + 3, y - 2) for x, y in todos[:5]]               # casi los mismos, corridos unas unidades
+    cam = CaminoFalso()
+    s = S.Sondeo(cam, m, str(tmp_path), avisar=lambda t: None, probados=probados)
+    s.correr()
+    pasos = list(csv.DictReader(open(tmp_path / "pasos.csv")))
+    destinos = {(float(p["dest_x"]), float(p["dest_y"])) for p in pasos}
+    assert not destinos & set(todos[:5])
