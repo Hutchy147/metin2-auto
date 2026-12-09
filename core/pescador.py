@@ -94,6 +94,7 @@ class Pescador:
         vx = vy = 0.0                                         # velocidad suavizada del pez (px/s)
         lat_clic = 0.03                                       # s que tarda el clic en llegar (se mide)
         sin_ventana = 0
+        ult_diag, capturas_diag = -1e9, 0                     # diagnóstico: una línea cada 0,3 s y un cuadro por segundo (máx. 8)
         while self.reloj() - t0 < cfg.minijuego_max and not self.parado():
             antes = self.reloj()
             f = self.ver()
@@ -117,6 +118,13 @@ class Pescador:
             hit_antes = h
             p = pesca.pez(f)
             dentro = pesca.circulo_blanco(f) is False
+            if ahora - ult_diag >= 0.3:
+                ult_diag = ahora
+                self.evento("cuadro", t=round(ahora - t0, 2), pez=p, dentro=dentro, n=n, hit=h, golpes=golpes,
+                            tele=self.seguir is not None, bloqueo=round(max(0.0, bloqueo_hasta - ahora), 2))
+                if capturas_diag < 8 and (ahora - t0) >= capturas_diag:
+                    self.caso(f"mini_{capturas_diag}", f, t=round(ahora - t0, 2), pez=p, dentro=dentro)
+                    capturas_diag += 1
             if p is not None:
                 if previo is not None and t_cuadro > previo[2]:
                     dt = t_cuadro - previo[2]

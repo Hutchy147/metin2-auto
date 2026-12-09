@@ -426,6 +426,8 @@ class Bot:
             d = rev.a_pantalla(int(x), int(y))
             if d and game_focused() and not run.stop.is_set():
                 accion(*d)
+            else:
+                log.info("Pesca: clic descartado (ventana del juego %s, foco %s, parado %s)", d, game_focused(), run.stop.is_set())
 
         def seguir(x: int, y: int) -> None:
             """El cursor persigue al pez; sin foco no se mueve (el guardia frena)."""
@@ -433,6 +435,8 @@ class Bot:
                 d = rev.a_pantalla(int(x), int(y))
                 if d:
                     seguir_mouse(*d)
+                else:
+                    log.info("Pesca: no encuentro la ventana del juego para seguir al pez")
 
         def pulsar() -> None:
             if game_focused() and not run.stop.is_set():
