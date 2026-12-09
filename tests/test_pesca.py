@@ -52,3 +52,13 @@ def test_hit_amarillo_en_cuadros_reales():
     assert pesca.hit(cv2.imread(str(FX / "cuenta_1.png")))
     assert pesca.hit(cv2.imread(str(FX / "cuenta_2.png")))
     assert not pesca.hit(np.zeros((480, 640, 3), np.uint8))
+
+
+def test_intento_completo_hasta_el_3_de_3_en_cuadros_reales():
+    """Video del 08/12 23:21: tres «Hit» y la ventana se cierra sola con el pez ya capturado."""
+    for n in ("hit1", "hit2", "hit3"):
+        im = cv2.imread(str(FX / f"final_{n}.png"))
+        assert pesca.ventana_abierta(im) and pesca.hit(im), n
+    cerrada = cv2.imread(str(FX / "final_cerrada.png"))
+    assert not pesca.ventana_abierta(cerrada) and not pesca.hit(cerrada)
+    assert pesca.contador(cerrada) is None
