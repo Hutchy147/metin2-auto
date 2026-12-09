@@ -133,6 +133,8 @@ class Pescador:
     def ronda(self) -> str:
         """Una vuelta completa. Devuelve 'acierto', 'fallo', 'sin_ventana' o 'parado'."""
         self.res.estado = COLOCAR
+        if self.parado():
+            return "parado"
         if self.cfg.tecla_cebo:
             self.tecla(self.cfg.tecla_cebo)               # el cebo está en un acceso rápido: una tecla lo engancha
         else:
