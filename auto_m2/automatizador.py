@@ -1239,7 +1239,7 @@ class Bot:
         from core.mapa import Mapa
         from core.posicion import leer_posicion
         from core.radar import CURSOR_CASA
-        from core.sondeo import Sondeo, cargar_probados
+        from core.sondeo import Sondeo, cargar_probados, cargar_choques
         from core.vista import detectar as ver_vista
 
         cfg = load_config()
@@ -1266,9 +1266,10 @@ class Bot:
         camino = Camino(lambda: leer_posicion(cap.capture()), key_down, key_up, mapa, abortar=parar, avisar=avisar)
         camino.hay_mobs = lambda: ver_vista(cap.capture()).cuenta > 0
         carpeta = Path(BASE_DIR) / "mapas" / "sondeo" / time.strftime("%Y%m%d_%H%M%S")
-        previos = []
+        previos, choques_prev = [], []
         for pv in scfg.get("previos", []) or []:                    # corridas anteriores: [{"carpeta": "...", "filas": N}]
             previos += cargar_probados(str(Path(BASE_DIR) / "mapas" / "sondeo" / pv["carpeta"]), pv.get("filas"))
+            choques_prev += cargar_choques(str(Path(BASE_DIR) / "mapas" / "sondeo" / pv["carpeta"]), pv.get("filas"))
 
         def captura(destino: str) -> None:
             cv2.imwrite(destino, cap.capture())
@@ -1288,7 +1289,7 @@ class Bot:
                 avisar("No pude calibrar tras 5 intentos: probá en un lugar despejado.")
                 return
             s = Sondeo(camino, mapa, str(carpeta), avisar=avisar, abortar=parar, captura=captura,
-                       hay_mobs=camino.hay_mobs, probados=previos, paso=int(scfg.get("paso", 12)), tiempo_punto=float(scfg.get("tiempo_punto", 25.0)))
+                       hay_mobs=camino.hay_mobs, probados=previos, choques_previos=choques_prev, paso=int(scfg.get("paso", 12)), tiempo_punto=float(scfg.get("tiempo_punto", 25.0)))
             s.correr()
         finally:
             camino.soltar_todo()

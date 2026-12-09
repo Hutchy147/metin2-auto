@@ -26,6 +26,7 @@ MARGEN_PELIGRO = 12.0          # unidades que se guardan de un portal, al apunta
 MISMO_LUGAR = 12.0              # unidades (una celda): dos fallos tan juntos son el mismo choque (deslizarse por un muro no es movimiento)
 AVANCE_MIN = 12.0               # unidades que tiene que acercarse al destino para no contar como choque
 LATERAL = 10.0                  # unidades del paso al costado que se prueba antes de dar un choque por real
+ZONA_CHOQUE = 30.0              # unidades: no se prueban puntos tan cerca de un lugar donde ya se chocó (acantilado/muro conocido)
 PROFUNDIDAD_MURO = 36.0         # unidades más allá del destino fallido que se descartan (cono de 37°)
 TIEMPO_LATERAL = 10.0           # segundos máximos para cada tramo del desvío
 REPETIDOS_PARA_ESCAPAR = 2     # fallos repetidos en el mismo lugar antes de intentar liberarse
@@ -108,6 +109,17 @@ def cargar_probados(carpeta: str, filas: Optional[int] = None) -> List[Punto]:
     return [(float(r["dest_x"]), float(r["dest_y"])) for r in filas_csv]
 
 
+def cargar_choques(carpeta: str, filas: Optional[int] = None) -> List[Punto]:
+    """Dónde terminó cada punto que NO se alcanzó en una corrida anterior (los lugares donde ya hay un muro o acantilado)."""
+    ruta = os.path.join(carpeta, "pasos.csv")
+    if not os.path.exists(ruta):
+        return []
+    with open(ruta, newline="", encoding="utf-8") as f:
+        filas_csv = list(csv.DictReader(f))[:filas]
+    return [(float(r["fin_x"]), float(r["fin_y"])) for r in filas_csv
+            if r.get("fin_x") and r.get("resultado") not in ("llego", "salto", "portal_cerca")]
+
+
 def siguiente(pendientes: List[Punto], desde: Punto) -> Optional[Punto]:
     return min(pendientes, key=lambda p: math.hypot(p[0] - desde[0], p[1] - desde[1])) if pendientes else None
 
@@ -117,8 +129,9 @@ class Sondeo:
                  abortar: Callable[[], bool] = lambda: False, captura: Optional[Callable[[str], None]] = None,
                  hay_mobs: Optional[Callable[[], bool]] = None, reloj: Callable[[], float] = time.time,
                  paso: int = 12, tiempo_punto: float = 25.0, tolerancia: float = 4.0, max_sin_posicion: int = 5,
-                 probados: Optional[List[Punto]] = None) -> None:
+                 probados: Optional[List[Punto]] = None, choques_previos: Optional[List[Punto]] = None) -> None:
         self.probados = set(probados or [])
+        self.zonas_choque: List[Punto] = list(choques_previos or [])
         self.camino, self.mapa, self.carpeta = camino, mapa, carpeta
         self.avisar, self.abortar, self.captura, self.hay_mobs, self.reloj = avisar, abortar, captura, hay_mobs, reloj
         self.paso, self.tiempo_punto, self.tolerancia, self.max_sin_posicion = paso, tiempo_punto, tolerancia, max_sin_posicion
@@ -165,6 +178,13 @@ class Sondeo:
                 pos = self.camino._leer_estable()
                 continue
             sin_pos = 0
+            libres = [q for q in pend if not any(math.hypot(q[0] - c[0], q[1] - c[1]) <= ZONA_CHOQUE for c in self.zonas_choque)]
+            self.descartados += len(pend) - len(libres)
+            pend = libres
+            if not pend and not diferidos:
+                break
+            if not pend:
+                continue
             destino = siguiente(pend, pos)
             pend.remove(destino)
             if pasa_por_peligro(self.mapa, pos, destino):
@@ -200,6 +220,7 @@ class Sondeo:
                         self._estado(total, pos)
                         continue
                     self._choque(fin, destino, r, mobs)
+                self.zonas_choque.append(fin)
                 if avance < AVANCE_MIN:
                     tras = self._tras_el_muro(pend, fin, destino)
                     if tras:
