@@ -31,6 +31,7 @@ class Config:
     adelanto: float = 0.0             # s extra de adelanto sobre el pez (ya se compensa solo la latencia medida de captura y clic)
     jitter: int = 1                   # px de variación del toque
     tecla_lanzar: str = "space"
+    cebo_pez: bool = True             # si hay un pez pequeño en el inventario (abierto), se usa de cebo antes que la tecla (clic der. sobre él)
     tecla_cebo_alternas: Tuple[str, ...] = ()   # otras teclas con cebo (p. ej. ("f2",) con los peces pequeños pescados); se pasa a la siguiente si una no engancha
     tecla_cebo: str = "f1"            # tecla del acceso rápido donde Mateo deja el cebo; vacía = clic der. en `cebo` (inventario)
 
@@ -58,7 +59,8 @@ class Pescador:
                  caso: Callable[..., None] = lambda *_a, **_k: None,
                  capturado: Optional[Callable[[object], Optional[bool]]] = None,
                  seguir: Optional[Callable[[int, int], None]] = None,
-                 pulsar: Optional[Callable[[], None]] = None) -> None:
+                 pulsar: Optional[Callable[[], None]] = None,
+                 buscar_pez: Optional[Callable[[object], Optional[Tuple[int, int]]]] = None) -> None:
         self.ver, self.clic, self.clic_der, self.tecla = ver, clic, clic_der, tecla
         self.cebo, self.parado, self.cfg = cebo, parado, config or Config()
         self.dormir, self.reloj, self.rng, self.aviso = dormir, reloj, rng, aviso
@@ -70,6 +72,9 @@ class Pescador:
         self._sin_ventana = 0
         self._fallos_seguidos = 0
         self._i_cebo = 0                  # índice de la tecla de cebo en uso
+        self.buscar_pez = buscar_pez      # frame -> (x, y) del pez pequeño en el inventario, o None
+        self._con_pez = False             # esta ronda se usó un pez pequeño como cebo
+        self._pez_descartado = False      # el clic derecho sobre el pez no enganchó: no se insiste
 
     # -- piezas --------------------------------------------------------------
     def _parar(self, motivo: str) -> None:
@@ -162,8 +167,16 @@ class Pescador:
         self.res.estado = COLOCAR
         if self.parado():
             return "parado"
+        self._con_pez = False
+        pos_pez = None
+        if self.cfg.cebo_pez and self.buscar_pez is not None and not self._pez_descartado:
+            pos_pez = self.buscar_pez(self.ver())             # «atentos al inventario»: un pez pequeño en cualquier casilla
         teclas = self._teclas_cebo()
-        if teclas:
+        if pos_pez is not None:
+            self._con_pez = True
+            self.evento("cebo_pez", pos=pos_pez)
+            self.clic_der(*pos_pez)                           # clic derecho sobre el pececito: queda enganchado
+        elif teclas:
             self.tecla(teclas[self._i_cebo % len(teclas)])   # el cebo está en un acceso rápido: una tecla lo engancha
         else:
             self.clic_der(*self.cebo)
@@ -178,7 +191,10 @@ class Pescador:
                 return "parado"
             self._sin_ventana += 1
             n_teclas = len(self._teclas_cebo())
-            if n_teclas > 1:                              # esa tecla ya no engancha (¿se acabó el cebo?): prueba con la otra
+            if self._con_pez:                             # el pececito no enganchó (¿otro uso del clic derecho?): vuelve a las teclas
+                self._pez_descartado = True
+                self.evento("cebo_pez_descartado")
+            elif n_teclas > 1:                              # esa tecla ya no engancha (¿se acabó el cebo?): prueba con la otra
                 self._i_cebo = (self._i_cebo + 1) % n_teclas
                 self.evento("cebo_cambiado", tecla=self._teclas_cebo()[self._i_cebo])
             return "sin_ventana"

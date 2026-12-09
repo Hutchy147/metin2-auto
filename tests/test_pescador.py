@@ -251,3 +251,38 @@ def test_con_dos_teclas_el_tope_de_sin_ventana_se_duplica(monkeypatch):
     p.parado = lambda: p.res.rondas >= 20
     r = p.correr()
     assert r.rondas == 4 and "sin ventana" in (r.motivo_parada or "")
+
+
+def test_usa_el_pez_pequeno_como_cebo_si_esta_en_el_inventario(monkeypatch):
+    s = Sim(monkeypatch, cuenta_final=2)
+    p = s.pescador()
+    p.buscar_pez = lambda f: (700, 300)
+    assert p.ronda() == "acierto"
+    assert s.clics_der == [(700, 300)] and s.teclas == ["space"]     # clic der. sobre el pez, sin tocar F1
+
+
+def test_sin_pez_pequeno_usa_la_tecla_de_siempre(monkeypatch):
+    s = Sim(monkeypatch, cuenta_final=2)
+    p = s.pescador()
+    p.buscar_pez = lambda f: None
+    p.ronda()
+    assert s.clics_der == [] and s.teclas == ["f1", "space"]
+
+
+def test_si_el_pez_no_engancha_se_descarta_y_vuelve_a_las_teclas(monkeypatch):
+    s = Sim(monkeypatch, abre_en=999.0)
+    ev = []
+    p = s.pescador(espera_ventana=1.0)
+    p.buscar_pez = lambda f: (700, 300)
+    p.evento = lambda n, **d: ev.append(n)
+    assert p.ronda() == "sin_ventana"
+    p.ronda()
+    assert "cebo_pez_descartado" in ev and s.teclas[-2:] == ["f1", "space"]
+
+
+def test_cebo_pez_apagado_no_mira_el_inventario(monkeypatch):
+    s = Sim(monkeypatch, cuenta_final=2)
+    p = s.pescador(cebo_pez=False)
+    p.buscar_pez = lambda f: (700, 300)
+    p.ronda()
+    assert s.clics_der == [] and s.teclas == ["f1", "space"]

@@ -86,3 +86,26 @@ def test_captura_en_vivo_pez_con_el_circulo_rosado():
     p = pesca.pez(im)
     assert p is not None and abs(p[0] - 220) <= 8 and abs(p[1] - 185) <= 8, p
     assert pesca.circulo_blanco(im) is False                  # pez adentro = rosado
+
+
+def test_el_pez_pequeno_se_encuentra_en_cualquier_slot_del_inventario():
+    from core import inventario
+    b = cv2.imread(str(FX / "inventario_con_peces.png"))
+    region = (0, 0, 191, 356)
+    assert inventario.buscar(b, region=region) is not None
+    parche = b[84:116, 115:147].copy()
+    vac = b.copy()
+    vac[84:116, 115:147] = b[148:180, 19:51]                      # casilla vacía donde estaba
+    assert inventario.buscar(vac, region=region) is None          # sin pez pequeño (hay otros peces) no hay falso positivo
+    for fila in (0, 2, 4, 7):
+        for col in (0, 2, 4):
+            cx, cy = 35 + 32 * col, 68 + 32 * fila
+            im = vac.copy()
+            im[cy - 16:cy + 16, cx - 16:cx + 16] = parche
+            r = inventario.buscar(im, region=region)
+            assert r is not None and abs(r[0] - cx) <= 3 and abs(r[1] - cy) <= 3, (fila, col, r)
+
+
+def test_en_las_capturas_vivas_sin_pez_pequeno_no_hay_falso_positivo():
+    from core import inventario
+    assert inventario.pez_pequeno(cv2.imread(str(FX / "vivo_sin_pez.png"))) is None
