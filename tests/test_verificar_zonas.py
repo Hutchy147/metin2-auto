@@ -6,6 +6,9 @@ from core import verificar_zonas as V
 
 def mapa_con_zona():
     m = Mapa("t")
+    for cx in range(10, 240, 4):                      # suelo conocido alrededor de la zona
+        for cy in range(90, 150, 4):
+            m.visitar(cx, cy)
     m.zonas["marca_x"] = [(100, 100), (140, 100), (140, 140), (100, 140)]
     return m
 

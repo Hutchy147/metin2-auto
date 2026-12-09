@@ -103,6 +103,15 @@ class VerificadorZonas:
         self.camino.soltar_todo()
         self.camino.dormir(0.3)
 
+    def _pisable_cerca(self, p: Punto, radio: float = 8.0) -> bool:
+        """¿Hay una celda ya pisada cerca? Un arranque en terreno desconocido (más allá de un borde) no se puede alcanzar."""
+        c = self.mapa.celda
+        for dx in (-radio, 0, radio):
+            for dy in (-radio, 0, radio):
+                if self.mapa.celdas.get((int((p[0] + dx) // c), int((p[1] + dy) // c))) == "p":
+                    return True
+        return False
+
     def _toca_escalera(self, p: Punto, margen: float = 6.0) -> bool:
         """Las escaleras buguean al personaje: ningún tramo de la verificación puede rozarlas."""
         return any(_cerca_de_poligono(z, p[0], p[1], margen) for n, z in self.mapa.zonas.items() if n.startswith("escalera"))
@@ -116,12 +125,12 @@ class VerificadorZonas:
             for s, n in muestras_de_zona(poli):
                 if (nombre, round(s[0]), round(s[1])) in ya:
                     continue
-                for afuera in (AFUERA, AFUERA / 2):
+                for afuera in (AFUERA, 12.0, 6.0):
                     a = (s[0] + n[0] * afuera, s[1] + n[1] * afuera)
                     tramo = [(a[0] + (s[0] - n[0] * ADENTRO - a[0]) * t / 6, a[1] + (s[1] - n[1] * ADENTRO - a[1]) * t / 6) for t in range(7)]
                     if any(self._toca_escalera(q) for q in tramo):
                         break
-                    if self._libre_de_zonas(a, nombre) and not _dentro(poli, *a):
+                    if self._libre_de_zonas(a, nombre) and not _dentro(poli, *a) and self._pisable_cerca(a):
                         out.append((nombre, s, n, a, (s[0] - n[0] * ADENTRO, s[1] - n[1] * ADENTRO)))
                         break
                 else:
@@ -148,9 +157,13 @@ class VerificadorZonas:
             if pasa_por_peligro(self.mapa, pos, a) or pasa_por_peligro(self.mapa, a, b):
                 continue
             t0 = self.reloj()
-            r = self.camino.ir_a(a, 6.0, 60.0)
+            if hasattr(self.camino, "planificar") and hasattr(self.camino, "ruta_cruza_zona") and                     self.camino.ruta_cruza_zona(pos, a) and not self.camino.planificar(pos, a):
+                self.resultados.setdefault(nombre, []).append((0.0, "sin_acceso"))      # no hay camino conocido: ni se intenta
+                self._csv([round(t0, 1), nombre, *map(round, s), *map(lambda v: round(v, 2), n), "", "", "", "sin_ruta", 0])
+                continue
+            r = self.camino.ir_a(a, 6.0, 40.0)
             if r != "llego":                 # si arranca dentro de una zona dibujada, ir_a no sale: recta hasta el arranque
-                self.camino._ir_directo(a, 6.0, 25.0)
+                self.camino._ir_directo(a, 6.0, 12.0)
                 self.camino.soltar_todo()
                 p2 = self.camino._leer_estable()
                 r = "llego" if p2 is not None and math.hypot(p2[0] - a[0], p2[1] - a[1]) <= 9.0 else r
