@@ -415,7 +415,7 @@ class Bot:
         base = Config()
         conf = Config(**{k: type(getattr(base, k))(cfg[k]) for k in
                          ("espera_ventana", "minijuego_max", "max_fallos", "max_sin_ventana", "entre_toques", "adelanto", "jitter",
-                          "tecla_cebo")
+                          "tecla_cebo", "enfriar_tras_golpe", "espera_cebo", "pausa_ronda")
                          if k in cfg})
 
         def en_juego(accion, x: int, y: int) -> None:

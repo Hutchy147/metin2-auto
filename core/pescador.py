@@ -25,6 +25,9 @@ class Config:
     max_fallos: int = 6               # rondas perdidas seguidas antes de frenar
     max_sin_ventana: int = 3          # lanzamientos seguidos sin que aparezca la ventana: sin cebo / sin agua
     entre_toques: float = 0.30        # s mínimos entre dos toques (el contador tarda en actualizar)
+    enfriar_tras_golpe: float = 1.35  # s sin tocar tras un «Hit»: el juego no deja volver a acertar antes (mínimo medido en los videos: 1,33 s)
+    espera_cebo: float = 2.0          # s entre enganchar el cebo y ESPACIO (±15 %): más rápido y la ronda no sale
+    pausa_ronda: float = 3.0          # s entre el cierre de la ventana y el próximo cebo (el pez y el chat tardan en asentarse)
     adelanto: float = 0.0             # s extra de adelanto sobre el pez (ya se compensa solo la latencia medida de captura y clic)
     jitter: int = 1                   # px de variación del toque
     tecla_lanzar: str = "space"
@@ -82,6 +85,7 @@ class Pescador:
         """Juega hasta que la ventana cierra o vence el tiempo. Devuelve (último contador visto, golpes «Hit» vistos)."""
         cfg = self.cfg
         t0, ultimo_toque, ultimo = self.reloj(), -1e9, 0
+        bloqueo_hasta = 0.0                                   # tras un «Hit» el juego no admite otro toque durante un rato
         golpes, hit_antes = 0, False                          # golpes = subidas del «Hit» amarillo (el 3.º cierra la ventana sin verse el 3/3)
         previo: Optional[Tuple[int, int, float]] = None      # (x, y, t) del pez en el cuadro anterior
         vx = vy = 0.0                                         # velocidad suavizada del pez (px/s)
@@ -106,6 +110,7 @@ class Pescador:
             h = pesca.hit(f)
             if h and not hit_antes:
                 golpes += 1
+                bloqueo_hasta = ahora + cfg.enfriar_tras_golpe
             hit_antes = h
             p = pesca.pez(f)
             dentro = pesca.circulo_blanco(f) is False
@@ -118,7 +123,7 @@ class Pescador:
                     else:
                         vx = vy = 0.0
                 previo = (p[0], p[1], t_cuadro)
-                if dentro and ahora - ultimo_toque >= cfg.entre_toques:
+                if dentro and ahora - ultimo_toque >= cfg.entre_toques and ahora >= bloqueo_hasta:
                     # el clic cae lat_proc + lat_clic después del cuadro: se apunta a dónde va a estar el pez entonces
                     h = (self.reloj() - t_cuadro) + lat_clic + cfg.adelanto
                     x = int(round(p[0] + vx * h)) + self.rng.randint(-cfg.jitter, cfg.jitter)
@@ -139,7 +144,7 @@ class Pescador:
             self.tecla(self.cfg.tecla_cebo)               # el cebo está en un acceso rápido: una tecla lo engancha
         else:
             self.clic_der(*self.cebo)
-        self.dormir(self.rng.uniform(0.5, 1.0))
+        self.dormir(self.rng.uniform(0.85, 1.2) * self.cfg.espera_cebo)
         if self.parado():
             return "parado"
         self.res.estado = LANZAR
@@ -188,5 +193,5 @@ class Pescador:
             if self._fallos_seguidos >= self.cfg.max_fallos:
                 self._parar(f"pesca: {self._fallos_seguidos} rondas perdidas seguidas")
                 break
-            self.dormir(self.rng.uniform(0.6, 1.4))
+            self.dormir(self.rng.uniform(0.8, 1.3) * self.cfg.pausa_ronda)
         return self.res

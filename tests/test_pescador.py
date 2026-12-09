@@ -163,3 +163,27 @@ def test_sin_tecla_de_cebo_usa_el_clic_derecho_del_inventario(monkeypatch):
     s = Sim(monkeypatch, cuenta_final=2)
     s.pescador(tecla_cebo="").ronda()
     assert s.clics_der == [(620, 235)] and s.teclas == ["space"]
+
+
+def test_tras_un_golpe_espera_antes_de_tocar_de_nuevo(monkeypatch):
+    s = Sim(monkeypatch, cuenta_final=0, dura=12.0)
+    golpes_t = []
+    s.golpe = lambda: any(g <= s.t - s.lanzado_en < g + 0.4 for g in (3.0, 7.0))     # dos «Hit» de 0,4 s
+    p = s.pescador(enfriar_tras_golpe=1.35)
+    p.ronda()
+    inicio = s.lanzado_en + s.abre_en
+    for g in (3.0, 7.0):
+        t_hit = s.lanzado_en + g
+        entre = [t for t in s.t_clics if t_hit <= t < t_hit + 1.3]
+        assert entre == [], (g, entre)                    # nada de clics dentro del bloqueo
+    assert any(t > s.lanzado_en + 4.5 for t in s.t_clics)   # y después sigue tocando
+
+
+def test_el_cebo_y_el_espacio_no_van_pegados(monkeypatch):
+    s = Sim(monkeypatch, cuenta_final=2)
+    marcas = []
+    p = s.pescador(espera_cebo=2.0)
+    p.tecla = lambda k: (marcas.append((k, s.t)), s.tecla(k))
+    p.ronda()
+    (_k1, t1), (_k2, t2) = marcas[:2]
+    assert 1.6 <= t2 - t1 <= 2.5
