@@ -553,11 +553,17 @@ class Bot:
                     run.stop.wait(0.4)
                     estado["pos"] = leer_posicion(cap.capture()) or estado["pos"]
                     estado["leida"] = time.time()
+                    if bitacora["b"] and estado["pos"]:
+                        bitacora["b"].posicion(estado["pos"], cap.capture)
                     a_reposo()
             return estado["pos"]
 
+        bitacora: dict = {"b": None}
+
         def avisar(texto: str) -> None:
             log.info("Radar: %s", texto)
+            if bitacora["b"]:
+                bitacora["b"].evento("aviso", texto, estado["pos"])
             self.vigia.avisar("veta", f"⛏️ {texto}", cooldown=0)
 
         radar = Radar(lambda: cap.capture(), Registro(carpeta / "vetas.csv", str(cfg.get("canal", ""))), leer_pos,
@@ -567,6 +573,14 @@ class Bot:
         mapa_nombre = str(cfg.get("mapa", "templo_hwang"))
         ruta_mapa = Path(BASE_DIR) / "mapas" / f"{mapa_nombre}.json"
         mapa = Mapa.cargar(ruta_mapa, mapa_nombre)
+        if diario:
+            from core.bitacora import Bitacora
+            bitacora["b"] = Bitacora(os.path.dirname(diario.carpeta.rstrip("/\\")), mapa, lambda: radar.registro.canal)
+
+            def cerrar_bitacora() -> None:
+                run.stop.wait()
+                bitacora["b"].cerrar("frenado")
+            threading.Thread(target=cerrar_bitacora, daemon=True).start()
         traza: list = []      # (segundos, posición, teclas apretadas) de cada lectura al caminar: sesión/camino_*.csv
 
         mapeador = None       # el visor del mapa (ventana «Mapa»): muestra la ruta antes de caminarla
@@ -577,6 +591,8 @@ class Bot:
                 estado["pos"] = p                      # la que usa el diario: no la vieja de antes de caminar
                 if mapeador is not None:
                     mapeador.pos = p
+                if bitacora["b"]:
+                    bitacora["b"].posicion(p, cap.capture)
             traza.append((round(time.monotonic(), 2), p, "+".join(sorted(apretadas()))))
             return p
 
