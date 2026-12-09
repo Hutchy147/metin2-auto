@@ -141,3 +141,19 @@ def test_el_diario_recibe_eventos_y_casos(monkeypatch):
     p.correr()
     assert ev and ev[0][0] == "ronda" and ev[0][1]["resultado"] == "sin_ventana"
     assert cs == ["pesca_sin_ventana"]
+
+
+def test_completar_el_minijuego_no_es_haber_pescado(monkeypatch):
+    for veredicto, capturas, sin_pez in ((True, 1, 0), (False, 0, 1), (None, 0, 0)):
+        s = Sim(monkeypatch, cuenta_final=2)
+        p = s.pescador()
+        p.capturado = lambda f, v=veredicto: v
+        assert p.ronda() == "acierto"
+        assert (p.res.capturas, p.res.sin_pez) == (capturas, sin_pez)
+
+
+def test_sin_detector_no_se_cuentan_capturas(monkeypatch):
+    s = Sim(monkeypatch, cuenta_final=2)
+    p = s.pescador()
+    p.ronda()
+    assert (p.res.capturas, p.res.sin_pez) == (0, 0)

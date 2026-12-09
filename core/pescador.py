@@ -2,6 +2,8 @@
 
 Ronda: COLOCAR CEBO (clic der. en el Gusano) -> LANZAR (ESPACIO) -> ESPERAR la ventana «Pesca» -> MINIJUEGO
 (3 toques al pez, solo con el círculo rosado = pez adentro) -> RESULTADO -> otra ronda.
+Ojo: «acierto» = se completó el minijuego (3 golpes); el pez puede igual no venir (la captura es una chance),
+por eso `capturas`/`sin_pez` se cuentan aparte, solo si se pasa un detector `capturado` (hoy no hay plantilla del chat).
 Lo que se sabe y lo que no (docs/pesca.md §4): el contador «n/3» sube con cada acierto y el 3 cierra la ventana (nunca se
 vio el «3/3» en el video); si se acaba el tiempo se pierde el cebo. Por eso «acierto» = la ventana cerró con el
 contador en 2 o más; sin ventana tras lanzar varias veces seguidas = sin cebo (o no hay agua adelante): frena.
@@ -37,6 +39,8 @@ class Resultado:
     motivo_parada: Optional[str] = None
     historial: List[Tuple[int, str]] = field(default_factory=list)
     golpes: List[int] = field(default_factory=list)       # golpes («Hit») de cada ronda
+    capturas: int = 0                                     # peces que de verdad llegaron al inventario (solo si hay detector)
+    sin_pez: int = 0                                      # minijuegos completos donde el pez no vino
 
 
 class Pescador:
@@ -46,12 +50,14 @@ class Pescador:
                  dormir: Callable[[float], None] = time.sleep, reloj: Callable[[], float] = time.monotonic,
                  rng=random, aviso: Callable[[str], None] = lambda _m: None,
                  evento: Callable[..., None] = lambda *_a, **_k: None,
-                 caso: Callable[..., None] = lambda *_a, **_k: None) -> None:
+                 caso: Callable[..., None] = lambda *_a, **_k: None,
+                 capturado: Optional[Callable[[object], Optional[bool]]] = None) -> None:
         self.ver, self.clic, self.clic_der, self.tecla = ver, clic, clic_der, tecla
         self.cebo, self.parado, self.cfg = cebo, parado, config or Config()
         self.dormir, self.reloj, self.rng, self.aviso = dormir, reloj, rng, aviso
         self.evento, self.caso = evento, caso                  # diario: evento(nombre, **datos) y caso(motivo, frame)
         self.ultimo_frame = None
+        self.capturado = capturado        # frame -> True (llegó el pez) / False (no vino) / None (no se sabe); sin él no se cuenta
         self.res = Resultado()
         self._sin_ventana = 0
         self._fallos_seguidos = 0
@@ -143,7 +149,15 @@ class Pescador:
         ultimo, golpes = self._minijuego()
         self.res.estado = RESULTADO
         self.res.golpes.append(golpes)
-        return "acierto" if (golpes >= 3 or ultimo >= 2) else "fallo"
+        completo = golpes >= 3 or ultimo >= 2
+        if completo and self.capturado is not None:
+            self.dormir(1.0)                              # el aviso del chat tarda un instante tras cerrar la ventana
+            vino = self.capturado(self.ver())
+            if vino is True:
+                self.res.capturas += 1
+            elif vino is False:
+                self.res.sin_pez += 1
+        return "acierto" if completo else "fallo"
 
     def correr(self) -> Resultado:
         """Rondas hasta que lo frenen o se corte por seguridad."""
