@@ -52,6 +52,8 @@ class CaminoFalso:
 
     def _mantener(self, teclas, seg):
         self.teclas.append((set(teclas), seg))
+        if set(teclas) == {"s"}:
+            self.p = (self.p[0] - 3.0, self.p[1])                   # retroceder: mirando hacia +x, se va hacia -x
 
 
 def test_el_sondeo_anota_el_choque_contra_la_pared(tmp_path):
@@ -90,6 +92,9 @@ class CaminoClavado(CaminoFalso):
             return "trabado_directo"
         self.p = (d[0], d[1])
         return "llego"
+
+    def _mantener(self, teclas, seg):
+        self.teclas.append((set(teclas), seg))                     # clavado: ni retrocediendo se mueve
 
     def liberar(self, intentos=6):
         self.llamadas_liberar += 1
@@ -130,3 +135,13 @@ def test_los_puntos_ya_probados_se_excluyen_aunque_la_grilla_se_corra(tmp_path):
     pasos = list(csv.DictReader(open(tmp_path / "pasos.csv")))
     destinos = {(float(p["dest_x"]), float(p["dest_y"])) for p in pasos}
     assert not destinos & set(todos[:5])
+
+
+def test_tras_el_choque_el_rumbo_queda_medido_con_el_retroceso(tmp_path):
+    m = mapa_chico()
+    m.zonas.clear()
+    cam = CaminoFalso()
+    cam.rumbo = 99.0
+    s = S.Sondeo(cam, m, str(tmp_path), avisar=lambda t: None, paso=12)
+    s.correr()
+    assert abs(cam.rumbo) < 1e-6                                   # mira hacia +x (ángulo 0), medido del retroceso

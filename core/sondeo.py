@@ -185,15 +185,13 @@ class Sondeo:
                 if destino not in reintentados and repet >= 1:
                     reintentados.add(destino)
                     pend.append(destino)                     # se vuelve a probar más tarde, ya liberado
-                self.camino._mantener({"s"}, 0.6)            # un paso atrás para salir del choque
-                self.camino.soltar_todo()
+                self._retroceder(fin)                        # sale del choque y mide hacia dónde quedó mirando
                 if repet >= REPETIDOS_PARA_ESCAPAR:
                     self.escapes += 1
                     self.avisar(f"Sondeo: clavado en {tuple(fin)} ({repet + 1} fallos seguidos): intento liberarme ({self.escapes}).")
                     if self.escapes > MAX_ESCAPES:
                         return self._fin(total, fin, "atascado")
-                    self.camino._mantener({"s"}, 1.2)
-                    self.camino.soltar_todo()
+                    self._retroceder(fin, 2.2)
                     self.camino.liberar(8)
                     repet = 1                                # `ult` queda: si sigue ahí, no se anota otra vez
                 fin = self.camino._leer_estable() or fin
@@ -206,6 +204,17 @@ class Sondeo:
             pos = fin or self.camino._leer_estable()
             self._estado(total, pos)
         return self._fin(total, pos, "abortado" if self.abortar() else "terminado")
+
+    def _retroceder(self, antes: Optional[Punto], segundos: float = 1.5) -> None:
+        """Camina hacia atrás para salir del choque. Retroceder no gira al personaje, así que el movimiento da hacia dónde
+        mira: el rumbo queda medido y fresco (si no, al siguiente punto el primer paso de prueba va de nuevo contra la pared)."""
+        self.camino._mantener({"s"}, segundos)
+        self.camino.soltar_todo()
+        self.camino.dormir(0.3)
+        despues = self.camino._leer_estable()
+        if antes is not None and despues is not None and math.hypot(despues[0] - antes[0], despues[1] - antes[1]) >= 2.0:
+            self.camino.rumbo = math.atan2(antes[1] - despues[1], antes[0] - despues[0])
+            self.camino._t_rumbo = getattr(self.camino, "reloj", time.monotonic)()
 
     def _choque(self, fin: Punto, destino: Punto, r: str, mobs: bool) -> None:
         dx, dy = destino[0] - fin[0], destino[1] - fin[1]
