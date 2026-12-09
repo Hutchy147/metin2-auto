@@ -483,8 +483,7 @@ class Bot:
         if not self.vigia:
             log.warning("Sin vigía no puedo leer el minimapa")
             return
-        import csv
-import cv2
+        import cv2
         from pathlib import Path
         from auto_m2.mouse import mover
         from core.posicion import leer_posicion
