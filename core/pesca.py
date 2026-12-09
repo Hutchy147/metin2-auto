@@ -13,11 +13,23 @@ AGUA = (88, 68, 286, 214)        # x0, y0, x1, y1 del agua sin la barra, el cont
 CONTADOR = (148, 0, 198, 25)     # parte del área (relativa al agua) tapada por el cartel «n/3»
 AREA_PEZ = (40, 600)             # px de la silueta
 
+BASE = (640, 480)                 # resolución en la que se midió todo (el video de OBS salió reducido; el juego corre a 800x600)
+
+
+def _norm(frame: np.ndarray) -> Tuple[np.ndarray, float, float]:
+    """Lleva el cuadro a 640x480 (donde están medidas las regiones). Devuelve (cuadro, factor_x, factor_y) para volver."""
+    h, w = frame.shape[:2]
+    if (w, h) == BASE:
+        return frame, 1.0, 1.0
+    return cv2.resize(frame, BASE, interpolation=cv2.INTER_AREA), w / BASE[0], h / BASE[1]
+
+
 
 def pez(frame: np.ndarray) -> Optional[Tuple[int, int]]:
     """Centro (x, y) del pez en coordenadas del juego, o None si no se ve."""
     if frame is None or frame.ndim != 3:
         return None
+    frame, fx, fy = _norm(frame)
     x0, y0, x1, y1 = AGUA
     sub = frame[y0:y1, x0:x1]
     m = ((sub[..., 0] < 150) & (sub[..., 1] < 110) & (sub[..., 2] < 90)).astype(np.uint8)
@@ -29,13 +41,14 @@ def pez(frame: np.ndarray) -> Optional[Tuple[int, int]]:
     if not cand:
         return None
     _a, i = max(cand)
-    return int(round(c[i][0])) + x0, int(round(c[i][1])) + y0
+    return int(round((float(c[i][0]) + x0) * fx)), int(round((float(c[i][1]) + y0) * fy))
 
 
 def circulo_blanco(frame: np.ndarray) -> Optional[bool]:
     """True si el círculo grande se ve blanco (~450 px casi blancos), False si rosado (~20); None si no hay ventana."""
     if frame is None or frame.ndim != 3:
         return None
+    frame, _fx, _fy = _norm(frame)
     x0, y0, x1, y1 = AGUA
     hsv = cv2.cvtColor(frame[y0:y1, x0:x1], cv2.COLOR_BGR2HSV)
     n = int(((hsv[..., 1] < 60) & (hsv[..., 2] > 235)).sum())
@@ -56,6 +69,7 @@ def ventana_abierta(frame: np.ndarray) -> bool:
     """True si la ventana «Pesca» está en pantalla: el agua azul (B alto, R bajo) llena su centro."""
     if frame is None or frame.ndim != 3 or frame.shape[0] < 240 or frame.shape[1] < 300:
         return False
+    frame, _fx, _fy = _norm(frame)
     w = frame[100:200, 100:250]
     return float(((w[..., 0] > 180) & (w[..., 2] < 60)).mean()) > 0.5
 
@@ -75,6 +89,7 @@ def contador(frame: np.ndarray) -> Optional[int]:
     """El «n» de «n / 3» (0, 1, 2…), o None si no hay ventana o no se reconoce. El 3 todavía no se vio en el video."""
     if not ventana_abierta(frame):
         return None
+    frame, _fx, _fy = _norm(frame)
     x0, y0, x1, y1 = DIGITO
     g = cv2.cvtColor(frame[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY)
     m = (g > 150).astype(np.uint8)
@@ -92,6 +107,7 @@ def barra(frame: np.ndarray) -> Optional[Tuple[float, bool]]:
     """(fracción llena 0–1, está_roja) de la barra de tiempo, o None sin ventana. Amarilla al principio, roja al acabarse."""
     if not ventana_abierta(frame):
         return None
+    frame, _fx, _fy = _norm(frame)
     x0, y0, x1, y1 = BARRA
     sub = frame[y0:y1, x0:x1].astype(np.int16)
     amar = (sub[..., 2] > 170) & (sub[..., 1] > 170) & (sub[..., 0] < 90)
@@ -104,6 +120,7 @@ def hit(frame: np.ndarray) -> bool:
     """True si se ve el «Hit» amarillo que aparece sobre el pez al acertar (100–137 px amarillos; 0 en el resto de los cuadros)."""
     if not ventana_abierta(frame):
         return False
+    frame, _fx, _fy = _norm(frame)
     x0, y0, x1, y1 = AGUA
     sub = frame[y0:y1, x0:x1].astype(np.int16)
     cx0, cy0, cx1, cy1 = CONTADOR

@@ -62,3 +62,14 @@ def test_intento_completo_hasta_el_3_de_3_en_cuadros_reales():
     cerrada = cv2.imread(str(FX / "final_cerrada.png"))
     assert not pesca.ventana_abierta(cerrada) and not pesca.hit(cerrada)
     assert pesca.contador(cerrada) is None
+
+
+def test_en_vivo_el_juego_es_800x600_y_las_coordenadas_vuelven_a_ese_tamano():
+    """La captura real es de 800x600; las regiones se midieron en 640x480. Mismo cuadro agrandado = mismo pez, ×1,25."""
+    base = _img("032")
+    vivo = cv2.resize(base, (800, 600), interpolation=cv2.INTER_CUBIC)
+    p0, p1 = pesca.pez(base), pesca.pez(vivo)
+    assert p1 is not None and abs(p1[0] - p0[0] * 1.25) <= 6 and abs(p1[1] - p0[1] * 1.25) <= 6, (p0, p1)
+    assert pesca.ventana_abierta(vivo)
+    cuenta = cv2.resize(cv2.imread(str(FX / "cuenta_2.png")), (800, 600), interpolation=cv2.INTER_CUBIC)
+    assert pesca.contador(cuenta) == 2 and pesca.hit(cv2.resize(cv2.imread(str(FX / "final_hit1.png")), (800, 600)))

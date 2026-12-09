@@ -411,7 +411,7 @@ class Bot:
         cfg = load_config().get("pesca", {})
         cfg = cfg if isinstance(cfg, dict) else {}
         cap, rev = self.vigia.capture, self.vigia.reviver()
-        cebo = tuple(int(v) for v in cfg.get("cebo", (620, 235)))
+        cebo = tuple(int(v) for v in cfg.get("cebo", (775, 294)))
         base = Config()
         conf = Config(**{k: type(getattr(base, k))(cfg[k]) for k in
                          ("espera_ventana", "minijuego_max", "max_fallos", "max_sin_ventana", "entre_toques", "adelanto", "jitter",
