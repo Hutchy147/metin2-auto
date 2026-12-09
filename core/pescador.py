@@ -31,6 +31,7 @@ class Config:
     adelanto: float = 0.0             # s extra de adelanto sobre el pez (ya se compensa solo la latencia medida de captura y clic)
     jitter: int = 1                   # px de variación del toque
     tecla_lanzar: str = "space"
+    tecla_cebo_alternas: Tuple[str, ...] = ()   # otras teclas con cebo (p. ej. ("f2",) con los peces pequeños pescados); se pasa a la siguiente si una no engancha
     tecla_cebo: str = "f1"            # tecla del acceso rápido donde Mateo deja el cebo; vacía = clic der. en `cebo` (inventario)
 
 
@@ -68,6 +69,7 @@ class Pescador:
         self.res = Resultado()
         self._sin_ventana = 0
         self._fallos_seguidos = 0
+        self._i_cebo = 0                  # índice de la tecla de cebo en uso
 
     # -- piezas --------------------------------------------------------------
     def _parar(self, motivo: str) -> None:
@@ -151,14 +153,18 @@ class Pescador:
                     lat_clic = 0.5 * lat_clic + 0.5 * (ultimo_toque - c0)
         return ultimo, golpes
 
+    def _teclas_cebo(self) -> List[str]:
+        return [k for k in (self.cfg.tecla_cebo, *self.cfg.tecla_cebo_alternas) if k]
+
     # -- una ronda ------------------------------------------------------------
     def ronda(self) -> str:
         """Una vuelta completa. Devuelve 'acierto', 'fallo', 'sin_ventana' o 'parado'."""
         self.res.estado = COLOCAR
         if self.parado():
             return "parado"
-        if self.cfg.tecla_cebo:
-            self.tecla(self.cfg.tecla_cebo)               # el cebo está en un acceso rápido: una tecla lo engancha
+        teclas = self._teclas_cebo()
+        if teclas:
+            self.tecla(teclas[self._i_cebo % len(teclas)])   # el cebo está en un acceso rápido: una tecla lo engancha
         else:
             self.clic_der(*self.cebo)
         self.dormir(self.rng.uniform(0.85, 1.2) * self.cfg.espera_cebo)
@@ -171,6 +177,10 @@ class Pescador:
             if self.parado():
                 return "parado"
             self._sin_ventana += 1
+            n_teclas = len(self._teclas_cebo())
+            if n_teclas > 1:                              # esa tecla ya no engancha (¿se acabó el cebo?): prueba con la otra
+                self._i_cebo = (self._i_cebo + 1) % n_teclas
+                self.evento("cebo_cambiado", tecla=self._teclas_cebo()[self._i_cebo])
             return "sin_ventana"
         self._sin_ventana = 0
         self.res.estado = MINIJUEGO
@@ -204,7 +214,7 @@ class Pescador:
             else:
                 self.res.fallos += 1
                 self._fallos_seguidos += 1
-            if self._sin_ventana >= self.cfg.max_sin_ventana:
+            if self._sin_ventana >= self.cfg.max_sin_ventana * max(1, len(self._teclas_cebo())):
                 self._parar(f"pesca: {self._sin_ventana} lanzamientos sin ventana (¿sin cebo, sin agua adelante o sin la caña?)")
                 break
             if self._fallos_seguidos >= self.cfg.max_fallos:

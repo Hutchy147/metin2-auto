@@ -221,3 +221,33 @@ def test_teledirigido_pulsa_solo_con_el_circulo_rosado_y_respeta_el_enfriamiento
     t_hit = s2.lanzado_en + 3.0
     assert not [t for t in s2.pulsos if t_hit <= t < t_hit + 1.3]
     assert any(t > t_hit + 1.3 for t in s2.pulsos)
+
+
+def test_si_una_tecla_de_cebo_no_engancha_prueba_con_la_otra(monkeypatch):
+    s = Sim(monkeypatch, cuenta_final=2)
+    sin_cebo = {"f1"}                                     # F1 ya no tiene cebo: ESPACIO no abre la ventana
+    orig = s.tecla
+    ultima = {}
+
+    def tecla(k):
+        if k in ("f1", "f2"):
+            ultima["cebo"] = k
+        if k == "space" and ultima.get("cebo") in sin_cebo:
+            s.lanzado_en = None                           # no hay ventana
+        else:
+            orig(k)
+        if k != "space":
+            s.teclas.append(k)
+    p = s.pescador(tecla_cebo_alternas=("f2",), espera_ventana=3.0)
+    p.tecla = tecla
+    assert p.ronda() == "sin_ventana"                     # F1 vacía
+    assert p.ronda() == "acierto"                         # pasó a F2 (los peces pequeños)
+    assert ultima["cebo"] == "f2"
+
+
+def test_con_dos_teclas_el_tope_de_sin_ventana_se_duplica(monkeypatch):
+    s = Sim(monkeypatch, abre_en=999.0)
+    p = s.pescador(tecla_cebo_alternas=("f2",), max_sin_ventana=2, espera_ventana=1.0)
+    p.parado = lambda: p.res.rondas >= 20
+    r = p.correr()
+    assert r.rondas == 4 and "sin ventana" in (r.motivo_parada or "")
