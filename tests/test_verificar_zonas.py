@@ -58,3 +58,19 @@ def test_un_muro_afuera_del_dibujo_se_mide_como_ampliar(tmp_path):
     filas = list(csv.DictReader(open(tmp_path / "zonas.csv")))
     oeste = [f for f in filas if float(f["nx"]) < -0.9]
     assert oeste and all(f["resultado"] == "ampliar" and abs(float(f["desvio"]) - 6.0) <= 1.5 for f in oeste)
+
+
+def test_no_se_toca_ninguna_escalera_ni_se_mide_su_borde(tmp_path):
+    m = mapa_con_zona()
+    m.zonas["escalera_x"] = [(94, 110), (104, 110), (104, 130), (94, 130)]      # pegada al borde oeste de la zona
+    v = V.VerificadorZonas(CaminoMuro(94.0), m, str(tmp_path), avisar=lambda t: None)
+    tareas = v._tareas()
+    assert tareas and all(t[0] == "marca_x" for t in tareas)
+    assert not any(abs(t[2][0]) > 0.9 and t[2][0] < 0 and 105 <= t[1][1] <= 135 for t in tareas)   # el lado oeste queda sin muestras
+
+
+def test_solo_las_zonas_pedidas(tmp_path):
+    m = mapa_con_zona()
+    m.zonas["marca_y"] = [(200, 100), (220, 100), (220, 120), (200, 120)]
+    v = V.VerificadorZonas(CaminoMuro(94.0), m, str(tmp_path), avisar=lambda t: None, solo=["marca_y"])
+    assert {t[0] for t in v._tareas()} == {"marca_y"}

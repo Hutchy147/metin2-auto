@@ -1297,7 +1297,7 @@ class Bot:
                     if rz.exists():
                         with open(rz, newline="", encoding="utf-8") as fz:
                             hechas += [(r["zona"], float(r["sx"]), float(r["sy"])) for r in csv.DictReader(fz)]
-                VerificadorZonas(camino, mapa, str(carpeta), avisar=avisar, abortar=parar, captura=captura, hechas=hechas).correr()
+                VerificadorZonas(camino, mapa, str(carpeta), avisar=avisar, abortar=parar, captura=captura, hechas=hechas, solo=scfg.get("zonas_solo")).correr()
                 return
             s = Sondeo(camino, mapa, str(carpeta), avisar=avisar, abortar=parar, captura=captura,
                        hay_mobs=camino.hay_mobs, probados=previos, choques_previos=choques_prev, paso=int(scfg.get("paso", 12)), tiempo_punto=float(scfg.get("tiempo_punto", 25.0)))

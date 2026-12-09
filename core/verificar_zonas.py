@@ -61,7 +61,8 @@ class VerificadorZonas:
     def __init__(self, camino, mapa, carpeta: str, avisar: Callable[[str], None] = print,
                  abortar: Callable[[], bool] = lambda: False, captura: Optional[Callable[[str], None]] = None,
                  reloj: Callable[[], float] = time.time, tiempo_punto: float = 12.0, tolerancia: float = 3.0,
-                 hechas: Optional[List[Tuple[str, float, float]]] = None) -> None:
+                 hechas: Optional[List[Tuple[str, float, float]]] = None, solo: Optional[List[str]] = None) -> None:
+        self.solo = set(solo or [])
         self.camino, self.mapa, self.carpeta = camino, mapa, carpeta
         self.avisar, self.abortar, self.captura, self.reloj = avisar, abortar, captura, reloj
         self.tiempo_punto, self.tolerancia = tiempo_punto, tolerancia
@@ -102,17 +103,24 @@ class VerificadorZonas:
         self.camino.soltar_todo()
         self.camino.dormir(0.3)
 
+    def _toca_escalera(self, p: Punto, margen: float = 6.0) -> bool:
+        """Las escaleras buguean al personaje: ningún tramo de la verificación puede rozarlas."""
+        return any(_cerca_de_poligono(z, p[0], p[1], margen) for n, z in self.mapa.zonas.items() if n.startswith("escalera"))
+
     def _tareas(self) -> List[Tuple[str, Punto, Punto, Punto, Punto]]:
         out = []
         ya = {(z, round(x), round(y)) for z, x, y in self.hechas}
         for nombre, poli in self.mapa.zonas.items():
-            if nombre.startswith("portal"):
+            if nombre.startswith(("portal", "escalera")) or (self.solo and nombre not in self.solo):
                 continue
             for s, n in muestras_de_zona(poli):
                 if (nombre, round(s[0]), round(s[1])) in ya:
                     continue
                 for afuera in (AFUERA, AFUERA / 2):
                     a = (s[0] + n[0] * afuera, s[1] + n[1] * afuera)
+                    tramo = [(a[0] + (s[0] - n[0] * ADENTRO - a[0]) * t / 6, a[1] + (s[1] - n[1] * ADENTRO - a[1]) * t / 6) for t in range(7)]
+                    if any(self._toca_escalera(q) for q in tramo):
+                        break
                     if self._libre_de_zonas(a, nombre) and not _dentro(poli, *a):
                         out.append((nombre, s, n, a, (s[0] - n[0] * ADENTRO, s[1] - n[1] * ADENTRO)))
                         break
