@@ -75,3 +75,45 @@ def test_el_sondeo_se_corta_si_no_hay_posicion(tmp_path):
     cam._leer_estable = lambda n=6: None
     s = S.Sondeo(cam, m, str(tmp_path), avisar=lambda t: None)
     assert s.correr() == "sin_posicion"
+
+
+class CaminoClavado(CaminoFalso):
+    """No se mueve con ningún intento hasta que `liberar` lo suelta (o nunca)."""
+    def __init__(self, libera_en=None):
+        super().__init__()
+        self.libre = False
+        self.llamadas_liberar = 0
+        self.libera_en = libera_en
+
+    def _ir_directo(self, d, tol, tmax):
+        if not self.libre:
+            return "trabado_directo"
+        self.p = (d[0], d[1])
+        return "llego"
+
+    def liberar(self, intentos=6):
+        self.llamadas_liberar += 1
+        if self.libera_en is not None and self.llamadas_liberar >= self.libera_en:
+            self.libre = True
+        return self.libre
+
+
+def test_clavado_para_y_no_llena_el_registro_de_choques_falsos(tmp_path):
+    m = mapa_chico()
+    m.zonas.clear()
+    cam = CaminoClavado(libera_en=None)
+    s = S.Sondeo(cam, m, str(tmp_path), avisar=lambda t: None)
+    assert s.correr() == "atascado"
+    assert cam.llamadas_liberar >= S.MAX_ESCAPES
+    obst = list(csv.DictReader(open(tmp_path / "obstaculos.csv")))
+    assert len(obst) == 1                                         # el mismo lugar se anota una sola vez
+
+
+def test_si_logra_liberarse_sigue_y_vuelve_a_probar_los_puntos_fallados(tmp_path):
+    m = mapa_chico()
+    m.zonas.clear()
+    cam = CaminoClavado(libera_en=1)
+    s = S.Sondeo(cam, m, str(tmp_path), avisar=lambda t: None)
+    assert s.correr() == "terminado" and cam.llamadas_liberar == 1
+    pasos = list(csv.DictReader(open(tmp_path / "pasos.csv")))
+    assert sum(1 for p in pasos if p["resultado"] == "llego") >= len(pasos) // 2

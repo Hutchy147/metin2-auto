@@ -23,6 +23,9 @@ from typing import Callable, List, Optional, Tuple
 Punto = Tuple[float, float]
 PREFIJOS_PELIGRO = ("portal",)
 MARGEN_PELIGRO = 12.0          # unidades que se guardan de un portal, al apuntar y por el camino
+MISMO_LUGAR = 3.0               # unidades: dos fallos tan juntos son el mismo choque
+REPETIDOS_PARA_ESCAPAR = 2     # fallos repetidos en el mismo lugar antes de intentar liberarse
+MAX_ESCAPES = 4                # escapes seguidos sin llegar a ningún punto: se corta
 SALTO_TELEPORT = 45.0          # unidades de salto entre dos lecturas que no puede ser caminando
 
 
@@ -91,6 +94,16 @@ def objetivos(mapa, paso: int = 12, margen: int = 12) -> List[Punto]:
     return out
 
 
+def cargar_probados(carpeta: str, filas: Optional[int] = None) -> List[Punto]:
+    """Destinos ya probados en una corrida anterior (`pasos.csv`), solo las primeras `filas` si se indica."""
+    ruta = os.path.join(carpeta, "pasos.csv")
+    if not os.path.exists(ruta):
+        return []
+    with open(ruta, newline="", encoding="utf-8") as f:
+        filas_csv = list(csv.DictReader(f))[:filas]
+    return [(float(r["dest_x"]), float(r["dest_y"])) for r in filas_csv]
+
+
 def siguiente(pendientes: List[Punto], desde: Punto) -> Optional[Punto]:
     return min(pendientes, key=lambda p: math.hypot(p[0] - desde[0], p[1] - desde[1])) if pendientes else None
 
@@ -99,12 +112,15 @@ class Sondeo:
     def __init__(self, camino, mapa, carpeta: str, avisar: Callable[[str], None] = print,
                  abortar: Callable[[], bool] = lambda: False, captura: Optional[Callable[[str], None]] = None,
                  hay_mobs: Optional[Callable[[], bool]] = None, reloj: Callable[[], float] = time.time,
-                 paso: int = 12, tiempo_punto: float = 25.0, tolerancia: float = 4.0, max_sin_posicion: int = 5) -> None:
+                 paso: int = 12, tiempo_punto: float = 25.0, tolerancia: float = 4.0, max_sin_posicion: int = 5,
+                 probados: Optional[List[Punto]] = None) -> None:
+        self.probados = set(probados or [])
         self.camino, self.mapa, self.carpeta = camino, mapa, carpeta
         self.avisar, self.abortar, self.captura, self.hay_mobs, self.reloj = avisar, abortar, captura, hay_mobs, reloj
         self.paso, self.tiempo_punto, self.tolerancia, self.max_sin_posicion = paso, tiempo_punto, tolerancia, max_sin_posicion
         self.hechos = 0
         self.choques = 0
+        self.escapes = 0
         self.motivo_fin = ""
         os.makedirs(carpeta, exist_ok=True)
 
@@ -125,11 +141,12 @@ class Sondeo:
 
     # -- el sondeo -----------------------------------------------------------------
     def correr(self) -> str:
-        pend = objetivos(self.mapa, self.paso)
+        pend = [p for p in objetivos(self.mapa, self.paso) if p not in self.probados]
         total = len(pend)
         self.avisar(f"Sondeo: {total} puntos por probar (grilla de {self.paso} u).")
         sin_pos = 0
         pos = self.camino._leer_estable()
+        ult, repet, reintentados = None, 0, set()
         while pend and not self.abortar():
             if pos is None:
                 sin_pos += 1
@@ -159,10 +176,30 @@ class Sondeo:
             self._csv("pasos.csv", CAB_PASOS, [round(t0, 1), *map(round, destino), *pos, *(fin or ("", "")),
                                                "llego" if llego else r, round(self.reloj() - t0, 1), mobs])
             if fin is not None and not llego and r not in ("abortado", "sin_posicion"):
-                self._choque(fin, destino, r, mobs)
+                # Atasco: varios fallos seguidos desde el mismo lugar no son obstáculos nuevos, es el personaje clavado.
+                repet = repet + 1 if ult is not None and math.hypot(fin[0] - ult[0], fin[1] - ult[1]) <= MISMO_LUGAR else 0
+                ult = fin
+                if repet == 0:
+                    self._choque(fin, destino, r, mobs)
+                if destino not in reintentados and repet >= 1:
+                    reintentados.add(destino)
+                    pend.append(destino)                     # se vuelve a probar más tarde, ya liberado
                 self.camino._mantener({"s"}, 0.6)            # un paso atrás para salir del choque
                 self.camino.soltar_todo()
+                if repet >= REPETIDOS_PARA_ESCAPAR:
+                    self.escapes += 1
+                    self.avisar(f"Sondeo: clavado en {tuple(fin)} ({repet + 1} fallos seguidos): intento liberarme ({self.escapes}).")
+                    if self.escapes > MAX_ESCAPES:
+                        return self._fin(total, fin, "atascado")
+                    self.camino._mantener({"s"}, 1.2)
+                    self.camino.soltar_todo()
+                    self.camino.liberar(8)
+                    repet = 1                                # `ult` queda: si sigue ahí, no se anota otra vez
                 fin = self.camino._leer_estable() or fin
+            elif llego:
+                repet, ult = 0, None
+                self.escapes = 0
+
             if fin is not None:
                 self.mapa.visitar(int(fin[0]), int(fin[1]))
             pos = fin or self.camino._leer_estable()
