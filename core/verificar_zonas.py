@@ -50,7 +50,7 @@ def muestras_de_zona(poligono: List[Punto], separacion: float = SEPARACION) -> L
 
 
 def clasificar(desvio: float, llego: bool) -> str:
-    if llego:
+    if llego or desvio <= -(ADENTRO - 2.0):          # llegó (o se pasó) del fondo: se camina hasta ahí
         return "libre"
     if abs(desvio) <= TOLERANCIA_OK:
         return "ok"
