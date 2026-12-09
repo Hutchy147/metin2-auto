@@ -26,7 +26,7 @@ MARGEN_PELIGRO = 12.0          # unidades que se guardan de un portal, al apunta
 MISMO_LUGAR = 12.0              # unidades (una celda): dos fallos tan juntos son el mismo choque (deslizarse por un muro no es movimiento)
 AVANCE_MIN = 12.0               # unidades que tiene que acercarse al destino para no contar como choque
 LATERAL = 10.0                  # unidades del paso al costado que se prueba antes de dar un choque por real
-PROFUNDIDAD_MURO = 40.0         # unidades que se descartan detrás de un choque sin avance
+PROFUNDIDAD_MURO = 36.0         # unidades más allá del destino fallido que se descartan (cono de 37°)
 TIEMPO_LATERAL = 10.0           # segundos máximos para cada tramo del desvío
 REPETIDOS_PARA_ESCAPAR = 2     # fallos repetidos en el mismo lugar antes de intentar liberarse
 MAX_ESCAPES = 4                # escapes seguidos sin llegar a ningún punto: se corta
@@ -243,7 +243,7 @@ class Sondeo:
         for q in pend:
             vx, vy = q[0] - fin[0], q[1] - fin[1]
             d = math.hypot(vx, vy)
-            if 0 < d <= PROFUNDIDAD_MURO and (vx * dx + vy * dy) / d >= 0.8:
+            if 0 < d <= L + PROFUNDIDAD_MURO and (vx * dx + vy * dy) / d >= 0.8:
                 out.append(q)
         return out
 
