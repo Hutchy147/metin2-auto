@@ -547,6 +547,11 @@ class Camino:
                 while falta > 0 and not self.abortar() and self.hay_mobs():
                     self.dormir(1.0)
                     falta -= 1.0
+                if self.hay_mobs() and not self.abortar():        # siguen ahí: no se espera parado, se esquiva de costado
+                    self._lado = -getattr(self, "_lado", -1)
+                    self.avisar("Siguen encima: doy un paso al costado y replanifico.")
+                    self._mantener({"d" if self._lado > 0 else "a"}, 0.9)
+                    self.rumbo = None
                 continue
             p_traba, rumbo_traba, evidente = None, self.rumbo, False
             if resultado == "trabado_directo":
