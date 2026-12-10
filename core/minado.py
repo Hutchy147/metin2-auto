@@ -17,7 +17,7 @@ import time
 import cv2
 import numpy as np
 
-from core import cartel, chat, vista
+from core import aviso_sale, cartel, chat, vista
 
 VERDE_VETA = (93, 231, 122)        # BGR del texto «Veta de …»
 TOL = 28
@@ -662,6 +662,9 @@ class Minero:
             if chat.nuevo(frame, "satisfactoria", marca):
                 self.avisar(f"«La minería ha resultado satisfactoria.» ({transcurrido:g} s)")
                 return "exito"
+            if chat.nuevo(frame, "nada", getattr(self, "_marca_nada", None)):
+                self.avisar(f"«Nada para extraer aquí.» ({transcurrido:g} s): el clic no cayó en una veta.")
+                return "nada"
             crecio = chat.crecio(anterior, frame)
             # con el chat lleno la línea nueva cae en la misma fila que la anterior: «falló» a la vista y texto que crece = falló
             conocido = chat.nuevo(frame, self.nombre_fallo, marca_f) or (crecio and bool(chat.buscar(frame, self.nombre_fallo)))
@@ -694,7 +697,7 @@ class Minero:
         roca, motivo = self._apuntar()
         if roca is None:
             return motivo
-        clics, resultado, recogidos, sin_confirmar, confirmado, reubicado = 0, None, 0, 0, False, 0
+        clics, resultado, recogidos, sin_confirmar, confirmado, reubicado, nadas = 0, None, 0, 0, False, 0, 0
         gente = self._gente_alrededor(self.capturar(), roca)
         self.evento("gente_alrededor", n=gente)
         if self.max_gente_roca > 0 and gente >= self.max_gente_roca:
@@ -724,7 +727,16 @@ class Minero:
                     return "minada"
                 roca = nueva
             frame = self.capturar()
+            x_cartel = aviso_sale.buscar(frame)
+            if x_cartel:                                        # un cartel de evento tapa la pantalla y se come el clic
+                self.avisar(f"Hay un cartel del juego encima: lo cierro en {x_cartel}.")
+                self.evento("cartel", punto=x_cartel)
+                self.clic(*x_cartel)
+                self.dormir(0.6)
+                frame = self.capturar()
             marca, marca_f = chat.marcar(frame, "satisfactoria"), chat.marcar(frame, self.nombre_fallo)
+            marca_n = chat.marcar(frame, "nada")
+            self._marca_nada = marca_n
             clics += 1
             self.stats["clics"] = clics
             self.avisar(f"Mino: clic en {roca}, clic {clics}.")
@@ -738,6 +750,19 @@ class Minero:
             self.evento("resultado", valor=resultado, n=clics)
             if resultado == "abortado":
                 return "abortado"
+            if resultado == "nada":                             # clic en el aire: la veta ya no está ahí; no se repite
+                nadas += 1
+                self.stats["nada"] = nadas
+                if nadas >= 2:
+                    self.avisar("Dos veces «Nada para extraer»: la veta ya no está, sigo con otra.")
+                    self._caso("nada_para_extraer", clics=clics)
+                    return "sin_veta"
+                nueva, motivo = self._refrescar()
+                if nueva is None:
+                    return "minada" if motivo == "agotada" else motivo
+                roca, resultado = nueva, None
+                continue
+            nadas = 0
             if resultado in ("exito", "fallo"):
                 confirmado = True
             elif not confirmado:
