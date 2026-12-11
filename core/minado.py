@@ -258,7 +258,8 @@ class Minero:
                  pulso: Optional[Callable[[str, float], None]] = None, servo_pulsos: int = 0, servo_px_ok: float = 60.0,
                  servo_pulso_seg: float = 0.25, servo_giro_seg: float = 0.12, max_huecos: int = 30, espera_hueco: float = 4.0, paso_hueco: float = 2.5, max_reubicar: int = 6,
                  camara: Optional[Callable[[str, float], None]] = None, zoom_revision: bool = False,
-                 huecos_por_camara: bool = False, ocupada_roca: float = 0.35):
+                 huecos_por_camara: bool = False, ocupada_roca: float = 0.35,
+                 al_confirmar: Optional[Callable[[], None]] = None):
         self.capturar, self.mover, self.clic, self.dormir = capturar, mover, clic, dormir
         self.avisar, self.abortar = avisar, abortar
         self.espera, self.reintentos, self.espera_mob, self.max_esperas_mob = espera, reintentos, espera_mob, max_esperas_mob
@@ -283,6 +284,7 @@ class Minero:
         # Sin nombres en pantalla no hay etiquetas de jugadores: la gente se ve porque se MUEVE (el golpe del pico) y la roca
         # y el piso no. Con `huecos_por_camara`, si más de `ocupada_roca` del anillo alrededor de la roca se mueve, se busca un hueco.
         self.huecos_por_camara, self.ocupada_roca = huecos_por_camara, ocupada_roca
+        self.al_confirmar = al_confirmar        # una vez, con la veta confirmada y antes del 1.er clic (la líder avisa a la seguidora)
         self.camara, self.zoom_revision = camara, zoom_revision      # camara(tecla, segundos): R acerca, F aleja, G sube, T baja
         self.eventos = eventos                  # (nombre, datos): cada transición queda en el diario (eventos.csv)
         self.donde = donde                      # dónde debería verse la veta en pantalla (por posición y rumbo), si se sabe
@@ -792,6 +794,11 @@ class Minero:
         roca, motivo = self._apuntar()
         if roca is None:
             return motivo
+        if self.al_confirmar is not None:
+            try:
+                self.al_confirmar()
+            except Exception:
+                pass
         clics, resultado, recogidos, sin_confirmar, confirmado, reubicado, nadas = 0, None, 0, 0, False, 0, 0
         gente = self._gente_alrededor(self.capturar(), roca)
         ocupada = self._ocupacion(self._mapa_movimiento(), roca)

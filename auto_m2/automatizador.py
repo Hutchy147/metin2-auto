@@ -943,6 +943,7 @@ class Bot:
                             veta_en_minimapa=veta_en_minimapa_dos_lecturas, pulso=pulso_de_tecla, servo_pulsos=int(cfg.get("servo_pulsos", 0)),
                             servo_px_ok=float(cfg.get("servo_px_ok", 60)), giros_rescate=int(cfg.get("giros_rescate", 4)), radio_roca_cerca=int(cfg.get("radio_roca_cerca", 100)),
                             camara=mantener_camara, zoom_revision=bool(cfg.get("zoom_revision", False)),
+                            al_confirmar=lambda: (viaje.get("publicar") or (lambda: None))(),
                             huecos_por_camara=bool(cfg.get("huecos_por_camara", True)), ocupada_roca=float(cfg.get("ocupada_roca", 0.35)),
                             eventos=(lambda n, d: diario.evento(n, veta=nombre, **d)) if diario else None, tecla=tocar_tecla, z_max=int(cfg.get("z_max", 20)), z_cada=float(cfg.get("z_cada", 0.7)))
             inicio_minado = time.monotonic()
@@ -1022,8 +1023,16 @@ class Bot:
                     return
                 viaje.update(v=v, t=time.time(), fallos=0)
                 if rol == "lider" and vig is not None and vig.canal is not None and not getattr(v, "solo_ir", False):
-                    viaje["tablero"] = tablero.publicar(vig.canal, v.x, v.y, v.nombre or "veta")
-                    avisar(f"Aviso a las demás: {v.nombre} en el CH{vig.canal} ({v.x}, {v.y}).")
+                    canal_v = vig.canal
+
+                    def publicar(v=v, canal_v=canal_v) -> None:
+                        # Recién con la veta confirmada y a punto de minar: mientras la líder espera cada resultado suelta
+                        # el mouse y la seguidora puede caminar. Si caminaban las dos a la vez, el mouse compartido les
+                        # arruinaba la lectura de la posición («sin_posicion») a las dos (11/12).
+                        if not viaje.get("tablero"):
+                            viaje["tablero"] = tablero.publicar(canal_v, v.x, v.y, v.nombre or "veta")
+                            avisar(f"Aviso a las demás: {v.nombre} en el CH{canal_v} ({v.x}, {v.y}), ya la estoy minando.")
+                    viaje["publicar"] = publicar
                 resultado = camino.ir_a(punto_de_parada(v), tolerancia=llegada, tiempo_max=float(cfg.get("tiempo_max", 90)))
                 if resultado in ("trabado", "timeout"):
                     avisar(f"Resultado de caminar a ({v.x}, {v.y}): {resultado}. Salgo de la esquina y reintento una vez.")
@@ -1047,6 +1056,7 @@ class Bot:
                     if fin != "abortado":                     # terminó (se agotó o no se pudo): al medio y a seguir
                         volver_a_base()
             finally:
+                viaje.pop("publicar", None)
                 if viaje.get("tablero"):
                     tablero.cerrar(viaje.pop("tablero"))        # terminó con esa veta: las demás dejan de ir
                 fases.entrar(LEER)
