@@ -1003,6 +1003,9 @@ class Bot:
                 if not pasar_escalera(float(v.y)):
                     return
                 viaje.update(v=v, t=time.time(), fallos=0)
+                if rol == "lider" and vig is not None and vig.canal is not None and not getattr(v, "solo_ir", False):
+                    viaje["tablero"] = tablero.publicar(vig.canal, v.x, v.y, v.nombre or "veta")
+                    avisar(f"Aviso a las demás: {v.nombre} en el CH{vig.canal} ({v.x}, {v.y}).")
                 resultado = camino.ir_a(punto_de_parada(v), tolerancia=llegada, tiempo_max=float(cfg.get("tiempo_max", 90)))
                 if resultado in ("trabado", "timeout"):
                     avisar(f"Resultado de caminar a ({v.x}, {v.y}): {resultado}. Salgo de la esquina y reintento una vez.")
@@ -1026,6 +1029,8 @@ class Bot:
                     if fin != "abortado":                     # terminó (se agotó o no se pudo): al medio y a seguir
                         volver_a_base()
             finally:
+                if viaje.get("tablero"):
+                    tablero.cerrar(viaje.pop("tablero"))        # terminó con esa veta: las demás dejan de ir
                 fases.entrar(LEER)
                 viaje["v"] = None
                 camino.soltar_todo()
@@ -1070,6 +1075,9 @@ class Bot:
         turno = _TURNO = Turno(PERFIL or "unico", str(Path(BASE_DIR) / "control" / "turno"), hwnd=game_hwnd,
                                activo=os.getenv("M2_VENTANA_N", "").strip().isdigit(), abortar=run.stop.is_set)
         turno.adquirir()                                # el turno desde el arranque: lo de antes del bucle también usa mouse y teclado
+        from core.tablero import Tablero
+        rol = str(cfg.get("rol", "")).lower()           # "lider": busca y anota la veta · "seguidor": espera en la selección y va a ella
+        tablero = Tablero(str(Path(BASE_DIR) / "control" / "tablero"))
 
         def vigia_de_fases() -> None:
             """Hilo aparte: si una fase pasa de su tope, suelta las teclas y avisa; a la 2.ª vez seguida, frena."""
@@ -1190,6 +1198,50 @@ class Bot:
             if not en_el_mundo():
                 avisar("No logré volver al mundo tras varios cambios de canal fallidos: freno para no dejarlo en el menú.")
                 self.parar("no pude volver al mundo tras un cambio de canal fallido")
+
+        def seguidor() -> None:
+            """Espera estacionada en «Elegir Servidor»; cuando la líder anota una veta, entra a ese canal y va a ella."""
+            from core.radar import Veta
+            vistas, estacionado = set(), False
+            dx, dy = (cfg.get("seguidor_offset") or [5, 4])[:2]          # unas unidades al costado: que no se apilen sobre la líder
+            while not run.stop.wait(1.0):
+                if not estacionado:
+                    if not turno.adquirir():
+                        continue
+                    try:
+                        avisar("Seguidora: me estaciono en la selección de canal.")
+                        estacionado = self.cambiar_canal(0, avisar, cancelar=run.stop.is_set, modo="estacionar")
+                    finally:
+                        turno.soltar()
+                    continue
+                t = tablero.vigente()
+                if not t or t["id"] in vistas:
+                    continue
+                vistas.add(t["id"])
+                if not turno.adquirir():
+                    continue
+                try:
+                    avisar(f"Seguidora: la líder va a {t['nombre']} en el CH{t['canal']} ({t['x']:.0f}, {t['y']:.0f}): entro.")
+                    estacionado = False                      # sale de la selección haya o no entrado: después se vuelve a estacionar
+                    if not self.cambiar_canal(int(t["canal"]), avisar, cancelar=run.stop.is_set, modo="entrar"):
+                        continue
+                    ahora = time.time()
+                    if base:
+                        centro = Veta(id=-2, x=int(base[0]), y=int(base[1]), visto=ahora, primero=ahora, nombre="(punto medio)", exacta=True)
+                        centro.solo_ir = True
+                        caminar_a(centro)                    # desde el punto medio se ve todo el terreno: de ahí a la veta
+                    if tablero.vigente() and tablero.vigente()["id"] == t["id"] and not run.stop.is_set():
+                        v = Veta(id=-3, x=int(t["x"] + dx), y=int(t["y"] + dy), visto=ahora, primero=ahora, nombre=t["nombre"], exacta=True)
+                        caminar_a(v)
+                except Exception:
+                    log.exception("Falló un ciclo de la seguidora")
+                finally:
+                    turno.soltar()
+
+        if rol == "seguidor":
+            seguidor()
+            turno.soltar()
+            return
 
         while not run.stop.wait(float(cfg.get("cada", 1.5))):
             if not turno.adquirir():                    # sin turno no se toca el mouse ni el teclado
@@ -1536,7 +1588,7 @@ class Bot:
         return {"salir": salir, "estado": estado, "prender": prender, "apagar": apagar, "panico": panico, "captura": captura,
                 "equipo": equipo, "giro": giro, "inventario": inventario, "ir": ir, "canal": canal, "camara": camara}
 
-    def cambiar_canal(self, n: int, avisar, cancelar=lambda: False) -> bool:
+    def cambiar_canal(self, n: int, avisar, cancelar=lambda: False, modo: str = "todo") -> bool:
         """Esc → Salir → CHn → OK → Jugar (core/canal.py). True si terminó en el mundo; aprende el dígito del canal."""
         import ctypes
         from auto_m2.mouse import mover
@@ -1570,7 +1622,8 @@ class Bot:
         self.vigia.cambiando_canal = True            # el vigía no debe frenar todo al ver «Elegir Servidor»
         try:
             cambiador = Cambiador(cap, clic, self.tocar, avisar, time.sleep, cancelar=cancelar)
-            ok = cambiador.cambiar(n)
+            ok = (cambiador.estacionar() if modo == "estacionar" else
+                  cambiador.entrar(n) if modo == "entrar" else cambiador.cambiar(n))
             if not ok and not cancelar():                 # sin captura no se sabe qué pantalla había: queda para revisar
                 try:
                     from core.canal import pantalla as _p
@@ -1582,7 +1635,10 @@ class Bot:
                 except Exception:
                     log.exception("No pude guardar el caso del canal fallido")
         finally:
-            self.vigia.cambiando_canal = False
+            if not (modo == "estacionar" and ok):         # estacionado en «Elegir Servidor» el vigía no debe creer que se cayó
+                self.vigia.cambiando_canal = False
+        if modo == "estacionar":
+            return ok
         self.canal_real = None
         if ok:
             from core.canal import leer_canal

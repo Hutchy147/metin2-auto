@@ -143,9 +143,32 @@ class Cambiador:
             return self._falla("cancelado: frenaron el bot.")
 
     def _cambiar(self, canal: int) -> bool:
-        x, y = fila_canal(canal)
         self.avisar(f"Cambio de canal: voy al CH{canal}.")
         self.lleno = False
+        return self._a_seleccion() and self._entrar(canal)
+
+    def estacionar(self) -> bool:
+        """Sale del mundo hasta «Elegir Servidor» y se queda ahí, sin entrar a ningún canal (espera la orden)."""
+        self.cancelado = False
+        try:
+            self.avisar("Estaciono el personaje en «Elegir Servidor».")
+            return self._a_seleccion()
+        except _Cancelado:
+            self.cancelado = True
+            return self._falla("cancelado: frenaron el bot.")
+
+    def entrar(self, canal: int) -> bool:
+        """Desde «Elegir Servidor»: elige el canal y entra al mundo."""
+        self.cancelado = False
+        try:
+            self.avisar(f"Entro al CH{canal} desde la selección.")
+            self.lleno = False
+            return self._entrar(canal)
+        except _Cancelado:
+            self.cancelado = True
+            return self._falla("cancelado: frenaron el bot.")
+
+    def _a_seleccion(self) -> bool:
         if pantalla(self.capturar(), "servidores") < UMBRAL:    # si ya está en «Elegir Servidor» (por un canal lleno), se salta
             if pantalla(self.capturar(), "menu") < UMBRAL:       # si el menú ya está abierto, Esc lo cerraría
                 for _ in range(2):                                # un reintento por si se perdió la tecla
@@ -161,6 +184,10 @@ class Cambiador:
                     break
             if not self.esperar("servidores", 30):                # 10 s de cuenta regresiva y la carga
                 return self._falla("no llegué a «Elegir Servidor».")
+        return True
+
+    def _entrar(self, canal: int) -> bool:
+        x, y = fila_canal(canal)
         self.dormir(0.8)
         self.clic(x, y)
         self.dormir(0.6)
