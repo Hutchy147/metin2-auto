@@ -214,6 +214,30 @@ def mascara_cuerpos(frame: np.ndarray) -> Optional[np.ndarray]:
     return salida
 
 
+PEGADO_PX = 60                       # a cuántos px del personaje una mancha ya lo está tapando (mob de la traba 02:17: 37 px)
+AREA_PEGADO = 350                    # menos que esto, cerca de mí, son sombras de escalones (264 px en la escalera, 11/12)
+
+
+def cuerpo_pegado(frame: np.ndarray, yo: Tuple[int, int] = vista.YO) -> bool:
+    """¿Hay alguien (mob, jugador, mascota) pegado al personaje? Por la forma, sin nombres: con los nombres apagados
+    `vista.detectar` no ve a nadie y el camino marcaba como pared la celda donde lo frenaba un mob (11/12).
+    La mancha que contiene al propio personaje no cuenta."""
+    m = mascara_cuerpos(frame)
+    if m is None:
+        return False
+    n, etiquetas, st, _ = cv2.connectedComponentsWithStats(m)
+    alto, ancho = m.shape[:2]
+    propia = etiquetas[min(yo[1], alto - 1), min(yo[0], ancho - 1)]
+    x0, y0 = max(0, yo[0] - PEGADO_PX), max(0, yo[1] - PEGADO_PX)
+    ventana = etiquetas[y0:yo[1] + PEGADO_PX, x0:yo[0] + PEGADO_PX]
+    ys, xs = np.mgrid[y0:y0 + ventana.shape[0], x0:x0 + ventana.shape[1]]
+    cerca = np.hypot(xs - yo[0], ys - yo[1]) <= PEGADO_PX
+    for i in np.unique(ventana[cerca]):
+        if i != 0 and i != propia and st[i][4] >= AREA_PEGADO:
+            return True
+    return False
+
+
 PREFIJO = 30                         # columnas de «Veta de » en el texto (iguales en todas las vetas «Veta de …»)
 UMBRAL_MOVIMIENTO = 18               # diferencia de gris entre cuadros que cuenta como «alguien se mueve»
 GENTE_TAPA = 3                       # con 3 se acepta un cartel ilegible: los nombres apilados se funden y cuentan de menos

@@ -672,7 +672,8 @@ class Bot:
         camino = Camino(leer_con_traza, key_down, key_up, mapa,
                         abortar=lambda: run.stop.is_set() or not game_focused() or veta_se_fue(), avisar=avisar)
         from core.vista import detectar as _ver_mobs
-        camino.hay_mobs = lambda: _ver_mobs(cap.capture()).cuenta > 0
+        from core.minado import cuerpo_pegado
+        camino.hay_mobs = lambda: (lambda f: _ver_mobs(f).cuenta > 0 or cuerpo_pegado(f))(cap.capture())   # nombres apagados: por la forma
 
         def contar_traba(ctx: dict) -> None:
             avisar(f"Traba #{ctx['intento']} en {ctx['pos']} rumbo {ctx['rumbo_grados']}° hacia {tuple(round(v) for v in ctx['destino'])}: "
@@ -1410,7 +1411,8 @@ class Bot:
             avisar(f"Respaldo del mapa: {copia.name}")
         parar = lambda: run.stop.is_set() or not game_focused()
         camino = Camino(lambda: leer_posicion(cap.capture()), key_down, key_up, mapa, abortar=parar, avisar=avisar)
-        camino.hay_mobs = lambda: ver_vista(cap.capture()).cuenta > 0
+        from core.minado import cuerpo_pegado
+        camino.hay_mobs = lambda: (lambda f: ver_vista(f).cuenta > 0 or cuerpo_pegado(f))(cap.capture())   # nombres apagados: por la forma
         carpeta = Path(BASE_DIR) / "mapas" / "sondeo" / time.strftime("%Y%m%d_%H%M%S")
         previos, choques_prev = [], []
         for pv in scfg.get("previos", []) or []:                    # corridas anteriores: [{"carpeta": "...", "filas": N}]

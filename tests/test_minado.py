@@ -740,3 +740,21 @@ def test_gente_quieta_junto_a_la_roca_ocupa_el_contorno_sin_moverse():
     assert m._ocupacion(mapa, roca) > 0.05
     h = m._hueco_libre(f, roca, mapa)
     assert h is not None and h[0] > 300                         # el hueco queda lejos del que está parado
+
+
+def test_cuerpo_pegado_ve_al_mob_que_me_frena_sin_nombres():
+    """Con los nombres apagados, un mob encima del personaje se ve por la forma: no es una pared (traba 02:17, 11/12)."""
+    from core.minado import cuerpo_pegado
+    f = _piso_claro()
+    f[290:320, 390:410] = 45                                    # yo
+    f[245:270, 370:392] = 45                                    # mob pegado arriba a la izquierda, a ~40 px
+    assert cuerpo_pegado(f)
+
+
+def test_cuerpo_pegado_no_cuenta_al_propio_ni_a_los_lejanos_ni_a_sombras_chicas():
+    from core.minado import cuerpo_pegado
+    f = _piso_claro()
+    f[290:320, 390:410] = 45                                    # yo
+    f[300:330, 600:620] = 45                                    # alguien lejos
+    f[320:326, 340:346] = 45                                    # sombra chica de un escalón, cerca
+    assert not cuerpo_pegado(f)
