@@ -1855,7 +1855,20 @@ def create_hud(bot: Bot, sample_requested: Optional[threading.Event] = None) -> 
     return root
 
 
+def _una_sola_instancia_por_perfil() -> None:
+    """Dos instancias del mismo perfil manejando la misma ventana se pisan: la segunda no arranca."""
+    if not PERFIL or os.name != "nt":
+        return
+    import ctypes
+    h = ctypes.windll.kernel32.CreateMutexW(None, False, f"Local\\m2_instancia_{PERFIL}")
+    if ctypes.windll.kernel32.GetLastError() == 183:                     # ERROR_ALREADY_EXISTS
+        print(f"Ya hay una instancia del perfil «{PERFIL}» corriendo: no abro otra (cerrá la vieja).", flush=True)
+        raise SystemExit(3)
+    globals()["_MUTEX_PERFIL"] = h                                         # vive mientras viva el proceso
+
+
 def main() -> None:
+    _una_sola_instancia_por_perfil()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")

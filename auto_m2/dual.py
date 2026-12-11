@@ -56,6 +56,43 @@ def _orden(perfil: str, cmd: str, arg: str = "", espera: float = 20.0) -> str:
     return "sin respuesta"
 
 
+def _job_que_mata_a_los_hijos():
+    """Job Object de Windows con KILL_ON_JOB_CLOSE: si el lanzador se cierra (aunque sea con la X de la consola), los
+    hijos mueren con él. Devuelve el handle (hay que mantenerlo vivo) o None."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class _BASIC(ctypes.Structure):
+        _fields_ = [("a", ctypes.c_int64), ("b", ctypes.c_int64), ("LimitFlags", wintypes.DWORD), ("c", ctypes.c_size_t),
+                    ("d", ctypes.c_size_t), ("e", wintypes.DWORD), ("f", ctypes.c_size_t), ("g", wintypes.DWORD), ("h", wintypes.DWORD)]
+
+    class _IO(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_uint64) for n in ("r1", "r2", "r3", "w1", "w2", "w3")]
+
+    class _EXT(ctypes.Structure):
+        _fields_ = [("Basic", _BASIC), ("Io", _IO), ("p1", ctypes.c_size_t), ("p2", ctypes.c_size_t), ("p3", ctypes.c_size_t), ("p4", ctypes.c_size_t)]
+
+    k = ctypes.windll.kernel32
+    k.CreateJobObjectW.restype = wintypes.HANDLE
+    job = k.CreateJobObjectW(None, None)
+    info = _EXT()
+    info.Basic.LimitFlags = 0x2000                       # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    k.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
+    return job
+
+
+def _meter(job, proc) -> None:
+    if job:
+        import ctypes
+        from ctypes import wintypes
+        k = ctypes.windll.kernel32
+        k.OpenProcess.restype = wintypes.HANDLE
+        h = k.OpenProcess(0x1F0FFF, False, proc.pid)
+        k.AssignProcessToJobObject(wintypes.HANDLE(job), wintypes.HANDLE(h))
+
+
 def main() -> None:
     if os.name == "nt" and not windows.is_elevated() and windows.relaunch_as_admin("auto_m2.dual", BASE_DIR):
         return
@@ -68,12 +105,14 @@ def main() -> None:
         _decir(f"Encontré {len(ventanas)} ventana(s) «METIN2» y hacen falta {len(INSTANCIAS)}. Abrí los dos clientes y reintentá.")
         input("Enter para salir…")
         return
+    job = _job_que_mata_a_los_hijos()
     procesos = {}
     for perfil, n in INSTANCIAS:
         env = dict(os.environ, M2_PERFIL=perfil, M2_VENTANA_N=str(n), M2_SIN_HUD="1", PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
         p = subprocess.Popen([sys.executable, "-m", "auto_m2.automatizador"], cwd=BASE_DIR, env=env, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        _meter(job, p)
         procesos[perfil] = p
         threading.Thread(target=_leer, args=(perfil, p), daemon=True).start()
     _decir("Listo: A = ventana izquierda (líder), B = ventana derecha (seguidora). Comandos: minar · apagar · estado · salir")
