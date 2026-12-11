@@ -938,9 +938,12 @@ class Bot:
                 return True
             return False if (a1 is False and a2 is False) else None
 
+        from core.catalogo import Catalogo
+        catalogo_vetas = Catalogo("vetas") if cfg.get("catalogo_imagenes", True) else None
+
         def minar_veta(nombre: Optional[str] = None) -> str:
             """Vista aérea, nombres apagados: roca oscura junto al personaje, mouse encima para ver el nombre, clic."""
-            minero = Minero(lambda: cap.capture(), mover_en_juego, clic_en_juego, run.stop.wait, avisar,
+            minero = Minero(lambda: cap.capture(), mover_en_juego, clic_en_juego, run.stop.wait, avisar, catalogo=catalogo_vetas,
                             abortar=lambda: run.stop.is_set() or not game_focused(), turno=turno,
                             girar=girar_camara if int(cfg.get("giros_camara", 3)) > 0 else None,
                             max_giros=int(cfg.get("giros_camara", 3)), teclas_giro=tuple(cfg.get("teclas_giro", ["e", "q"])),

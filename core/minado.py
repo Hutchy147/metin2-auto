@@ -307,7 +307,7 @@ class Minero:
                  espera_confirmar: float = 45.0, max_sin_confirmar: int = 2, max_duracion: float = 0.0,
                  max_gente_roca: int = 4, radio_gente_roca: float = 70.0,
                  libre_px: float = 38.0, radio_roca_cerca: int = 100,
-                 veta_en_minimapa: Optional[Callable[[], Optional[bool]]] = None, giros_rescate: int = 4,
+                 veta_en_minimapa: Optional[Callable[[], Optional[bool]]] = None, giros_rescate: int = 4, catalogo=None,
                  pulso: Optional[Callable[[str, float], None]] = None, servo_pulsos: int = 0, servo_px_ok: float = 60.0,
                  servo_pulso_seg: float = 0.25, servo_giro_seg: float = 0.12, max_huecos: int = 30, espera_hueco: float = 4.0, paso_hueco: float = 2.5, max_reubicar: int = 6,
                  camara: Optional[Callable[[str, float], None]] = None, zoom_revision: bool = False,
@@ -330,6 +330,7 @@ class Minero:
         self.max_reubicar = max_reubicar
         self.radio_roca_cerca = radio_roca_cerca
         self.veta_en_minimapa, self.giros_rescate = veta_en_minimapa, giros_rescate
+        self.catalogo = catalogo     # core.catalogo.Catalogo("vetas"): reconocer la roca por imagen si el cartel no se lee
         self.insistir = 10           # clics de más mientras el minimapa siga mostrando la veta, aunque el cartel no se lea
         self.pulso, self.servo_pulsos, self.servo_px_ok = pulso, servo_pulsos, servo_px_ok
         self.servo_pulso_seg, self.servo_giro_seg = servo_pulso_seg, servo_giro_seg
@@ -581,6 +582,7 @@ class Minero:
         return roca
 
     def _posar(self, roca: Tuple[int, int]) -> Tuple[Optional[Tuple[int, int]], str]:
+        previo = self.capturar()                                # la roca sin el cartel encima: para el catálogo de imágenes
         self.mover(*roca)                                       # mouse encima: aparece el nombre
         self._mouse = roca
         self.dormir(0.6)
@@ -589,6 +591,14 @@ class Minero:
         if nombre is None and self._tapada_por_gente(marco, roca):
             return roca, ""                                     # minar() ve la gente y busca dónde pararse (_entrar_al_hueco)
         self._sin_cartel = nombre is None
+        if nombre is None and self.catalogo is not None:
+            # El cartel no se lee (un mob o un jugador encima, nombres apagados): ¿la roca es una veta por la imagen?
+            etiqueta, sim = self.catalogo.reconocer(previo, roca, solo=self.nombre_esperado)
+            self.evento("imagen_roca", etiqueta=etiqueta, sim=round(sim, 2))
+            if etiqueta is not None:
+                self.avisar(f"El cartel no se lee, pero por la imagen la roca en {roca} es {etiqueta} ({sim:.2f}): mino.")
+                self._sin_cartel = False
+                return roca, ""
         if nombre is None:
             self.avisar(f"Pongo el mouse sobre la roca en {roca} y el cartel no es el de una veta: no mino.")
             self._caso("sin_cartel", roca=roca)
@@ -600,6 +610,11 @@ class Minero:
         if nombre != self.ultimo_nombre:
             self.avisar(f"Veta confirmada por el nombre: {nombre}.")
             self.ultimo_nombre = nombre
+        if self.catalogo is not None and nombre and "?" not in nombre:
+            try:
+                self.catalogo.guardar(nombre, previo, roca)       # cada confirmación suma una imagen de esa veta
+            except Exception:
+                pass
         return roca, ""
 
     def _tapada_por_gente(self, frame: np.ndarray, roca: Tuple[int, int]) -> bool:

@@ -780,3 +780,40 @@ def test_si_tampoco_esta_en_el_minimapa_si_la_da_por_agotada():
     m, avisos = _minero(j, veta_en_minimapa=lambda: False)
     m._refrescar = lambda: (None, "")
     assert m.minar() == "minada" and len([t for e, t in j.eventos if e == "clic"]) == 1
+
+
+class _CatalogoFalso:
+    def __init__(self, dice):
+        self.dice, self.guardados = dice, []
+
+    def reconocer(self, frame, punto, solo=None):
+        return self.dice
+
+    def guardar(self, etiqueta, frame, punto):
+        self.guardados.append(etiqueta)
+
+
+def test_sin_cartel_pero_la_imagen_de_la_roca_es_una_veta_conocida_mina():
+    """El cartel se tapa (mob encima, nombres apagados): la roca se reconoce por la imagen del catálogo."""
+    j = Juego(["exito"])
+    j.capturar = lambda: _cuadro_sin_nombre()
+    m, avisos = _minero(j, catalogo=_CatalogoFalso(("Veta de Lágrima de Cielo", 0.8)))
+    m.capturar = j.capturar
+    assert m._posar((400, 200)) == ((400, 200), "")
+    assert any("por la imagen" in a for a in avisos)
+
+
+def test_sin_cartel_y_la_imagen_no_coincide_no_mina():
+    j = Juego(["exito"])
+    j.capturar = lambda: _cuadro_sin_nombre()
+    m, _a = _minero(j, catalogo=_CatalogoFalso((None, 0.3)))
+    m.capturar = j.capturar
+    assert m.minar() == "no_es_veta" and j.eventos == []
+
+
+def test_cada_veta_confirmada_por_el_cartel_suma_su_imagen_al_catalogo():
+    j = Juego(["exito"])
+    cat = _CatalogoFalso((None, 0.0))
+    m, _a = _minero(j, catalogo=cat)
+    m.minar()
+    assert cat.guardados and all(g.startswith("Veta") for g in cat.guardados)
