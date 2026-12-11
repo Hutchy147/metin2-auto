@@ -330,6 +330,7 @@ class Minero:
         self.max_reubicar = max_reubicar
         self.radio_roca_cerca = radio_roca_cerca
         self.veta_en_minimapa, self.giros_rescate = veta_en_minimapa, giros_rescate
+        self.insistir = 10           # clics de más mientras el minimapa siga mostrando la veta, aunque el cartel no se lea
         self.pulso, self.servo_pulsos, self.servo_px_ok = pulso, servo_pulsos, servo_px_ok
         self.servo_pulso_seg, self.servo_giro_seg = servo_pulso_seg, servo_giro_seg
         self.max_duracion = max_duracion                      # tope de tiempo por veta (0 = sin tope)
@@ -861,6 +862,7 @@ class Minero:
             except Exception:
                 pass
         clics, resultado, recogidos, sin_confirmar, confirmado, reubicado, nadas = 0, None, 0, 0, False, 0, 0
+        insistencias = 0
         gente = self._gente_alrededor(self.capturar(), roca)
         ocupada = self._ocupacion(self._mapa_movimiento(), roca)
         self.evento("gente_alrededor", n=gente, ocupada=round(ocupada, 2))
@@ -885,10 +887,20 @@ class Minero:
                         return "mob"
                     if motivo == "abortado":
                         return "abortado"
-                    if resultado == "exito":
-                        self.recoger()
-                    self.avisar(f"La veta ya no está: se agotó tras {clics} clics, {recogidos + (resultado == 'exito')} con mineral.")
-                    return "minada"
+                    if (insistencias < self.insistir and self.veta_en_minimapa is not None
+                            and self.veta_en_minimapa() is True):
+                        # El cartel no se leyó (otro personaje encima, la cámara girada), pero el minimapa la sigue
+                        # mostrando: no está agotada. Dejaba una Lágrima tras 2 clics sin mineral (3060, 11/12).
+                        insistencias += 1
+                        self.avisar(f"No leo el cartel, pero la veta sigue en el minimapa: sigo picando donde estaba "
+                                    f"({insistencias}/{self.insistir}).")
+                        self.evento("insisto", n=insistencias)
+                        nueva = roca
+                    else:
+                        if resultado == "exito":
+                            self.recoger()
+                        self.avisar(f"La veta ya no está: se agotó tras {clics} clics, {recogidos + (resultado == 'exito')} con mineral.")
+                        return "minada"
                 roca = nueva
             frame = self.capturar()
             x_cartel = aviso_sale.buscar(frame)

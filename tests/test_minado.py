@@ -628,7 +628,7 @@ def _con_gente_encima(m, roca, n):
 def test_cartel_tapado_por_mucha_gente_y_el_minimapa_la_ve_no_la_descarta():
     import core.minado as mod
     j = Juego([])
-    m, avisos = _minero(j, veta_en_minimapa=lambda: True)
+    m, avisos = _minero(j, veta_en_minimapa=lambda: j.vivo)     # el minimapa la muestra mientras exista
     m.capturar = lambda: _cuadro_sin_nombre()
     roca = (148, 140)
     original = mod.vista.detectar
@@ -758,3 +758,25 @@ def test_cuerpo_pegado_no_cuenta_al_propio_ni_a_los_lejanos_ni_a_sombras_chicas(
     f[300:330, 600:620] = 45                                    # alguien lejos
     f[320:326, 340:346] = 45                                    # sombra chica de un escalón, cerca
     assert not cuerpo_pegado(f)
+
+
+def test_si_no_lee_el_cartel_pero_el_minimapa_sigue_mostrando_la_veta_no_la_da_por_agotada():
+    """3060, 11/12: dejó una Lágrima tras 2 clics sin mineral porque el cartel no se leyó (otro personaje encima)."""
+    j = Juego(["fallo", "fallo", "exito"])
+    m, avisos = _minero(j, veta_en_minimapa=lambda: j.vivo)     # el minimapa la muestra mientras exista
+    original, tapado = m._refrescar, {"n": 0}
+
+    def refrescar_tapado():
+        tapado["n"] += 1
+        return (None, "") if tapado["n"] == 1 else original()     # la 1.ª vez el cartel no se lee
+    m._refrescar = refrescar_tapado
+    assert m.minar() == "minada"
+    assert len([t for e, t in j.eventos if e == "clic"]) == 3
+    assert any("sigue en el minimapa" in a for a in avisos)
+
+
+def test_si_tampoco_esta_en_el_minimapa_si_la_da_por_agotada():
+    j = Juego(["fallo", "exito"])
+    m, avisos = _minero(j, veta_en_minimapa=lambda: False)
+    m._refrescar = lambda: (None, "")
+    assert m.minar() == "minada" and len([t for e, t in j.eventos if e == "clic"]) == 1

@@ -1776,7 +1776,17 @@ class Bot:
                 traer_mi_ventana()                    # el Esc va a la ventana de ESTA instancia, no a la que tenga el foco
                 self.tocar(k)
 
-            cambiador = Cambiador(cap, clic, tecla, avisar, time.sleep, cancelar=cancelar,
+            def dormir(s):
+                """Las esperas del cambio de canal (cuenta regresiva, cargas: ~25 s) no tocan nada: el turno queda
+                libre. Antes lo retenía y la líder no podía picar la Lágrima mientras la seguidora entraba (3060, 11/12:
+                36 s entre clic y clic, y la veta se fue)."""
+                if _TURNO is not None and _TURNO.activo and _TURNO.tengo and s >= 0.5:
+                    with _TURNO.libre():
+                        time.sleep(s)
+                else:
+                    time.sleep(s)
+
+            cambiador = Cambiador(cap, clic, tecla, avisar, dormir, cancelar=cancelar,
                                   golpeado=(lambda: False) if modo == "estacionar" else self.golpes.bajo_ataque)
             self.cambio_por_golpes = False
             ok = (cambiador.estacionar() if modo == "estacionar" else
