@@ -160,6 +160,60 @@ def buscar_roca_cerca(frame: np.ndarray, previsto: Tuple[int, int], radio: int =
     return mejor
 
 
+_CATALOGOS_CUERPOS: Optional[list] = None
+_USAR_DETECTOR = True                # los tests lo apagan para no depender de un modelo entrenado en la máquina
+
+
+def cuerpos_por_imagen(frame: np.ndarray, zona: Optional[Tuple[int, int, int, int]] = None) -> List[Tuple[float, float]]:
+    """Mobs y personajes reconocidos por su imagen (core/catalogo.py, muestrario de las pruebas): los mobs rosados no
+    son más oscuros que el piso y sin nombres no se veían. Sin HUD, chat ni minimapa; el propio personaje no cuenta."""
+    global _CATALOGOS_CUERPOS
+    if _CATALOGOS_CUERPOS is None:
+        from core.catalogo import Catalogo
+        _CATALOGOS_CUERPOS = [Catalogo("mobs"), Catalogo("personajes")]
+    if frame is None or frame.ndim != 3:
+        return []
+    alto, ancho = frame.shape[:2]
+    x0, y0, x1, y1 = zona or (0, 0, ancho, min(alto, 500))
+    if _USAR_DETECTOR:
+        from core import detector                               # YOLO entrenado (tools/entrenar_detector.py), si está
+        hallados = detector.cuerpos(frame)
+        if hallados is not None:
+            return [(x, y) for x, y in hallados if x0 <= x < x1 and y0 <= y < y1]
+    if not any(cat.muestras() for cat in _CATALOGOS_CUERPOS):
+        return []
+    puntos = []
+    for x, y in manchas_no_piso(frame):                         # buscar en toda la pantalla: 0 % (11/12)
+        if not (x0 <= x < x1 and y0 <= y < y1):
+            continue
+        if abs(x - ancho // 2) < 30 and abs(y - vista.YO[1]) < 45:
+            continue                                            # yo
+        if ancho >= 780 and (y < 185 and x > 600):
+            continue                                            # minimapa
+        if any(cat.reconocer(frame, (x, y), umbral=SIMILITUD_CUERPO)[0] for cat in _CATALOGOS_CUERPOS):
+            puntos.append((float(x), float(y)))
+    return puntos
+
+
+DIF_NO_PISO = 80                     # diferencia de color (Lab) con el piso de alrededor (80: menos marcas falsas que 60, mismos aciertos)
+SIMILITUD_CUERPO = 0.70              # con el muestrario: 57 % de los mobs, 36 % de marcas falsas, 84 ms (capturas del 10/12)
+
+
+def manchas_no_piso(frame: np.ndarray) -> List[Tuple[int, int]]:
+    """Centros de las manchas con tamaño de personaje que se separan del piso por color, claras u oscuras: son los
+    candidatos a mob o jugador que después se comparan con el muestrario."""
+    lab = cv2.cvtColor(frame, cv2.COLOR_BGR2LAB)
+    chico = cv2.resize(lab, (lab.shape[1] // 4, lab.shape[0] // 4), interpolation=cv2.INTER_AREA)
+    fondo = cv2.resize(cv2.medianBlur(chico, 21), (lab.shape[1], lab.shape[0]), interpolation=cv2.INTER_LINEAR)
+    d = cv2.absdiff(lab, fondo).astype(np.int16).sum(axis=2)      # piso de ~84 px: más ancho que un mob parejo
+    m = (d > DIF_NO_PISO).astype(np.uint8)
+    m = cv2.dilate(cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((4, 4), np.uint8)), np.ones((9, 9), np.uint8))
+    m[500:] = 0
+    n, _, st, cen = cv2.connectedComponentsWithStats(m)
+    return [(int(cen[i][0]), int(cen[i][1])) for i in range(1, n)
+            if AREA_CUERPO[0] <= st[i][4] <= 3500 and st[i][2] <= 90 and st[i][3] <= 110]
+
+
 def cuerpos_en_pantalla(frame: np.ndarray) -> List[Tuple[float, float]]:
     """Dónde están parados los personajes (mobs y jugadores). Además de las etiquetas «Lv NN» de `vista.detectar`,
     cuenta cada título celeste («Caballeroso») suelto: con mucha gente encima de una veta los «Lv» se pisan y se funden
@@ -180,6 +234,9 @@ def cuerpos_en_pantalla(frame: np.ndarray) -> List[Tuple[float, float]]:
         if propio is not None and abs(y - propio[1]) <= 6 and propio[0] - 5 <= x <= propio[0] + propio[2] + 40:
             continue                                                    # «Caballeroso» al lado de mi «Lv»: soy yo
         c = (x + w / 2, y + h / 2 + vista.CUERPO_BAJO_NOMBRE)
+        if all(math.hypot(c[0] - a, c[1] - b) > 25 for a, b in cuerpos):
+            cuerpos.append(c)
+    for c in cuerpos_por_imagen(frame):                                 # sin nombre: por la imagen del muestrario
         if all(math.hypot(c[0] - a, c[1] - b) > 25 for a, b in cuerpos):
             cuerpos.append(c)
     return cuerpos
@@ -235,7 +292,8 @@ def cuerpo_pegado(frame: np.ndarray, yo: Tuple[int, int] = vista.YO) -> bool:
     for i in np.unique(ventana[cerca]):
         if i != 0 and i != propia and st[i][4] >= AREA_PEGADO:
             return True
-    return False
+    zona = (yo[0] - PEGADO_PX - 30, yo[1] - PEGADO_PX - 30, yo[0] + PEGADO_PX + 30, yo[1] + PEGADO_PX + 30)
+    return any(math.hypot(x - yo[0], y - yo[1]) <= PEGADO_PX for x, y in cuerpos_por_imagen(frame, zona))
 
 
 PREFIJO = 30                         # columnas de «Veta de » en el texto (iguales en todas las vetas «Veta de …»)
@@ -711,6 +769,8 @@ class Minero:
         quietos = mascara_cuerpos(f)                      # los que están parados sin picar no se mueven: se ven por la forma
         if quietos is not None and quietos.shape == m.shape:
             m = np.maximum(m, quietos)
+        for x, y in cuerpos_por_imagen(f):                # y los del muestrario (mobs rosados: no son oscuros)
+            cv2.circle(m, (int(x), int(y)), 22, 1, -1)
         alto, ancho = m.shape[:2]
         cv2.circle(m, (int(self.centro[0]), int(self.centro[1])), 35, 0, -1)
         if alto >= 560 and ancho >= 780:

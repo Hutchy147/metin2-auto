@@ -33,3 +33,5 @@ control/*.png
 control/cam/
 control/orden.json
 control/respuesta.json
+datasets/
+referencias/wiki/*/

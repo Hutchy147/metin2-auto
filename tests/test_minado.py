@@ -817,3 +817,28 @@ def test_cada_veta_confirmada_por_el_cartel_suma_su_imagen_al_catalogo():
     m, _a = _minero(j, catalogo=cat)
     m.minar()
     assert cat.guardados and all(g.startswith("Veta") for g in cat.guardados)
+
+
+def test_un_mob_rosado_del_muestrario_ocupa_el_contorno_aunque_no_sea_oscuro(tmp_path, monkeypatch):
+    """Prueba 3 (11/12): un Arahan rosado parado sobre la Lágrima; la máscara de cuerpos (oscuros) no lo veía."""
+    import core.minado as minado
+    from core.catalogo import Catalogo
+    mobs = Catalogo("mobs", carpeta=tmp_path)
+    muestra = _piso_claro()
+    muestra[240:290, 262:298] = (200, 100, 240)               # mob rosado (más claro que el piso en gris)
+    muestra[250:262, 272:288] = (150, 110, 200)                 # su cabeza
+    muestra[268:273, 262:298] = (170, 80, 210)                  # su cinturón
+    assert mobs.guardar("Arahan", muestra, (280, 265))
+    monkeypatch.setattr(minado, "_CATALOGOS_CUERPOS", [mobs])
+    f = _piso_claro()
+    roca = (330, 260)
+    f[235:285, 267:303] = (200, 100, 240)                      # el mismo mob, a la izquierda de la roca
+    f[245:257, 277:293] = (150, 110, 200)
+    f[263:268, 267:303] = (170, 80, 210)
+    assert minado.mascara_cuerpos(f)[260, 285] == 0           # por oscuridad no se ve
+    m = Minero(lambda: f, lambda x, y: None, lambda x, y: None, lambda s: None, huecos_por_camara=True)
+    m.dormir = lambda s: None
+    mapa = m._mapa_movimiento()
+    assert m._ocupacion(mapa, roca) > 0.05
+    h = m._hueco_libre(f, roca, mapa)
+    assert h is not None and h[0] > 310

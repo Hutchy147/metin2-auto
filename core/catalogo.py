@@ -74,6 +74,9 @@ class Catalogo:
         if len(existentes) >= MAX_POR_ETIQUETA:
             os.remove(existentes[len(existentes) // 2])          # se renueva por el medio: quedan las primeras y las últimas
         ruta = d / f"{time.strftime('%Y%m%d_%H%M%S')}.png"
+        n = 1
+        while ruta.exists():                                    # varias en el mismo segundo (sembrar desde capturas)
+            ruta, n = d / f"{time.strftime('%Y%m%d_%H%M%S')}_{n}.png", n + 1
         cv2.imwrite(str(ruta), img)
         self._ultimo_guardado[etiqueta] = ahora
         if self._muestras is not None:
@@ -99,6 +102,39 @@ class Catalogo:
         cv2.normalize(h_m, h_m)
         color = max(0.0, float(cv2.compareHist(h_n, h_m, cv2.HISTCMP_CORREL)))
         return 0.65 * max(0.0, forma) + 0.35 * color
+
+    def buscar(self, frame: np.ndarray, zona: Optional[Tuple[int, int, int, int]] = None, umbral: float = 0.70,
+               max_muestras: int = 15) -> List[Tuple[int, int, str, float]]:
+        """Dónde aparece algo del catálogo dentro de `zona` (x0, y0, x1, y1): [(x, y, etiqueta, similitud)].
+        Para mobs y personajes: los rosados no son más oscuros que el piso y la máscara de cuerpos no los ve; acá se
+        buscan por su forma en color: en gris un mob rosado casi no se separa del piso (0,60 contra 0,92 en color).
+        Los picos a menos de NUCLEO px se juntan."""
+        if frame is None or frame.ndim != 3 or not self.muestras():
+            return []
+        x0, y0, x1, y1 = zona or (0, 0, frame.shape[1], frame.shape[0])
+        x0, y0 = max(0, x0), max(0, y0)
+        x1, y1 = min(frame.shape[1], x1), min(frame.shape[0], y1)
+        if x1 - x0 < NUCLEO or y1 - y0 < NUCLEO:
+            return []
+        zona_img = np.ascontiguousarray(frame[y0:y1, x0:x1])
+        hallados: List[Tuple[int, int, str, float]] = []
+        r = NUCLEO // 2
+        for etiqueta, imgs in self.muestras().items():
+            for m in imgs[-max_muestras:]:
+                c = m.shape[0] // 2
+                nucleo = np.ascontiguousarray(m[c - r:c + r, c - r:c + r])
+                if nucleo.std() < 8:                            # muestra plana (piso): no sirve para buscar
+                    continue
+                res = cv2.matchTemplate(zona_img, nucleo, cv2.TM_CCOEFF_NORMED)
+                ys, xs = np.where(res >= umbral)
+                for yy, xx in zip(ys, xs):
+                    hallados.append((int(xx) + x0 + r, int(yy) + y0 + r, etiqueta, float(res[yy, xx])))
+        hallados.sort(key=lambda h: -h[3])
+        juntos: List[Tuple[int, int, str, float]] = []
+        for h in hallados:
+            if all(abs(h[0] - j[0]) >= NUCLEO or abs(h[1] - j[1]) >= NUCLEO for j in juntos):
+                juntos.append(h)
+        return juntos
 
     def reconocer(self, frame: np.ndarray, punto: Tuple[int, int], solo: Optional[str] = None,
                   umbral: float = UMBRAL) -> Tuple[Optional[str], float]:
