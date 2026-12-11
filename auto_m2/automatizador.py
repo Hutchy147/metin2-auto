@@ -1884,7 +1884,13 @@ def main() -> None:
     log.info("Listo. %s · %s → frenar · %s → muestra. Ventana del juego: %r",
              teclas, STOP_HOTKEY, SAMPLE_HOTKEY.upper(), GAME_WINDOW or "(cualquiera)")
     try:
-        create_hud(bot, sample_requested).mainloop()
+        if os.getenv("M2_SIN_HUD"):                    # lanzado por auto_m2.dual: sin ventana, se maneja desde esa consola
+            try:
+                threading.Event().wait()
+            except KeyboardInterrupt:
+                pass
+        else:
+            create_hud(bot, sample_requested).mainloop()
     finally:
         if guardia:
             guardia.cerrar()
