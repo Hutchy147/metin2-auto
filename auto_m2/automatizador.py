@@ -815,16 +815,20 @@ class Bot:
             if not aqui:
                 return True
             if aqui[1] < cruce <= destino_y:
-                paso, que = pie, "bajar"
+                pasos, que = [cabeza, pie], "bajar"
             elif aqui[1] >= cruce > destino_y:
-                paso, que = cabeza, "subir"
-            else:
+                pasos, que = [pie, cabeza], "subir"            # primero al PIE: directo a la cabeza el plan rodeaba el
+            else:                                              # acantilado por el oeste y se trababa contra él (11/12)
                 return True
-            avisar(f"Para {que} uso la escalera: paso primero por {tuple(paso)}.")
-            r = camino.ir_a((float(paso[0]), float(paso[1])), tolerancia=4.0, tiempo_max=float(cfg.get("tiempo_max", 90)))
-            if r in ("trabado", "timeout"):
-                camino.liberar()
+            avisar(f"Para {que} uso la escalera: paso por {tuple(pasos[0])} y después por {tuple(pasos[1])}.")
+            r = "llego"
+            for paso in pasos:
                 r = camino.ir_a((float(paso[0]), float(paso[1])), tolerancia=4.0, tiempo_max=float(cfg.get("tiempo_max", 90)))
+                if r in ("trabado", "timeout"):
+                    camino.liberar()
+                    r = camino.ir_a((float(paso[0]), float(paso[1])), tolerancia=4.0, tiempo_max=float(cfg.get("tiempo_max", 90)))
+                if r != "llego":
+                    break
             avisar(f"Resultado de {que} por la escalera: {r}")
             return r == "llego"
 
