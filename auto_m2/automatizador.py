@@ -130,6 +130,20 @@ def soltar_todo() -> None:
 _TURNO = None   # core.turno.Turno de esta instancia (solo con M2_VENTANA_N)
 
 
+def traer_mi_ventana() -> bool:
+    """Con varios clientes: antes de una tecla o un clic, pone al frente SU ventana (el teclado y el mouse son globales:
+    sin esto un Esc o un clic caen en la ventana de la otra instancia). Sin M2_VENTANA_N no hace nada."""
+    if not os.getenv("M2_VENTANA_N", "").strip().isdigit():
+        return True
+    hw = game_hwnd()
+    if not hw:
+        return False
+    if windows.foreground_hwnd() != hw:
+        windows.bring_to_front(hw)
+        time.sleep(0.25)
+    return windows.foreground_hwnd() == hw
+
+
 def foco_para_guardia() -> bool:
     """Para el guardia: con varios clientes, no tener el foco es lo normal mientras otra instancia usa su turno."""
     if _TURNO is not None and _TURNO.activo and not _TURNO.tengo:
@@ -1601,6 +1615,7 @@ class Bot:
             avisar(f"Cambio de canal: clic en ({x}, {y}) → pantalla {d}.")
             if not d:
                 return
+            traer_mi_ventana()
             for _ in range(25):                       # sin foco el clic caería en otra ventana: se espera (hasta 5 s)
                 if game_focused() or cancelar():
                     break
@@ -1622,7 +1637,11 @@ class Bot:
         cap = self.vigia.capture.capture
         self.vigia.cambiando_canal = True            # el vigía no debe frenar todo al ver «Elegir Servidor»
         try:
-            cambiador = Cambiador(cap, clic, self.tocar, avisar, time.sleep, cancelar=cancelar)
+            def tecla(k):
+                traer_mi_ventana()                    # el Esc va a la ventana de ESTA instancia, no a la que tenga el foco
+                self.tocar(k)
+
+            cambiador = Cambiador(cap, clic, tecla, avisar, time.sleep, cancelar=cancelar)
             ok = (cambiador.estacionar() if modo == "estacionar" else
                   cambiador.entrar(n) if modo == "entrar" else cambiador.cambiar(n))
             if not ok and not cancelar():                 # sin captura no se sabe qué pantalla había: queda para revisar
