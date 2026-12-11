@@ -138,3 +138,19 @@ def test_un_diamante_demasiado_lejos_pierde_contra_una_veta_pegada():
 def test_los_valores_se_pueden_pisar_desde_la_config():
     cristal, diamante = _v("Veta de Cristal", 20, 0), _v("Veta de Diamante", 200, 0)
     assert elegir_veta([cristal, diamante], (0, 0), {"cristal": 10}) is cristal
+
+
+def test_nombre_tapado_por_un_cartel_del_juego_se_vuelve_a_leer(tmp_path, monkeypatch):
+    """Al entrar al canal, «Evento … ha comenzado» tapó medio nombre: no se la da por leída; se reintenta y se identifica."""
+    import core.radar as mod
+    lecturas = iter([{"nombre": None, "recorte": None, "x": 205, "y": 790},
+                     {"nombre": "Veta de Lágrima de Cielo", "recorte": None, "x": 205, "y": 790}])
+    monkeypatch.setattr(mod.cartel_mod, "leer_cartel", lambda img, p: next(lecturas))
+    cartel = np.zeros((10, 10, 3), np.uint8)
+    r = Radar(lambda: frame_con((740, 70)), Registro(tmp_path / "v.csv"), lambda fr: (200, 806), lambda px: cartel,
+              tmp_path / "c", avisar=lambda s: None)
+    r.ciclo(0.0)
+    v = r.registro.vetas[0]
+    assert not v.exacta and r.pendientes == []
+    r.ciclo(0.0 + mod.ESPERA_ENTRE_HOVERS + 0.1)
+    assert v.exacta and v.nombre == "Veta de Lágrima de Cielo" and r.pendientes == [v]

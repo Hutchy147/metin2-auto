@@ -86,7 +86,7 @@ class Vigilante:
         espera = ahora - self.llegada
         if n_vetas == 0 and espera >= self.lectura_vacia:        # canal sin ningún punto: no hace falta esperar los 14 s enteros
             return True
-        return espera >= self.lectura and (sin_leer == 0 or espera >= 3 * self.lectura)   # tope: una que no se lee no traba
+        return espera >= self.lectura and (sin_leer == 0 or espera >= 5 * self.lectura)   # tope: una que no se lee no traba
 
     def fallo(self, canal: int) -> None:
         """No se pudo entrar a ese canal (lleno, error): se saltea en esta vuelta."""

@@ -27,7 +27,8 @@ CROP_CARTEL = (400, 0, 400, 160)  # minimapa + cartel + «Iberia, CHn»; ancho a
 MISMA_VETA = 14                  # unidades: dos lecturas más cerca que esto son la misma veta
 ESPERA_ENTRE_HOVERS = 8.0         # s mínimos entre dos pasadas del mouse por el minimapa
 MISMA_VETA_EXACTA = 24           # una veta ya leída del cartel: el cálculo desde el minimapa difiere unas unidades
-MAX_INTENTOS_LECTURA = 4         # veces que se reintenta leer el nombre de una veta antes de dejarla
+DESVIOS_RELECTURA = [(0, 0), (3, 0), (-3, 0), (0, 3), (0, -3), (0, 0)]   # px del minimapa en cada intento de leer
+MAX_INTENTOS_LECTURA = 6         # veces que se reintenta leer el nombre de una veta antes de dejarla
 AUSENTE_TRAS = 3                 # escaneos seguidos sin verla para darla por desaparecida
 
 
@@ -210,7 +211,9 @@ class Radar:
                 self.ultimo_hover = ahora
                 v.intentos += 1
                 px = min(puntos, key=lambda p: math.hypot(a_mundo(base, p)[0] - v.x, a_mundo(base, p)[1] - v.y))
-                img = self.hover(px)
+                dx, dy = DESVIOS_RELECTURA[(v.intentos - 1) % len(DESVIOS_RELECTURA)]
+                px = (px[0] + dx, px[1] + dy)      # en la relectura, un poco al costado: si una mascota está parada encima
+                img = self.hover(px)               # de la veta, su cartel tapa el de la veta justo sobre el punto
                 if img is None:
                     continue
                 nombre_img = ""
@@ -221,12 +224,20 @@ class Radar:
                 lectura = cartel_mod.leer_cartel(img, (px[0] - CROP_CARTEL[0], px[1] - CROP_CARTEL[1]))
                 if lectura is None:
                     self.avisar(f"  cartel guardado ({nombre_img}) pero no pude leerlo")
+                    if v.intentos >= MAX_INTENTOS_LECTURA:     # agotó los intentos: queda «sin nombre» y se va a ver (excepción)
+                        self.registro.identificada(v, "(nombre nuevo)", v.x, v.y, base, ahora, nombre_img)
+                        self.pendientes.append(v)
                     continue
                 nombre = lectura["nombre"]
                 if nombre is None and lectura["recorte"] is not None and self.carpeta is not None:
                     nuevos = self.carpeta / "nombres_nuevos"
                     nuevos.mkdir(parents=True, exist_ok=True)
                     cv2.imwrite(str(nuevos / nombre_img), lectura["recorte"].astype(np.uint8) * 255)
+                if nombre is None and v.intentos < MAX_INTENTOS_LECTURA:
+                    # Un cartel del juego («Evento … ha comenzado», el nombre del mapa) tapa medio nombre al entrar al canal:
+                    # no se la da por leída; se vuelve a pasar el mouse en ESPERA_ENTRE_HOVERS s, cuando ya se fue.
+                    self.avisar(f"  no reconozco el nombre ({nombre_img}): la vuelvo a leer en unos segundos ({v.intentos}/{MAX_INTENTOS_LECTURA})")
+                    continue
                 self.registro.identificada(v, nombre or "(nombre nuevo)", lectura["x"], lectura["y"], base, ahora, nombre_img)
                 self.pendientes.append(v)
                 self.avisar(f"  {nombre or 'NOMBRE NUEVO: mirá ' + nombre_img} en ({lectura['x']}, {lectura['y']})")

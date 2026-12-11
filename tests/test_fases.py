@@ -30,3 +30,12 @@ def test_entrar_a_otra_fase_reinicia_el_reloj_y_los_avisos():
     assert f.vencida()
     f.entrar(LEER)
     assert f.avisos == 0 and f.segundos() == 0
+
+
+def test_espera_no_vence_nunca():
+    from core.fases import ESPERA, Fases
+    t = [0.0]
+    f = Fases(reloj=lambda: t[0])
+    f.entrar(ESPERA)
+    t[0] = 10_000.0
+    assert not f.vencida()

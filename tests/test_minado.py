@@ -608,3 +608,91 @@ def test_servo_gira_hacia_el_lado_de_la_roca_y_si_la_aleja_invierte():
         assert pulsos[0] == "e" and pulsos[1] == "q"
     finally:
         mod.buscar_roca_cerca = original
+
+
+def _con_gente_encima(m, roca, n):
+    """Vista falsa: `n` jugadores con el cuerpo pegado a la roca (sus nombres tapan el cartel)."""
+    class E:
+        def __init__(self, c):
+            self.cuerpo = c
+
+        def distancia(self, p=None):
+            return math.hypot(self.cuerpo[0] - p[0], self.cuerpo[1] - p[1])
+
+    class V:
+        mobs = []
+        desconocidos = [E((roca[0] + 20 * math.cos(k), roca[1] + 20 * math.sin(k))) for k in range(n)]
+    return V
+
+
+def test_cartel_tapado_por_mucha_gente_y_el_minimapa_la_ve_no_la_descarta():
+    import core.minado as mod
+    j = Juego([])
+    m, avisos = _minero(j, veta_en_minimapa=lambda: True)
+    m.capturar = lambda: _cuadro_sin_nombre()
+    roca = (148, 140)
+    original = mod.vista.detectar
+    mod.vista.detectar = lambda f: _con_gente_encima(m, roca, 6)
+    try:
+        assert m._posar(roca) == (roca, "")
+    finally:
+        mod.vista.detectar = original
+    assert any("Busco dónde pararme" in a for a in avisos)
+
+
+def test_cartel_tapado_por_gente_pero_el_minimapa_no_la_ve_sigue_sin_ser_veta():
+    import core.minado as mod
+    j = Juego([])
+    m, _a = _minero(j, veta_en_minimapa=lambda: False)
+    m.capturar = lambda: _cuadro_sin_nombre()
+    roca = (148, 140)
+    original = mod.vista.detectar
+    mod.vista.detectar = lambda f: _con_gente_encima(m, roca, 6)
+    try:
+        assert m._posar(roca) == (None, "no_es_veta")
+    finally:
+        mod.vista.detectar = original
+
+
+def test_poca_gente_no_alcanza_para_aceptar_un_cartel_que_no_se_lee():
+    import core.minado as mod
+    j = Juego([])
+    m, _a = _minero(j, veta_en_minimapa=lambda: True)
+    m.capturar = lambda: _cuadro_sin_nombre()
+    roca = (148, 140)
+    original = mod.vista.detectar
+    mod.vista.detectar = lambda f: _con_gente_encima(m, roca, 2)
+    try:
+        assert m._posar(roca) == (None, "no_es_veta")
+    finally:
+        mod.vista.detectar = original
+
+
+def test_con_gente_moviendose_a_un_lado_de_la_roca_el_hueco_queda_del_otro_lado():
+    """Sin nombres: la gente que mina se mueve; el hueco libre se elige donde no hay movimiento."""
+    roca = (400, 200)
+    n = [0]
+
+    def capturar():
+        f = np.full((600, 800, 3), 110, np.uint8)
+        n[0] += 1
+        brillo = 200 if n[0] % 2 else 40                  # alguien picando a la derecha de la roca (parpadea)
+        f[150:260, 430:500] = brillo
+        return f
+
+    m = Minero(capturar, lambda x, y: None, lambda x, y: None, lambda s: None, huecos_por_camara=True)
+    mapa = m._mapa_movimiento()
+    assert m._ocupacion(mapa, roca) > 0.2
+    h = m._hueco_libre(capturar(), roca, mapa)
+    assert h is not None and m._libre_en(mapa, *h) and not (415 <= h[0] <= 515 and 135 <= h[1] <= 275)   # lejos del que pica
+
+
+def test_sin_huecos_por_camara_no_saca_capturas_de_mas():
+    llamadas = [0]
+
+    def capturar():
+        llamadas[0] += 1
+        return np.zeros((600, 800, 3), np.uint8)
+
+    m = Minero(capturar, lambda x, y: None, lambda x, y: None, lambda s: None)
+    assert m._mapa_movimiento() is None and llamadas[0] == 0

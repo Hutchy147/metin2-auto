@@ -109,7 +109,7 @@ def main() -> None:
     procesos = {}
     for perfil, n in INSTANCIAS:
         env = dict(os.environ, M2_PERFIL=perfil, M2_VENTANA_N=str(n), M2_SIN_HUD="1", PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
-        p = subprocess.Popen([sys.executable, "-m", "auto_m2.automatizador"], cwd=BASE_DIR, env=env, stdout=subprocess.PIPE,
+        p = subprocess.Popen([sys.executable, "-m", "auto_m2.automatizador"], cwd=BASE_DIR, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,   # sin stdin propio: si heredan el del lanzador, se traban mientras él espera en input()
                              stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         _meter(job, p)

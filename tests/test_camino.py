@@ -680,3 +680,14 @@ def test_una_traba_con_imagen_quieta_y_sin_mobs_marca_el_mapa_a_la_primera():
         assert sum(1 for v in mapa.celdas.values() if v == "b") >= marca, (quieta, marca)
         if not quieta:
             assert sum(1 for v in mapa.celdas.values() if v == "b") == 0
+
+
+def test_caminando_deja_el_turno_al_otro_cliente_sin_teclas_apretadas_y_llega():
+    m = Mundo(rumbo=0)
+    c = camino(m)
+    cedidas = []
+    c.ceder = lambda: cedidas.append(set(m.teclas))       # qué teclas había apretadas al ceder
+    c.ceder_cada = 1.0
+    assert c.calibrar()
+    assert c.ir_a((180, 760)) == "llego"
+    assert cedidas and all(not t for t in cedidas)

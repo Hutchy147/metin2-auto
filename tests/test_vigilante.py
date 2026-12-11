@@ -63,8 +63,8 @@ def test_lectura_lista_pide_tiempo_y_ningun_punto_sin_nombre():
 
 def test_una_veta_que_no_se_lee_no_traba_el_cambio_de_canal():
     v = _v()
-    assert not v.lectura_lista(20.0, 1)           # espera un rato a que se lea
-    assert v.lectura_lista(43.0, 1)               # pero hay tope: 3 veces el tiempo de lectura
+    assert not v.lectura_lista(43.0, 1)           # espera a que se lea: 6 intentos cada 8 s (una mascota puede tapar el nombre)
+    assert v.lectura_lista(71.0, 1)               # pero hay tope: 5 veces el tiempo de lectura
 
 
 def test_canal_sin_ningun_punto_no_espera_los_14_s_enteros():

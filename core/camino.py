@@ -71,6 +71,8 @@ class Camino:
         self.cambios_imagen: List[float] = []   # los últimos valores medidos caminando: datos para calibrar la visión en tiempo real
         self.traba_por_imagen = 0.0             # umbral: con la W apretada, 2 lecturas seguidas bajo esto = traba (0 = apagado)
         self.espera_mobs = 15.0                 # segundos máx. que se espera a que se vayan antes de reintentar
+        self.ceder: Optional[Callable[[], None]] = None   # con dos clientes: deja el turno al otro si espera (Turno.ceder)
+        self.ceder_cada = 4.0                   # s de marcha entre cortesías
         self.max_reinicios = 3                  # veces que se vuelve a empezar (zona prohibida, traba)
         self.medir_giro: Optional[Callable[[str, float], Optional[float]]] = None   # (tecla, segundos) → rad girados (+ como D)
         self.azar = random.Random()
@@ -529,7 +531,10 @@ class Camino:
             self.soltar_todo()
             if resultado in ("llego", "abortado", "timeout", "sin_posicion"):
                 return resultado
-            self.avisar(f"El viaje terminó en «{resultado}»: vuelvo a empezar desde donde quedé ({intento + 1}/{self.max_reinicios}).")
+            if intento < self.max_reinicios:
+                self.avisar(f"El viaje terminó en «{resultado}»: vuelvo a empezar desde donde quedé ({intento + 1}/{self.max_reinicios}).")
+            else:
+                self.avisar(f"El viaje terminó en «{resultado}» y ya reintenté {self.max_reinicios} veces: dejo este destino.")
             if resultado == "trabado_directo" and self.al_trabarse is not None:
                 try:
                     q = self._leer_estable(2)
@@ -787,6 +792,12 @@ class Camino:
                     return "abortado"
                 if self.reloj() - inicio > tiempo_max:
                     return "timeout"
+                if self.ceder is not None and self.reloj() - getattr(self, "_t_ceder", inicio) >= self.ceder_cada:
+                    self._t_ceder = self.reloj()
+                    self._teclas(set())                        # el otro cliente espera para hacer su clic: sin teclas apretadas
+                    self.ceder()
+                    self._teclas({"w"})
+                    historia = [(self.reloj(), historia[-1][1])]
                 self.dormir(self.azar.uniform(0.3, 0.55))
                 p = self.leer() or self._leer_estable(4)
                 if p is None:
@@ -923,6 +934,8 @@ class Camino:
                 return "llego"
             if self.reloj() - inicio > tiempo_max:
                 return "timeout"
+            if self.ceder is not None and ronda > 0:
+                self.ceder()                                    # entre tramos (sin teclas): el otro cliente puede hacer su clic
             if self.rumbo is None or self.reloj() - self._t_rumbo > 15.0:      # rumbo viejo: se mide con un paso corto
                 if not self._caminar_tiempo(0.8):
                     return "abortado"

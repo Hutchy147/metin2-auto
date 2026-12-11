@@ -940,6 +940,7 @@ class Bot:
                             veta_en_minimapa=veta_en_minimapa_dos_lecturas, pulso=pulso_de_tecla, servo_pulsos=int(cfg.get("servo_pulsos", 0)),
                             servo_px_ok=float(cfg.get("servo_px_ok", 60)), giros_rescate=int(cfg.get("giros_rescate", 4)), radio_roca_cerca=int(cfg.get("radio_roca_cerca", 100)),
                             camara=mantener_camara, zoom_revision=bool(cfg.get("zoom_revision", False)),
+                            huecos_por_camara=bool(cfg.get("huecos_por_camara", True)), ocupada_roca=float(cfg.get("ocupada_roca", 0.35)),
                             eventos=(lambda n, d: diario.evento(n, veta=nombre, **d)) if diario else None, tecla=tocar_tecla, z_max=int(cfg.get("z_max", 20)), z_cada=float(cfg.get("z_cada", 0.7)))
             inicio_minado = time.monotonic()
             resultado_minado = minero.minar()
@@ -1076,18 +1077,26 @@ class Bot:
             """Mientras se busca solo se camina a la lágrima: el resto se anota (core/vigilante.py)."""
             if vig.fase == BUSCAR:
                 for v in list(radar.pendientes):
+                    if v.nombre == "(nombre nuevo)" and not getattr(v, "avisada", False):
+                        v.avisada = True                       # excepción (Mateo, 11/12): una mascota parada sobre la lágrima
+                        avisar(f"No pude leer el nombre de la veta en ({v.x}, {v.y}): voy a ver qué es.")   # tapa su nombre
+                        continue
+                    if v.nombre == "(nombre nuevo)":
+                        continue
                     if not vig.es_top(v.nombre):
                         radar.pendientes.remove(v)
                         if v.nombre and not v.nombre.startswith("(") and vig.valor(v.nombre) > 0:
                             vig.anotar(v.nombre, v.x, v.y, time.time())
                             avisar(f"Anoto {v.nombre} en ({v.x}, {v.y}) del CH{vig.canal}: sigo buscando lágrima.")
 
-        from core.fases import BASE, CAMINAR, CANAL, LEER, MINAR, Fases
+        from core.fases import BASE, CAMINAR, CANAL, ESPERA, LEER, MINAR, Fases
         fases = Fases({k: float(v) for k, v in (cfg.get("fase_deadline_s") or {}).items()})
         global _TURNO
         from core.turno import Turno
         turno = _TURNO = Turno(PERFIL or "unico", str(Path(BASE_DIR) / "control" / "turno"), hwnd=game_hwnd,
                                activo=os.getenv("M2_VENTANA_N", "").strip().isdigit(), abortar=run.stop.is_set)
+        if turno.activo:
+            camino.ceder = turno.ceder                  # caminando no se retiene el turno: el otro cliente puede hacer su clic de minado
         turno.adquirir()                                # el turno desde el arranque: lo de antes del bucle también usa mouse y teclado
         from core.tablero import Tablero
         rol = str(cfg.get("rol", "")).lower()           # "lider": busca y anota la veta · "seguidor": espera en la selección y va a ella
@@ -1140,7 +1149,8 @@ class Bot:
 
         def siguiente_canal() -> None:
             ahora = time.time()
-            sin_leer = sum(1 for v in radar.registro.vetas if not v.exacta and v.intentos < 4)
+            from core.radar import MAX_INTENTOS_LECTURA
+            sin_leer = sum(1 for v in radar.registro.vetas if not v.exacta and v.intentos < MAX_INTENTOS_LECTURA)
             if run.stop.is_set() or radar.pendientes or not vig.lectura_lista(ahora, sin_leer, len(radar.registro.vetas)):
                 return
             if not game_focused():
@@ -1217,7 +1227,7 @@ class Bot:
             """Espera estacionada en «Elegir Servidor»; cuando la líder anota una veta, entra a ese canal y va a ella."""
             from core.radar import Veta
             vistas, estacionado = set(), False
-            dx, dy = (cfg.get("seguidor_offset") or [5, 4])[:2]          # unas unidades al costado: que no se apilen sobre la líder
+            dx, dy = (cfg.get("seguidor_offset") or [0, 0])[:2]          # a la veta misma: al llegar, el hueco libre se elige por la cámara (con 5,4 la roca quedaba fuera de pantalla)
             while not run.stop.wait(1.0):
                 if not estacionado:
                     if not turno.adquirir():
@@ -1228,6 +1238,8 @@ class Bot:
                     finally:
                         turno.soltar()
                     continue
+                if fases.fase != ESPERA:
+                    fases.entrar(ESPERA)                     # esperar a la líder no es estar colgada (frenaba a los 3 min)
                 self.vigia.cambiando_canal = True            # estacionada en «Elegir Servidor» a propósito: que el vigía no la dé por caída
                 t = tablero.vigente()
                 if not t or t["id"] in vistas:

@@ -160,7 +160,34 @@ def buscar_roca_cerca(frame: np.ndarray, previsto: Tuple[int, int], radio: int =
     return mejor
 
 
+def cuerpos_en_pantalla(frame: np.ndarray) -> List[Tuple[float, float]]:
+    """Dónde están parados los personajes (mobs y jugadores). Además de las etiquetas «Lv NN» de `vista.detectar`,
+    cuenta cada título celeste («Caballeroso») suelto: con mucha gente encima de una veta los «Lv» se pisan y se funden
+    en uno (contaba 3 donde había 8), pero cada jugador sigue mostrando su título. Mi propio título no cuenta."""
+    v = vista.detectar(frame)
+    cuerpos = [e.cuerpo for e in (*v.mobs, *v.desconocidos)]
+    lo = np.array([max(0, c - 40) for c in vista.CELESTE_CLASE], np.uint8)
+    hi = np.array([min(255, c + 40) for c in vista.CELESTE_CLASE], np.uint8)
+    m = cv2.inRange(frame, lo, hi)
+    for x0, y0, x1, y1 in vista.HUD:
+        m[y0:y1, x0:x1] = 0
+    n, _, st, _ = cv2.connectedComponentsWithStats(cv2.dilate(m, np.ones((3, 7), np.uint8)))
+    propio = getattr(v, "propio", None)
+    for i in range(1, n):
+        x, y, w, h = (int(c) for c in st[i][:4])
+        if not (35 <= w <= 110 and 6 <= h <= 16):
+            continue
+        if propio is not None and abs(y - propio[1]) <= 6 and propio[0] - 5 <= x <= propio[0] + propio[2] + 40:
+            continue                                                    # «Caballeroso» al lado de mi «Lv»: soy yo
+        c = (x + w / 2, y + h / 2 + vista.CUERPO_BAJO_NOMBRE)
+        if all(math.hypot(c[0] - a, c[1] - b) > 25 for a, b in cuerpos):
+            cuerpos.append(c)
+    return cuerpos
+
+
 PREFIJO = 30                         # columnas de «Veta de » en el texto (iguales en todas las vetas «Veta de …»)
+UMBRAL_MOVIMIENTO = 18               # diferencia de gris entre cuadros que cuenta como «alguien se mueve»
+GENTE_TAPA = 3                       # con 3 se acepta un cartel ilegible: los nombres apilados se funden y cuentan de menos
 DIF_NOMBRE = 0.08                    # fracción de píxeles del texto que pueden diferir
 
 
@@ -230,7 +257,8 @@ class Minero:
                  veta_en_minimapa: Optional[Callable[[], Optional[bool]]] = None, giros_rescate: int = 4,
                  pulso: Optional[Callable[[str, float], None]] = None, servo_pulsos: int = 0, servo_px_ok: float = 60.0,
                  servo_pulso_seg: float = 0.25, servo_giro_seg: float = 0.12, max_huecos: int = 30, espera_hueco: float = 4.0, paso_hueco: float = 2.5, max_reubicar: int = 6,
-                 camara: Optional[Callable[[str, float], None]] = None, zoom_revision: bool = False):
+                 camara: Optional[Callable[[str, float], None]] = None, zoom_revision: bool = False,
+                 huecos_por_camara: bool = False, ocupada_roca: float = 0.35):
         self.capturar, self.mover, self.clic, self.dormir = capturar, mover, clic, dormir
         self.avisar, self.abortar = avisar, abortar
         self.espera, self.reintentos, self.espera_mob, self.max_esperas_mob = espera, reintentos, espera_mob, max_esperas_mob
@@ -252,6 +280,9 @@ class Minero:
         self.servo_pulso_seg, self.servo_giro_seg = servo_pulso_seg, servo_giro_seg
         self.max_duracion = max_duracion                      # tope de tiempo por veta (0 = sin tope)
         self.max_gente_roca, self.radio_gente_roca = max_gente_roca, radio_gente_roca
+        # Sin nombres en pantalla no hay etiquetas de jugadores: la gente se ve porque se MUEVE (el golpe del pico) y la roca
+        # y el piso no. Con `huecos_por_camara`, si más de `ocupada_roca` del anillo alrededor de la roca se mueve, se busca un hueco.
+        self.huecos_por_camara, self.ocupada_roca = huecos_por_camara, ocupada_roca
         self.camara, self.zoom_revision = camara, zoom_revision      # camara(tecla, segundos): R acerca, F aleja, G sube, T baja
         self.eventos = eventos                  # (nombre, datos): cada transición queda en el diario (eventos.csv)
         self.donde = donde                      # dónde debería verse la veta en pantalla (por posición y rumbo), si se sabe
@@ -497,7 +528,10 @@ class Minero:
         self.mover(*roca)                                       # mouse encima: aparece el nombre
         self._mouse = roca
         self.dormir(0.6)
-        nombre = leer_nombre(self.capturar(), roca)
+        marco = self.capturar()
+        nombre = leer_nombre(marco, roca)
+        if nombre is None and self._tapada_por_gente(marco, roca):
+            return roca, ""                                     # minar() ve la gente y busca dónde pararse (_entrar_al_hueco)
         self._sin_cartel = nombre is None
         if nombre is None:
             self.avisar(f"Pongo el mouse sobre la roca en {roca} y el cartel no es el de una veta: no mino.")
@@ -511,6 +545,23 @@ class Minero:
             self.avisar(f"Veta confirmada por el nombre: {nombre}.")
             self.ultimo_nombre = nombre
         return roca, ""
+
+    def _tapada_por_gente(self, frame: np.ndarray, roca: Tuple[int, int]) -> bool:
+        """Con varios jugadores encima de la roca sus nombres tapan el cartel y el mouse se posa sobre ellos: el cartel no
+        se lee aunque la veta esté. Si la rodean `GENTE_TAPA` o más y el minimapa la sigue viendo (o se ve el cartel
+        verde cerca), es la veta: no se descarta, se busca dónde pararse."""
+        if self.max_gente_roca <= 0:
+            return False
+        gente = self._gente_alrededor(frame, roca)
+        if gente < min(self.max_gente_roca, GENTE_TAPA):
+            return False
+        presente = self.veta_en_minimapa() if self.veta_en_minimapa is not None else None
+        if not presente and not self._veta_a_la_vista(frame, roca):
+            return False
+        self.avisar(f"El cartel no se lee: hay {gente} personajes encima de la roca {roca}, pero la veta está. Busco dónde pararme.")
+        self.evento("tapada_por_gente", n=gente, roca=roca)
+        self._caso("tapada_por_gente", gente=gente, roca=roca)
+        return True
 
     def _refrescar(self) -> Tuple[Optional[Tuple[int, int]], str]:
         """(posición actual de la roca, "") o (None, motivo): 'agotada', 'mob' o 'abortado'.
@@ -568,15 +619,52 @@ class Minero:
         self._caso("agotada")
         return None, "agotada"
 
+    def _mapa_movimiento(self, n: int = 8, cada: float = 0.25) -> Optional[np.ndarray]:
+        """Máscara (1 = ocupado) de lo que se movió en ~2 s con la cámara quieta: los que minan al lado no paran de
+        moverse. El propio personaje (centro), el chat y el minimapa no cuentan."""
+        if not self.huecos_por_camara:
+            return None
+        grises = []
+        for i in range(n):
+            f = self.capturar()
+            if f is None or f.ndim != 3:
+                return None
+            grises.append(cv2.GaussianBlur(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY), (5, 5), 0))
+            if i < n - 1:
+                self.dormir(cada)
+        mov = np.zeros_like(grises[0])
+        for a, b in zip(grises, grises[1:]):
+            mov = np.maximum(mov, cv2.absdiff(a, b))
+        m = (mov > UMBRAL_MOVIMIENTO).astype(np.uint8)
+        m = cv2.dilate(cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8)), np.ones((15, 15), np.uint8))
+        alto, ancho = m.shape[:2]
+        cv2.circle(m, (int(self.centro[0]), int(self.centro[1])), 35, 0, -1)
+        if alto >= 560 and ancho >= 780:
+            m[500:, :] = 0
+            m[:170, 655:] = 0
+        return m
+
+    @staticmethod
+    def _libre_en(mapa: Optional[np.ndarray], x: int, y: int, r: int = 8) -> bool:
+        return mapa is None or not mapa[max(0, y - r):y + r, max(0, x - r):x + r].any()
+
+    def _ocupacion(self, mapa: Optional[np.ndarray], roca: Tuple[int, int]) -> float:
+        """Fracción del anillo de picado alrededor de la roca donde hay alguien moviéndose."""
+        if mapa is None:
+            return 0.0
+        puntos = [(int(roca[0] + r * math.cos(k * math.pi / 12)), int(roca[1] + r * math.sin(k * math.pi / 12)))
+                  for r in (45, 60) for k in range(24)]
+        puntos = [p for p in puntos if 0 <= p[0] < mapa.shape[1] and 0 <= p[1] < mapa.shape[0]]
+        return sum(1 for x, y in puntos if not self._libre_en(mapa, x, y)) / max(1, len(puntos))
+
     def _gente_alrededor(self, frame: np.ndarray, roca: Tuple[int, int]) -> int:
         """Cuántos personajes (jugadores o mobs) hay pegados a la roca: si la rodean no hay lugar para entrar a picar."""
-        v = vista.detectar(frame)
-        return sum(1 for e in (*v.mobs, *v.desconocidos) if e.distancia(roca) <= self.radio_gente_roca)
+        return sum(1 for cx, cy in cuerpos_en_pantalla(frame) if math.hypot(cx - roca[0], cy - roca[1]) <= self.radio_gente_roca)
 
-    def _hueco_libre(self, frame: np.ndarray, roca: Tuple[int, int]) -> Optional[Tuple[int, int]]:
-        """Punto de pantalla vacío junto a la roca (a distancia de picado), el más cercano a mí; None si no hay."""
-        v = vista.detectar(frame)
-        cuerpos = [e.cuerpo for e in (*v.mobs, *v.desconocidos)]
+    def _hueco_libre(self, frame: np.ndarray, roca: Tuple[int, int], mapa: Optional[np.ndarray] = None) -> Optional[Tuple[int, int]]:
+        """Punto de pantalla vacío junto a la roca (a distancia de picado), el más cercano a mí; None si no hay.
+        `mapa` (de `_mapa_movimiento`) marca además a los que se mueven aunque no tengan nombre a la vista."""
+        cuerpos = cuerpos_en_pantalla(frame)
         alto, ancho = frame.shape[:2]
         mejor, mejor_d = None, 1e9
         for radio in (45, 65):
@@ -585,7 +673,7 @@ class Minero:
                 x, y = int(roca[0] + radio * math.cos(ang)), int(roca[1] + radio * math.sin(ang))
                 if not (30 <= x <= ancho - 30 and 60 <= y <= alto - 120):      # fuera de pantalla o sobre el HUD
                     continue
-                if any(math.hypot(x - cx, y - cy) < self.libre_px for cx, cy in cuerpos):
+                if any(math.hypot(x - cx, y - cy) < self.libre_px for cx, cy in cuerpos) or not self._libre_en(mapa, x, y):
                     continue
                 d = math.hypot(x - self.centro[0], y - self.centro[1])
                 if d < mejor_d:
@@ -600,7 +688,7 @@ class Minero:
         for intento in range(self.max_huecos):
             if self.abortar():
                 return None, "abortado"
-            hueco = self._hueco_libre(self.capturar(), roca)
+            hueco = self._hueco_libre(self.capturar(), roca, self._mapa_movimiento())
             if hueco is None:
                 self.avisar("Sin espacio libre junto a la roca: espero a que se abra uno.")
                 self.evento("hueco", ok=False, n=intento + 1)
@@ -614,8 +702,11 @@ class Minero:
             if nueva is None:
                 return None, motivo
             roca = nueva
-            if self._hueco_libre(self.capturar(), roca) is not None or self._gente_alrededor(self.capturar(), roca) < self.max_gente_roca:
+            mapa = self._mapa_movimiento()
+            if self._ocupacion(mapa, roca) < self.ocupada_roca and self._gente_alrededor(self.capturar(), roca) < self.max_gente_roca:
                 return roca, "ok"
+            if self._hueco_libre(self.capturar(), roca, mapa) is None:
+                return roca, "ok"                        # no hay otro lugar mejor: se mina desde acá
         return roca, "ok"
 
     def _revisar_de_cerca(self) -> None:
@@ -670,13 +761,15 @@ class Minero:
             crecio = chat.crecio(anterior, frame)
             # con el chat lleno la línea nueva cae en la misma fila que la anterior: «falló» a la vista y texto que crece = falló
             conocido = chat.nuevo(frame, self.nombre_fallo, marca_f) or (crecio and bool(chat.buscar(frame, self.nombre_fallo)))
-            if conocido or crecio:
-                ruta = ""
-                if not conocido and self.guardar_desconocido:
-                    ruta = self.guardar_desconocido(chat.recorte(frame))
-                self.avisar(f"La minería no dio mineral ({transcurrido:g} s)"
-                            f"{f': texto nuevo guardado en {ruta}' if ruta else ''}.")
+            if conocido:
+                self.avisar(f"La minería no dio mineral ({transcurrido:g} s).")
                 return "fallo"
+            if crecio:
+                # Otra línea en el chat («X está online», el grupo, un evento): no es el resultado. Se guarda para
+                # revisarla y se sigue esperando (antes contaba como falla y cortaba el minado).
+                ruta = self.guardar_desconocido(chat.recorte(frame)) if self.guardar_desconocido else ""
+                self.avisar(f"Texto nuevo en el chat que no es de minería ({transcurrido:g} s){f': guardado en {ruta}' if ruta else ''}; sigo esperando.")
+                self.evento("chat_ajeno", t=transcurrido)
             if transcurrido <= 40:
                 self.evento("anim", t=transcurrido, mov=round(self._animacion(anterior, frame), 4))
             anterior = frame
@@ -701,9 +794,10 @@ class Minero:
             return motivo
         clics, resultado, recogidos, sin_confirmar, confirmado, reubicado, nadas = 0, None, 0, 0, False, 0, 0
         gente = self._gente_alrededor(self.capturar(), roca)
-        self.evento("gente_alrededor", n=gente)
-        if self.max_gente_roca > 0 and gente >= self.max_gente_roca:
-            self.avisar(f"Hay {gente} personajes pegados a la roca: busco un hueco para entrar.")
+        ocupada = self._ocupacion(self._mapa_movimiento(), roca)
+        self.evento("gente_alrededor", n=gente, ocupada=round(ocupada, 2))
+        if (self.max_gente_roca > 0 and gente >= self.max_gente_roca) or (self.huecos_por_camara and ocupada >= self.ocupada_roca):
+            self.avisar(f"Hay {gente} personajes con nombre y {ocupada:.0%} del contorno de la roca en movimiento: busco un hueco para entrar.")
             self._caso("roca_rodeada", gente=gente)
             roca, motivo = self._entrar_al_hueco(roca)
             if roca is None:

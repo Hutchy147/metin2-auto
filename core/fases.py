@@ -6,9 +6,10 @@ import time
 from typing import Callable, Dict, Optional
 
 LEER, CAMINAR, MINAR, CANAL, BASE = "leer", "caminar", "minar", "canal", "base"
+ESPERA = "espera"                                    # la seguidora estacionada esperando a la líder: sin tope
 
 # Topes por defecto (s). «caminar» > 2 × tiempo_max (90 s con reintento); «minar» ≥ la vida máxima de una veta (15 min).
-DEADLINES = {LEER: 90.0, CAMINAR: 200.0, MINAR: 1000.0, CANAL: 150.0, BASE: 200.0}
+DEADLINES = {LEER: 90.0, CAMINAR: 200.0, MINAR: 1000.0, CANAL: 150.0, BASE: 200.0, ESPERA: 0.0}
 
 
 class Fases:
