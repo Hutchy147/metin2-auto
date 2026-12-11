@@ -605,6 +605,14 @@ class Camino:
         finally:
             self.margen_atajo = 3.0
 
+    def recto(self, destino: Punto, tolerancia: float = 3.0, tiempo_max: float = 25.0) -> str:
+        """Camina derecho a `destino` sin planificar ni respetar zonas: para un paso angosto ya conocido (la escalera del
+        acantilado), que el plan con márgenes da por cerrado y rodea por cientos de unidades."""
+        try:
+            return self._ir_humano([destino], tolerancia, tiempo_max, permitir_zona=True)
+        finally:
+            self.soltar_todo()
+
     def _salir_de_zona(self, pos: Punto) -> bool:
         """Sale de una zona prohibida por el camino más corto al exterior (gira con Q/E y camina con la W)."""
         for radio in (3.0, 5.0, 8.0, 12.0, 18.0, 26.0):

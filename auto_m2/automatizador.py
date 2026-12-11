@@ -821,14 +821,13 @@ class Bot:
             else:                                              # acantilado por el oeste y se trababa contra él (11/12)
                 return True
             avisar(f"Para {que} uso la escalera: paso por {tuple(pasos[0])} y después por {tuple(pasos[1])}.")
-            r = "llego"
-            for paso in pasos:
-                r = camino.ir_a((float(paso[0]), float(paso[1])), tolerancia=4.0, tiempo_max=float(cfg.get("tiempo_max", 90)))
-                if r in ("trabado", "timeout"):
-                    camino.liberar()
-                    r = camino.ir_a((float(paso[0]), float(paso[1])), tolerancia=4.0, tiempo_max=float(cfg.get("tiempo_max", 90)))
-                if r != "llego":
-                    break
+            entrada, salida = pasos
+            r = camino.ir_a((float(entrada[0]), float(entrada[1])), tolerancia=4.0, tiempo_max=float(cfg.get("tiempo_max", 90)))
+            if r in ("trabado", "timeout"):
+                camino.liberar()
+                r = camino.ir_a((float(entrada[0]), float(entrada[1])), tolerancia=4.0, tiempo_max=float(cfg.get("tiempo_max", 90)))
+            if r == "llego":                                   # la escalera en sí, derecho: el plan la da por cerrada
+                r = camino.recto((float(salida[0]), float(salida[1])), tolerancia=4.0)
             avisar(f"Resultado de {que} por la escalera: {r}")
             return r == "llego"
 

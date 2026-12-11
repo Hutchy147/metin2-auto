@@ -691,3 +691,11 @@ def test_caminando_deja_el_turno_al_otro_cliente_sin_teclas_apretadas_y_llega():
     assert c.calibrar()
     assert c.ir_a((180, 760)) == "llego"
     assert cedidas and all(not t for t in cedidas)
+
+
+def test_recto_camina_derecho_sin_planificar_y_suelta_las_teclas():
+    m = Mundo(rumbo=0)
+    c = _viajero(m, None, (100, 800))
+    c.planificar = lambda a, b, **k: (_ for _ in ()).throw(AssertionError("recto no planifica"))
+    assert c.recto((100, 760)) == "llego"
+    assert math.hypot(m.pos[0] - 100, m.pos[1] - 760) <= 6 and not m.teclas
