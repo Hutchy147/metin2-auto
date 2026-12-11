@@ -1666,7 +1666,7 @@ class Bot:
                     puntajes = {k: round(float(_p(f, k)), 2) for k in ("mundo", "menu", "servidores", "personajes", "lleno")}
                     avisar(f"Cambio de canal fallido (CH{n}): {cambiador.motivo} Puntajes de pantalla: {puntajes}.")
                     if self._diario_actual is not None:
-                        self._diario_actual.caso("canal_fallo", f, canal=n, motivo=str(cambiador.motivo), **puntajes)
+                        self._diario_actual.caso("canal_fallo", f, canal=n, razon=str(cambiador.motivo), **puntajes)
                 except Exception:
                     log.exception("No pude guardar el caso del canal fallido")
         finally:
