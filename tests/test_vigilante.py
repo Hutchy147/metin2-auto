@@ -86,3 +86,51 @@ def test_descartar_saca_la_nota_y_no_se_vuelve_a_anotar_hasta_que_vence_la_lista
     assert v.mejor(6.0) is None
     v.anotar("Veta de Lágrima de Cielo", 85, 821, 70.0)        # la negra venció
     assert v.mejor(71.0) is not None
+
+
+def _vuelta_vacia(v, ahora=100.0):
+    """Recorre los 6 canales sin ver ninguna veta y devuelve lo que contesta en el último."""
+    for _ in range(5):
+        c = v.proximo(ahora, hay_vetas=False)
+        assert c is not None
+        v.llego(c, ahora)
+    return v.proximo(ahora, hay_vetas=False)
+
+
+def test_vuelta_sin_ninguna_veta_espera_en_el_canal_la_oleada():
+    from core.vigilante import ESPERAR
+    v = _v()
+    v.esperar_oleada = lambda ahora: ahora + 600
+    assert _vuelta_vacia(v) is None and v.fase == ESPERAR
+    assert v.proximo(300.0, hay_vetas=False) is None             # sigue esperando: no da vueltas cada 40 s
+    c = v.proximo(310.0, hay_vetas=True)                         # salió una veta en el minimapa: empezó la oleada
+    assert c is not None and v.fase == BUSCAR
+
+
+def test_si_no_sale_nada_hasta_la_hora_estimada_da_una_vuelta_igual():
+    v = _v()
+    v.esperar_oleada = lambda ahora: ahora + 600
+    _vuelta_vacia(v)
+    assert v.proximo(701.0, hay_vetas=False) is not None and v.fase == BUSCAR
+
+
+def test_con_vetas_que_no_sirven_en_la_vuelta_no_espera():
+    """Cristal o amatista a la vista: la oleada está en curso y la lágrima puede salir en cualquier momento."""
+    v = _v()
+    v.esperar_oleada = lambda ahora: ahora + 600
+    for _ in range(5):
+        c = v.proximo(100.0, hay_vetas=True)
+        v.llego(c, 100.0)
+    assert v.proximo(100.0, hay_vetas=False) is not None
+
+
+def test_inicios_de_oleada_y_fin_de_espera():
+    from core.visitas import fin_de_espera, inicios_de_oleada
+    hora = 1_800_000_000.0 - (1_800_000_000.0 % 3600)
+    filas = [{"salida_ts": hora + 41 * 60 - 60 * (8 - k), "n_vetas": "0"} for k in range(8)]   # 8 visitas vacías
+    filas.append({"salida_ts": hora + 41 * 60, "n_vetas": "1"})                                # y vuelven a los :41
+    inicios = inicios_de_oleada(filas)
+    assert inicios == [hora + 41 * 60]
+    ahora = hora + 3600 + 25 * 60                                  # vuelta vacía a los :25 de la hora siguiente
+    assert fin_de_espera(ahora, inicios) == hora + 3600 + 51 * 60 # oleada a los :41 + 10 min de margen
+    assert fin_de_espera(ahora, []) == ahora + 20 * 60             # sin datos: 20 min

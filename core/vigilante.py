@@ -8,11 +8,11 @@ todo lo que sirva; terminada la cosecha se empieza otra vuelta.
 Este módulo no toca el juego: devuelve a qué canal ir. Lo conecta el bucle del radar."""
 import time
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from core.radar import VALORES, valor_de
 
-BUSCAR, COSECHAR = "buscar", "cosechar"
+BUSCAR, COSECHAR, ESPERAR = "buscar", "cosechar", "esperar"
 
 
 @dataclass
@@ -37,6 +37,11 @@ class Vigilante:
         self.vistos: set = set()
         self.fallados: set = set()
         self.negras: List[Tuple[int, int, int, float]] = []       # (canal, x, y, vence): vetas que ya no estaban
+        # Las vetas salen en oleadas (todos los canales a la vez, cada ~60 min; 11/12). Tras una vuelta sin ninguna veta
+        # se espera en el canal mirando el minimapa: apenas aparece una se sigue buscando (Mateo, 11/12).
+        self.esperar_oleada: Optional[Callable[[float], float]] = None    # ahora -> hasta cuándo esperar como mucho
+        self.vuelta_con_vetas = False
+        self.espera_hasta = 0.0
 
     # -- valores -----------------------------------------------------------------------------
 
@@ -101,14 +106,22 @@ class Vigilante:
                 return c
         return None
 
-    def proximo(self, ahora: float) -> Optional[int]:
-        """Se llama cuando el canal actual ya no da trabajo (lectura lista, nada pendiente).
-        Devuelve el canal al que ir, o None si hay que quedarse (cosechando)."""
+    def proximo(self, ahora: float, hay_vetas: bool = True) -> Optional[int]:
+        """Se llama cuando el canal actual ya no da trabajo (lectura lista, nada pendiente). `hay_vetas`: si en el
+        minimapa de este canal se ve alguna veta, sirva o no. Devuelve el canal al que ir, o None si hay que quedarse
+        (cosechando, o esperando la próxima oleada)."""
         if self.canal is None:
             self.vistos = set()
             return self._siguiente(None)
+        if self.fase == ESPERAR:
+            if not hay_vetas and ahora < self.espera_hasta:
+                return None
+            self.fase, self.vistos, self.fallados, self.vuelta_con_vetas = BUSCAR, {self.canal}, set(), hay_vetas
+            return self._siguiente(self.canal)
+        if hay_vetas:
+            self.vuelta_con_vetas = True
         if self.fase == COSECHAR:                      # terminó la cosecha: otra vuelta desde acá
-            self.fase, self.vistos, self.fallados = BUSCAR, {self.canal}, set()
+            self.fase, self.vistos, self.fallados, self.vuelta_con_vetas = BUSCAR, {self.canal}, set(), False
             return self._siguiente(self.canal)
         self.vistos.add(self.canal)
         sig = self._siguiente(self.canal)
@@ -118,5 +131,8 @@ class Vigilante:
         if m is not None:
             self.fase = COSECHAR
             return None if m[0] == self.canal else m[0]
-        self.vistos, self.fallados = {self.canal}, set()
+        if not self.vuelta_con_vetas and self.esperar_oleada is not None:   # vuelta entera sin ninguna veta: entre oleadas
+            self.fase, self.espera_hasta = ESPERAR, self.esperar_oleada(ahora)
+            return None
+        self.vistos, self.fallados, self.vuelta_con_vetas = {self.canal}, set(), False
         return self._siguiente(self.canal)

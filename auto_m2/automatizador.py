@@ -1077,10 +1077,23 @@ class Bot:
         vig = None
         if cfg.get("vigilante", False):
             from core import canal as canal_mod, vista
-            from core.vigilante import BUSCAR, COSECHAR, Vigilante
+            from core.vigilante import BUSCAR, COSECHAR, ESPERAR, Vigilante
             vig = Vigilante(tuple(cfg.get("canales", (1, 2, 3, 4, 5, 6))), float(cfg.get("vencen_min", 15)) * 60,
                             float(cfg.get("lectura_s", 14)), cfg.get("prioridad") if isinstance(cfg.get("prioridad"), dict) else None)
             vig.lectura_vacia = float(cfg.get("lectura_vacia_s", vig.lectura_vacia))
+            if cfg.get("esperar_oleada", True):
+                def _hasta_la_oleada(ahora: float) -> float:
+                    import csv
+                    from core.visitas import fin_de_espera, inicios_de_oleada
+                    ruta = os.path.join(BASE_DIR, "vetas", "visitas.csv")
+                    try:
+                        with open(ruta, encoding="utf-8") as f:
+                            inicios = inicios_de_oleada(csv.DictReader(f))
+                    except OSError:
+                        inicios = []
+                    return fin_de_espera(ahora, inicios, float(cfg.get("oleada_margen_min", 10)) * 60,
+                                         float(cfg.get("oleada_sin_datos_min", 20)) * 60)
+                vig.esperar_oleada = _hasta_la_oleada
             actual = canal_mod.leer_canal(cap.capture())
             if actual:
                 vig.llego(actual, time.time())
@@ -1094,7 +1107,7 @@ class Bot:
 
         def vigilar() -> None:
             """Mientras se busca solo se camina a la lágrima: el resto se anota (core/vigilante.py)."""
-            if vig.fase == BUSCAR:
+            if vig.fase in (BUSCAR, ESPERAR):              # esperando la oleada también: solo la lágrima se camina
                 for v in list(radar.pendientes):
                     if v.nombre == "(nombre nuevo)" and not getattr(v, "avisada", False):
                         v.avisada = True                       # excepción (Mateo, 11/12): una mascota parada sobre la lágrima
@@ -1183,13 +1196,25 @@ class Bot:
                 return
             if not game_focused():
                 return
-            destino = vig.proximo(ahora)
+            esperaba = vig.fase == ESPERAR
+            destino = vig.proximo(ahora, bool(radar.registro.vetas))
+            if destino is not None or (vig.fase == ESPERAR and not esperaba):
+                registrar_visita()                      # una fila por canal leído (no una por ciclo mientras espera)
             if destino is None:
                 if vig.fase == COSECHAR:
                     avisar(f"Cosecho lo que hay en el CH{vig.canal}.")
                     reponer_pendientes()
+                elif vig.fase == ESPERAR:
+                    hito("esperando la oleada")         # esperar no es estar trabada
+                    if not esperaba:
+                        fases.entrar(ESPERA)
+                        avisar(f"Vuelta entera sin ninguna veta: estamos entre oleadas. Espero en el CH{vig.canal} mirando "
+                               f"el minimapa hasta que salga una (como mucho hasta las {time.strftime('%H:%M', time.localtime(vig.espera_hasta))}).")
                 return
-            registrar_visita()
+            if esperaba:
+                fases.entrar(LEER)
+                avisar("Salió una veta en el minimapa: empezó la oleada, sigo buscando." if radar.registro.vetas
+                       else "Se pasó la hora estimada de la oleada sin vetas acá: doy una vuelta igual.")
             fases.entrar(CANAL)
             for intento in range(3):
                 avisar(f"Vigilante: {'cosecha en' if vig.fase == COSECHAR else 'sigo buscando en'} el CH{destino}.")
