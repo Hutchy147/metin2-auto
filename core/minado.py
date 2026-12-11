@@ -687,10 +687,14 @@ class Minero:
     def _entrar_al_hueco(self, roca: Tuple[int, int]) -> Tuple[Optional[Tuple[int, int]], str]:
         """La roca está rodeada: camina a un espacio vacío pegado a ella y la vuelve a ubicar. No abandona la veta:
         si todavía no hay hueco, espera y mira de nuevo."""
+        previo: Optional[Tuple[int, int]] = None
         for intento in range(self.max_huecos):
             if self.abortar():
                 return None, "abortado"
             hueco = self._hueco_libre(self.capturar(), roca, self._mapa_movimiento())
+            if hueco is not None and previo is not None and abs(hueco[0] - previo[0]) + abs(hueco[1] - previo[1]) <= 30:
+                self.avisar("El hueco que elijo es donde ya estoy: mino desde acá.")
+                return roca, "ok"                        # lo que se mueve al lado es el propio personaje (o su mascota)
             if hueco is None:
                 self.avisar("Sin espacio libre junto a la roca: espero a que se abra uno.")
                 self.evento("hueco", ok=False, n=intento + 1)
@@ -700,6 +704,7 @@ class Minero:
             self.evento("hueco", ok=True, punto=hueco, n=intento + 1)
             self.clic(*hueco)
             self.dormir(self.paso_hueco)
+            previo = hueco
             nueva, motivo = self._apuntar()
             if nueva is None:
                 return None, motivo

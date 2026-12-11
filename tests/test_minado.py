@@ -696,3 +696,18 @@ def test_sin_huecos_por_camara_no_saca_capturas_de_mas():
 
     m = Minero(capturar, lambda x, y: None, lambda x, y: None, lambda s: None)
     assert m._mapa_movimiento() is None and llamadas[0] == 0
+
+
+def test_si_el_hueco_es_donde_ya_estoy_mina_desde_ahi():
+    """Lo que se mueve junto a la roca puede ser el propio personaje: no da vueltas eligiendo el mismo lugar."""
+    m = Minero(lambda: np.zeros((600, 800, 3), np.uint8), lambda x, y: None, lambda x, y: None, lambda s: None,
+               huecos_por_camara=True, max_huecos=30)
+    clics = []
+    m.clic = lambda x, y: clics.append((x, y))
+    m.dormir = lambda s: None
+    m._mapa_movimiento = lambda: None
+    m._hueco_libre = lambda f, roca, mapa: (398, 309)
+    m._apuntar = lambda: ((398, 264), "")
+    m._ocupacion = lambda mapa, roca: 0.9
+    roca, motivo = m._entrar_al_hueco((398, 264))
+    assert motivo == "ok" and roca == (398, 264) and len(clics) == 1
