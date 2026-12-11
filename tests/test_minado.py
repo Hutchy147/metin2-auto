@@ -711,3 +711,32 @@ def test_si_el_hueco_es_donde_ya_estoy_mina_desde_ahi():
     m._ocupacion = lambda mapa, roca: 0.9
     roca, motivo = m._entrar_al_hueco((398, 264))
     assert motivo == "ok" and roca == (398, 264) and len(clics) == 1
+
+
+def _piso_claro():
+    rng = np.random.default_rng(0)
+    f = np.clip(rng.normal(150, 12, (600, 800, 3)), 0, 255).astype(np.uint8)
+    f[::23, :] = 105                                           # grietas finas del piso: no son gente
+    return f
+
+
+def test_mascara_cuerpos_ve_a_alguien_quieto_y_no_las_grietas():
+    from core.minado import mascara_cuerpos
+    f = _piso_claro()
+    f[250:280, 270:290] = 45                                    # un jugador parado (oscuro sobre la piedra clara)
+    m = mascara_cuerpos(f)
+    assert m[265, 280] == 1
+    assert m[23 * 10, 600] == 0                                 # grieta horizontal lejos del jugador
+
+
+def test_gente_quieta_junto_a_la_roca_ocupa_el_contorno_sin_moverse():
+    """Con los nombres apagados y sin movimiento, el que está parado al lado de la roca igual cuenta (11/12)."""
+    f = _piso_claro()
+    roca = (330, 260)
+    f[250:280, 277:295] = 45                                    # quieto a la izquierda de la roca, a ~45 px
+    m = Minero(lambda: f, lambda x, y: None, lambda x, y: None, lambda s: None, huecos_por_camara=True)
+    m.dormir = lambda s: None
+    mapa = m._mapa_movimiento()
+    assert m._ocupacion(mapa, roca) > 0.05
+    h = m._hueco_libre(f, roca, mapa)
+    assert h is not None and h[0] > 300                         # el hueco queda lejos del que está parado

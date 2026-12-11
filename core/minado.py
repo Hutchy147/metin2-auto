@@ -185,6 +185,35 @@ def cuerpos_en_pantalla(frame: np.ndarray) -> List[Tuple[float, float]]:
     return cuerpos
 
 
+OSCURO_CUERPO = 45                   # cuánto más oscuro que el piso de alrededor tiene que ser un píxel para ser «cuerpo»
+AREA_CUERPO = (200, 3000)            # px de una mancha con tamaño de personaje (más chico: grietas; más grande: sombras de edificios)
+
+
+def mascara_cuerpos(frame: np.ndarray) -> Optional[np.ndarray]:
+    """Máscara (1 = ocupado) de los personajes por su forma, quietos o no y sin depender de los nombres (van apagados).
+    El piso del templo es piedra clara: un jugador o una mascota es una mancha bastante más oscura que el piso que
+    la rodea. Las grietas del piso son finas y se van con la apertura. Sin HUD, chat ni minimapa (11/12)."""
+    if frame is None or frame.ndim != 3:
+        return None
+    g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    d = cv2.subtract(cv2.medianBlur(g, 41), g)
+    m = (d > OSCURO_CUERPO).astype(np.uint8)
+    m = cv2.dilate(cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((4, 4), np.uint8)), np.ones((9, 9), np.uint8))
+    alto, ancho = m.shape[:2]
+    if alto >= 560 and ancho >= 780:
+        m[500:, :] = 0
+        m[:185, 600:] = 0
+        m[:140, :130] = 0
+        m[440:, 740:] = 0
+    n, etiquetas, st, _ = cv2.connectedComponentsWithStats(m)
+    salida = np.zeros_like(m)
+    for i in range(1, n):
+        x, y, w, h, area = (int(v) for v in st[i])
+        if AREA_CUERPO[0] <= area <= AREA_CUERPO[1] and w <= 90 and h <= 110:
+            salida[etiquetas == i] = 1
+    return salida
+
+
 PREFIJO = 30                         # columnas de «Veta de » en el texto (iguales en todas las vetas «Veta de …»)
 UMBRAL_MOVIMIENTO = 18               # diferencia de gris entre cuadros que cuenta como «alguien se mueve»
 GENTE_TAPA = 3                       # con 3 se acepta un cartel ilegible: los nombres apilados se funden y cuentan de menos
@@ -639,6 +668,9 @@ class Minero:
             mov = np.maximum(mov, cv2.absdiff(a, b))
         m = (mov > UMBRAL_MOVIMIENTO).astype(np.uint8)
         m = cv2.dilate(cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8)), np.ones((15, 15), np.uint8))
+        quietos = mascara_cuerpos(f)                      # los que están parados sin picar no se mueven: se ven por la forma
+        if quietos is not None and quietos.shape == m.shape:
+            m = np.maximum(m, quietos)
         alto, ancho = m.shape[:2]
         cv2.circle(m, (int(self.centro[0]), int(self.centro[1])), 35, 0, -1)
         if alto >= 560 and ancho >= 780:
@@ -809,7 +841,7 @@ class Minero:
         ocupada = self._ocupacion(self._mapa_movimiento(), roca)
         self.evento("gente_alrededor", n=gente, ocupada=round(ocupada, 2))
         if (self.max_gente_roca > 0 and gente >= self.max_gente_roca) or (self.huecos_por_camara and ocupada >= self.ocupada_roca):
-            self.avisar(f"Hay {gente} personajes con nombre y {ocupada:.0%} del contorno de la roca en movimiento: busco un hueco para entrar.")
+            self.avisar(f"Hay {ocupada:.0%} del contorno de la roca ocupado (gente quieta o picando): busco un hueco para entrar.")
             self._caso("roca_rodeada", gente=gente)
             roca, motivo = self._entrar_al_hueco(roca)
             if roca is None:
