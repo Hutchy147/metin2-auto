@@ -99,9 +99,12 @@ class Turno:
             if tenia:
                 self.adquirir()
 
-    def ceder(self, pausa: float = 0.5) -> None:
-        """Si otra instancia espera, le deja el turno un momento. Llamar solo sin teclas apretadas."""
+    def ceder(self, pausa: float = 0.5) -> bool:
+        """Si otra instancia espera, le deja el turno un momento. Llamar solo sin teclas apretadas.
+        True si de verdad lo cedió: el otro pudo mover el mouse y hay que volver a ponerlo donde estaba."""
         if self._tengo and self._otro_espera():
             self.soltar()
             time.sleep(pausa)
             self.adquirir()
+            return True
+        return False

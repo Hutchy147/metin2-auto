@@ -34,4 +34,4 @@ def test_libre_suelta_y_recupera(tmp_path):
 
 def test_inactivo_no_bloquea(tmp_path):
     t = Turno("a", str(tmp_path), activo=False)
-    assert t.adquirir() and t.ceder() is None
+    assert t.adquirir() and t.ceder() is False

@@ -1114,7 +1114,16 @@ class Bot:
         turno = _TURNO = Turno(PERFIL or "unico", str(Path(BASE_DIR) / "control" / "turno"), hwnd=game_hwnd,
                                activo=os.getenv("M2_VENTANA_N", "").strip().isdigit(), abortar=run.stop.is_set)
         if turno.activo:
-            camino.ceder = turno.ceder                  # caminando no se retiene el turno: el otro cliente puede hacer su clic de minado
+            def ceder_y_volver() -> None:
+                """Caminando no se retiene el turno: el otro cliente puede hacer su clic. Pero su clic se lleva el mouse
+                (es uno solo) y la posición se lee con el mouse sobre la flecha del minimapa: al recuperar el turno se
+                vuelve a la flecha. Sin esto, A daba «sin_posicion» cuando B se estacionaba mientras ella caminaba (11/12)."""
+                if turno.ceder():
+                    casa = rev.a_pantalla(*CURSOR_CASA)
+                    if casa:
+                        mover(*casa)
+                        run.stop.wait(0.3)
+            camino.ceder = ceder_y_volver
         turno.adquirir()                                # el turno desde el arranque: lo de antes del bucle también usa mouse y teclado
         from core.tablero import Tablero
         rol = str(cfg.get("rol", "")).lower()           # "lider": busca y anota la veta · "seguidor": espera en la selección y va a ella
