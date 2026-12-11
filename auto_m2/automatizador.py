@@ -130,6 +130,13 @@ def soltar_todo() -> None:
 _TURNO = None   # core.turno.Turno de esta instancia (solo con M2_VENTANA_N)
 
 
+def foco_para_guardia() -> bool:
+    """Para el guardia: con varios clientes, no tener el foco es lo normal mientras otra instancia usa su turno."""
+    if _TURNO is not None and _TURNO.activo and not _TURNO.tengo:
+        return True
+    return game_focused()
+
+
 def game_focused() -> bool:
     if not GAME_WINDOW:
         return True
@@ -1062,6 +1069,7 @@ class Bot:
         from core.turno import Turno
         turno = _TURNO = Turno(PERFIL or "unico", str(Path(BASE_DIR) / "control" / "turno"), hwnd=game_hwnd,
                                activo=os.getenv("M2_VENTANA_N", "").strip().isdigit(), abortar=run.stop.is_set)
+        turno.adquirir()                                # el turno desde el arranque: lo de antes del bucle también usa mouse y teclado
 
         def vigia_de_fases() -> None:
             """Hilo aparte: si una fase pasa de su tope, suelta las teclas y avisa; a la 2.ª vez seguida, frena."""
@@ -1802,7 +1810,7 @@ def main() -> None:
     if cfg_guardia.get("activo", True):
         panico = str(cfg_guardia.get("tecla_panico", PANICO_HOTKEY)).lower()
         keyboard.add_hotkey(panico, bot.panico)
-        guardia = Guardia(activo=lambda: bot.active_id, es_radar=lambda i: MODES[i].radar or MODES[i].pesca, foco=game_focused,
+        guardia = Guardia(activo=lambda: bot.active_id, es_radar=lambda i: MODES[i].radar or MODES[i].pesca, foco=foco_para_guardia,
                           apretadas=apretadas, soltar=soltar_todo, parar=bot.parar,
                           periodo=float(cfg_guardia.get("periodo", 0.5)), lecturas=int(cfg_guardia.get("lecturas", 2)),
                           gracia=float(cfg_guardia.get("gracia", 10.0)))
