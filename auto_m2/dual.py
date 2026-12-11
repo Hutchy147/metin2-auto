@@ -103,7 +103,11 @@ def _grabadora():
     if not cfg.get("grabar", True):
         return None
     from core.obs import Grabadora
-    return Grabadora(cfg.get("carpeta"), cfg.get("escena", "metin2"), avisar=_decir)   # la escena que captura el monitor de los clientes
+
+    def ventanas():
+        return [dict(perfil=perfil, **(windows.client_rect(windows.find_window("METIN2", n)) or {}))
+                for perfil, n in INSTANCIAS]
+    return Grabadora(cfg.get("carpeta"), cfg.get("escena", "metin2"), avisar=_decir, ventanas=ventanas)   # la escena que captura el monitor de los clientes
 
 
 def main() -> None:

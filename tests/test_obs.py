@@ -79,3 +79,15 @@ def test_espera_que_obs_cierre_el_archivo_antes_de_devolver_la_carpeta(tmp_path)
     g.empezar()
     g.parar()
     assert obs.dir == "C:/otro/proyecto"
+
+
+def test_guarda_al_lado_del_video_donde_estaba_cada_cliente(tmp_path):
+    import json
+    obs = _ObsFalso()
+    obs.stop_record = lambda: N(output_path=str(tmp_path / "v.mp4"))
+    g = Grabadora(str(tmp_path), avisar=lambda s: None, cliente=obs,
+                  ventanas=lambda: [{"perfil": "a", "left": 2, "top": 31, "width": 800, "height": 600}])
+    g.empezar()
+    ruta = g.parar()
+    datos = json.loads((tmp_path / "v.mp4.ventanas.json").read_text(encoding="utf-8"))
+    assert ruta.endswith("v.mp4") and datos["clientes"][0]["left"] == 2

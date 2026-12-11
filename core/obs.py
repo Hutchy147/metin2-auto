@@ -20,12 +20,14 @@ def _config_websocket() -> dict:
 
 class Grabadora:
     def __init__(self, carpeta: Optional[str] = None, escena: Optional[str] = None,
-                 avisar: Callable[[str], None] = print, cliente=None) -> None:
+                 avisar: Callable[[str], None] = print, cliente=None,
+                 ventanas: Optional[Callable[[], list]] = None) -> None:
         self.carpeta = carpeta or str(Path.home() / "Videos" / "Metin2")
         self.escena, self.avisar, self.cliente = escena, avisar, cliente
         self._carpeta_previa: Optional[str] = None
         self._escena_previa: Optional[str] = None
         self.grabando = False
+        self.ventanas, self._ventanas = ventanas, None     # dónde estaba cada cliente: se guarda al lado del video
 
     def _conectar(self):
         if self.cliente is None:
@@ -52,6 +54,11 @@ class Grabadora:
                         self._escena_previa = previa
                     except Exception:
                         self.avisar(f"⚠️ OBS no tiene la escena «{self.escena}»: grabo la que está ({previa}).")
+            if self.ventanas:
+                try:
+                    self._ventanas = self.ventanas()
+                except Exception:
+                    self._ventanas = None
             c.start_record()
             self.grabando = True
             self.avisar(f"OBS: grabando en {self.carpeta}.")
@@ -69,6 +76,14 @@ class Grabadora:
             c = self._conectar()
             ruta = getattr(c.stop_record(), "output_path", None)
             self.avisar(f"OBS: grabación guardada{' en ' + ruta if ruta else ''}.")
+            if ruta and self._ventanas:                # para recortar cada cliente del video sin adivinar posiciones
+                try:
+                    Path(ruta + ".ventanas.json").write_text(json.dumps(
+                        {"clientes": self._ventanas, "nota": "área cliente en coordenadas de pantalla; la escena "
+                         "«metin2» graba el monitor principal, que arranca en (0, 0)"}, ensure_ascii=False, indent=1),
+                        encoding="utf-8")
+                except OSError:
+                    pass
             hasta = time.monotonic() + espera          # mientras cierra el archivo, OBS no deja cambiar la carpeta (error 500)
             while time.monotonic() < hasta and c.get_record_status().output_active:
                 time.sleep(0.2)
