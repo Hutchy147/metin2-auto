@@ -820,8 +820,13 @@ class Bot:
                 pasos, que = [pie, cabeza], "subir"            # primero al PIE: directo a la cabeza el plan rodeaba el
             else:                                              # acantilado por el oeste y se trababa contra él (11/12)
                 return True
-            avisar(f"Para {que} uso la escalera: paso por {tuple(pasos[0])} y después por {tuple(pasos[1])}.")
             entrada, salida = pasos
+            if abs(aqui[0] - pie[0]) <= 8 and min(pie[1], cabeza[1]) - 2 <= aqui[1] <= max(pie[1], cabeza[1]) + 2:
+                avisar(f"Ya estoy sobre la escalera en {tuple(aqui)}: voy derecho a {tuple(salida)}.")   # volver al pie choca con la baranda (11/12)
+                r = camino.recto((float(salida[0]), float(salida[1])), tolerancia=4.0)
+                avisar(f"Resultado de {que} por la escalera: {r}")
+                return r == "llego"
+            avisar(f"Para {que} uso la escalera: paso por {tuple(pasos[0])} y después por {tuple(pasos[1])}.")
             r = camino.ir_a((float(entrada[0]), float(entrada[1])), tolerancia=4.0, tiempo_max=float(cfg.get("tiempo_max", 90)))
             if r in ("trabado", "timeout"):
                 camino.liberar()
