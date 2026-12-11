@@ -164,3 +164,17 @@ def test_detener_autocaza_hace_k_y_clic_en_detener():
 def test_detener_autocaza_falla_si_no_aparece_la_ventana():
     r, v, b, clics = armar({}, [SIN_MENU])
     assert r.detener_autocaza("k") is False and clics == []
+
+
+def test_un_freno_manual_mientras_estaba_muerta_gana_sobre_el_revivir():
+    """El revivir retomaba el modo a los 6 s de un «apagar» y la volvía a mandar a minar (3060, 11/12)."""
+    from auto_m2.automatizador import Bot as Automatizador
+    bot = Automatizador(send_keys=False)
+    prendidos = []
+    bot.toggle = prendidos.append
+    bot.frenar()
+    bot.reanudar("7")
+    assert prendidos == []
+    bot._frenado_en -= Automatizador.FRENO_RESPETA_S + 1          # frenado hace rato: el revivir sí retoma
+    bot.reanudar("7")
+    assert prendidos == ["7"]

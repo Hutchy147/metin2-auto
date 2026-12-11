@@ -1393,8 +1393,14 @@ class Bot:
         with self._lock:
             self._tap(key, 0.08)
 
+    FRENO_RESPETA_S = 120.0     # un freno manual reciente gana sobre el revivir (que tarda ~15 s en volver)
+
     def reanudar(self, mode_id: str) -> None:
-        """Prende el modo si no hay ninguno andando (a diferencia de `toggle`, nunca lo apaga)."""
+        """Prende el modo si no hay ninguno andando (a diferencia de `toggle`, nunca lo apaga). Si alguien lo frenó a
+        mano mientras estaba muerto, no lo retoma: el revivir volvía a minar después de un «apagar» (3060, 11/12)."""
+        if time.time() - getattr(self, "_frenado_en", float("-inf")) < self.FRENO_RESPETA_S:
+            log.info("Revivido, pero lo frenaron a mano hace poco: no retomo el modo.")
+            return
         if not self.active:
             self.toggle(mode_id)
 
@@ -1511,6 +1517,7 @@ class Bot:
         detiene el auto caza del juego, que si no sigue caminando y atacando solo."""
         run = self._run
         activo = run.mode if run and not run.stop.is_set() else None
+        self._frenado_en = time.time()
         if activo:
             log.info("Freno manual: tecla %s, botón del HUD o volver a apretar el modo (no fue la guardia ni el vigía).", STOP_HOTKEY)
         self.stop()
