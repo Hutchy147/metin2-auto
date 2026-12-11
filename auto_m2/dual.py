@@ -93,6 +93,19 @@ def _meter(job, proc) -> None:
         k.AssignProcessToJobObject(wintypes.HANDLE(job), wintypes.HANDLE(h))
 
 
+def _grabadora():
+    """OBS graba mientras el bot mina (config.json → "obs": {"grabar", "carpeta", "escena"}; graba por defecto)."""
+    try:
+        with open(os.path.join(BASE_DIR, "config.json"), encoding="utf-8") as f:
+            cfg = json.load(f).get("obs") or {}
+    except (OSError, ValueError):
+        cfg = {}
+    if not cfg.get("grabar", True):
+        return None
+    from core.obs import Grabadora
+    return Grabadora(cfg.get("carpeta"), cfg.get("escena", "metin2"), avisar=_decir)   # la escena que captura el monitor de los clientes
+
+
 def main() -> None:
     if os.name == "nt" and not windows.is_elevated() and windows.relaunch_as_admin("auto_m2.dual", BASE_DIR):
         return
@@ -116,6 +129,7 @@ def main() -> None:
         procesos[perfil] = p
         threading.Thread(target=_leer, args=(perfil, p), daemon=True).start()
     _decir("Listo: A = ventana izquierda (líder), B = ventana derecha (seguidora). Comandos: minar · apagar · estado · salir")
+    obs = _grabadora()
     try:
         while True:
             try:
@@ -125,12 +139,16 @@ def main() -> None:
             if cmd == "salir":
                 break
             if cmd == "minar":                       # B primero: se estaciona en la selección mientras A empieza a buscar
+                if obs and not obs.grabando:
+                    obs.empezar()
                 for perfil in ("b", "a"):
                     _decir(f"[{perfil.upper()}] {_orden(perfil, 'prender', 'minar')}")
                     time.sleep(4)
             elif cmd in ("apagar", "estado"):
                 for perfil, _n in INSTANCIAS:
                     _decir(f"[{perfil.upper()}] {_orden(perfil, cmd)}")
+                if cmd == "apagar" and obs:
+                    obs.parar()
             elif cmd:
                 _decir("Comandos: minar · apagar · estado · salir")
     except KeyboardInterrupt:
@@ -140,6 +158,8 @@ def main() -> None:
             if p.poll() is None:
                 _orden(perfil, "apagar", espera=5)
                 p.terminate()
+        if obs:
+            obs.parar()
         _decir("Cerré las dos instancias.")
 
 

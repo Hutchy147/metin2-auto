@@ -1,0 +1,82 @@
+"""Grabación con OBS al arrancar el bot (Mateo: siempre que se arranca el bot, también la grabación).
+
+Por obs-websocket 5 (`obsws_python`). La contraseña se lee de la configuración del propio OBS y no se guarda en ningún
+lado. Mientras graba, OBS usa la carpeta y la escena del bot; al parar devuelve las que tenía, porque el mismo OBS se usa
+para otros proyectos. Si OBS no está abierto o falta `obsws_python`, avisa y el bot sigue sin grabar."""
+import json
+import os
+from pathlib import Path
+from typing import Callable, Optional
+
+
+def _config_websocket() -> dict:
+    ruta = Path(os.environ.get("APPDATA", "")) / "obs-studio" / "plugin_config" / "obs-websocket" / "config.json"
+    try:
+        return json.loads(ruta.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+class Grabadora:
+    def __init__(self, carpeta: Optional[str] = None, escena: Optional[str] = None,
+                 avisar: Callable[[str], None] = print, cliente=None) -> None:
+        self.carpeta = carpeta or str(Path.home() / "Videos" / "Metin2")
+        self.escena, self.avisar, self.cliente = escena, avisar, cliente
+        self._carpeta_previa: Optional[str] = None
+        self._escena_previa: Optional[str] = None
+        self.grabando = False
+
+    def _conectar(self):
+        if self.cliente is None:
+            import obsws_python
+            cfg = _config_websocket()
+            self.cliente = obsws_python.ReqClient(host="localhost", port=int(cfg.get("server_port", 4455)),
+                                                  password=cfg.get("server_password", ""), timeout=5)
+        return self.cliente
+
+    def empezar(self) -> bool:
+        try:
+            c = self._conectar()
+            if c.get_record_status().output_active:
+                self.avisar("OBS ya estaba grabando: sigo con esa grabación.")
+                return True
+            os.makedirs(self.carpeta, exist_ok=True)
+            self._carpeta_previa = c.get_record_directory().record_directory
+            c.set_record_directory(self.carpeta)
+            if self.escena:
+                previa = c.get_current_program_scene().current_program_scene_name
+                if previa != self.escena:
+                    try:
+                        c.set_current_program_scene(self.escena)
+                        self._escena_previa = previa
+                    except Exception:
+                        self.avisar(f"⚠️ OBS no tiene la escena «{self.escena}»: grabo la que está ({previa}).")
+            c.start_record()
+            self.grabando = True
+            self.avisar(f"OBS: grabando en {self.carpeta}.")
+            return True
+        except Exception as e:                       # OBS cerrado, sin websocket o sin obsws_python: el bot sigue igual
+            self.avisar(f"⚠️ No pude arrancar la grabación de OBS ({type(e).__name__}): el bot sigue sin grabar.")
+            return False
+
+    def parar(self) -> Optional[str]:
+        """Para la grabación que arrancó esta grabadora y devuelve la ruta del video."""
+        if not self.grabando:
+            return None
+        ruta = None
+        try:
+            c = self._conectar()
+            ruta = getattr(c.stop_record(), "output_path", None)
+            self.avisar(f"OBS: grabación guardada{' en ' + ruta if ruta else ''}.")
+        except Exception as e:
+            self.avisar(f"⚠️ No pude parar la grabación de OBS ({type(e).__name__}).")
+        finally:
+            self.grabando = False
+            try:
+                if self._carpeta_previa:
+                    self.cliente.set_record_directory(self._carpeta_previa)
+                if self._escena_previa:
+                    self.cliente.set_current_program_scene(self._escena_previa)
+            except Exception:
+                pass
+        return ruta

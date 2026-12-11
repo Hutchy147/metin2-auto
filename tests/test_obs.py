@@ -1,0 +1,56 @@
+from types import SimpleNamespace as N
+
+from core.obs import Grabadora
+
+
+class _ObsFalso:
+    def __init__(self, grabando=False):
+        self.dir, self.escena, self.activo, self.llamadas = "C:/otro/proyecto", "Aion", grabando, []
+
+    def get_record_status(self):
+        return N(output_active=self.activo)
+
+    def get_record_directory(self):
+        return N(record_directory=self.dir)
+
+    def set_record_directory(self, d):
+        self.dir = d
+
+    def get_current_program_scene(self):
+        return N(current_program_scene_name=self.escena)
+
+    def set_current_program_scene(self, e):
+        self.escena = e
+
+    def start_record(self):
+        self.activo = True
+        self.llamadas.append("start")
+
+    def stop_record(self):
+        self.activo = False
+        self.llamadas.append("stop")
+        return N(output_path=self.dir + "/video.mkv")
+
+
+def test_graba_en_la_carpeta_del_bot_y_al_parar_devuelve_la_de_antes(tmp_path):
+    obs = _ObsFalso()
+    g = Grabadora(str(tmp_path), "Metin2", avisar=lambda s: None, cliente=obs)
+    assert g.empezar() and obs.activo and obs.dir == str(tmp_path) and obs.escena == "Metin2"
+    assert g.parar() == str(tmp_path) + "/video.mkv"
+    assert not obs.activo and obs.dir == "C:/otro/proyecto" and obs.escena == "Aion"   # OBS se usa para otros proyectos
+
+
+def test_si_ya_estaba_grabando_no_la_corta_al_parar(tmp_path):
+    obs = _ObsFalso(grabando=True)
+    g = Grabadora(str(tmp_path), avisar=lambda s: None, cliente=obs)
+    assert g.empezar() and g.parar() is None and obs.activo and obs.llamadas == []
+
+
+def test_sin_obs_el_bot_sigue():
+    class _Roto:
+        def get_record_status(self):
+            raise ConnectionRefusedError
+
+    avisos = []
+    g = Grabadora(avisar=avisos.append, cliente=_Roto())
+    assert g.empezar() is False and "sin grabar" in avisos[-1] and g.parar() is None
