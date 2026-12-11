@@ -89,6 +89,8 @@ def find_window(wanted: str, indice: Optional[int] = None) -> Optional[int]:
         n = os.getenv("M2_VENTANA_N", "").strip()
         indice = int(n) if n.isdigit() else None
     coincidencias = [h for h, t in list_windows() if title_matches(t, wanted)]
+    if indice is not None:      # varias ventanas: solo cuentan las del juego de verdad (no el Explorador «metin2-auto», minimizado)
+        coincidencias = [h for h in coincidencias if not is_minimized(h) and (client_rect(h) or {}).get("width", 0) >= 600]
     if indice is None:
         return coincidencias[0] if coincidencias else None
     def izquierda(h):
