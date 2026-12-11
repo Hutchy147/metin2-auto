@@ -1214,6 +1214,7 @@ class Bot:
                     finally:
                         turno.soltar()
                     continue
+                self.vigia.cambiando_canal = True            # estacionada en «Elegir Servidor» a propósito: que el vigía no la dé por caída
                 t = tablero.vigente()
                 if not t or t["id"] in vistas:
                     continue

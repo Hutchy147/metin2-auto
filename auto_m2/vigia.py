@@ -195,6 +195,8 @@ class Vigia:
                 if ev["id"] == "desconexion_menu" and self.cambiando_canal:
                     return          # la pantalla de servidores es esperada: el bot está cambiando de canal a propósito
                 if ev["id"] in STOP_EVENTS:
+                    log.warning("Vigía: %s detectado (cambiando_canal=%s, modo=%s, score=%.2f)", ev["id"], self.cambiando_canal,
+                                getattr(self.bot, "active", None), score)
                     modo_id = getattr(self.bot, "active_id", None)
                     if self.bot:
                         registrar_parada(f"vigía: el personaje {STOP_EVENTS[ev['id']]}", getattr(self.bot, "active", None))
