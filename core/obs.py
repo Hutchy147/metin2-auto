@@ -5,6 +5,7 @@ lado. Mientras graba, OBS usa la carpeta y la escena del bot; al parar devuelve 
 para otros proyectos. Si OBS no está abierto o falta `obsws_python`, avisa y el bot sigue sin grabar."""
 import json
 import os
+import time
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -59,7 +60,7 @@ class Grabadora:
             self.avisar(f"⚠️ No pude arrancar la grabación de OBS ({type(e).__name__}): el bot sigue sin grabar.")
             return False
 
-    def parar(self) -> Optional[str]:
+    def parar(self, espera: float = 5.0) -> Optional[str]:
         """Para la grabación que arrancó esta grabadora y devuelve la ruta del video."""
         if not self.grabando:
             return None
@@ -68,15 +69,18 @@ class Grabadora:
             c = self._conectar()
             ruta = getattr(c.stop_record(), "output_path", None)
             self.avisar(f"OBS: grabación guardada{' en ' + ruta if ruta else ''}.")
+            hasta = time.monotonic() + espera          # mientras cierra el archivo, OBS no deja cambiar la carpeta (error 500)
+            while time.monotonic() < hasta and c.get_record_status().output_active:
+                time.sleep(0.2)
         except Exception as e:
             self.avisar(f"⚠️ No pude parar la grabación de OBS ({type(e).__name__}).")
-        finally:
-            self.grabando = False
+        self.grabando = False
+        for que, previa, poner in (("carpeta", self._carpeta_previa, "set_record_directory"),
+                                   ("escena", self._escena_previa, "set_current_program_scene")):
+            if not previa:
+                continue
             try:
-                if self._carpeta_previa:
-                    self.cliente.set_record_directory(self._carpeta_previa)
-                if self._escena_previa:
-                    self.cliente.set_current_program_scene(self._escena_previa)
-            except Exception:
-                pass
+                getattr(self.cliente, poner)(previa)
+            except Exception as e:
+                self.avisar(f"⚠️ No pude devolverle a OBS la {que} de antes ({previa}): {type(e).__name__}.")
         return ruta

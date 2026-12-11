@@ -54,3 +54,28 @@ def test_sin_obs_el_bot_sigue():
     avisos = []
     g = Grabadora(avisar=avisos.append, cliente=_Roto())
     assert g.empezar() is False and "sin grabar" in avisos[-1] and g.parar() is None
+
+
+def test_espera_que_obs_cierre_el_archivo_antes_de_devolver_la_carpeta(tmp_path):
+    """OBS da error 500 si se cambia la carpeta mientras todavía cierra el video (3060, 11/12)."""
+    class _Lento(_ObsFalso):
+        def stop_record(self):
+            self.cerrando = 3                          # sigue «activo» un par de consultas más
+            return N(output_path="v.mp4")
+
+        def get_record_status(self):
+            if getattr(self, "cerrando", 0):
+                self.cerrando -= 1
+                return N(output_active=True)
+            return N(output_active=self.activo and not hasattr(self, "cerrando"))
+
+        def set_record_directory(self, d):
+            if getattr(self, "cerrando", 0):
+                raise RuntimeError("500")
+            self.dir = d
+
+    obs = _Lento()
+    g = Grabadora(str(tmp_path), avisar=lambda s: None, cliente=obs)
+    g.empezar()
+    g.parar()
+    assert obs.dir == "C:/otro/proyecto"
