@@ -18,11 +18,11 @@ import threading
 import time
 from typing import Any, Callable, Dict, Optional
 
-from core.config import BASE_DIR
+from core.config import BASE_DIR, PERFIL
 
 log = logging.getLogger("control")
 
-CARPETA = os.path.join(BASE_DIR, "control")
+CARPETA = os.path.join(BASE_DIR, "control", PERFIL) if PERFIL else os.path.join(BASE_DIR, "control")
 VENCE_SEG = 60.0
 
 Manejador = Callable[[Optional[str]], Any]

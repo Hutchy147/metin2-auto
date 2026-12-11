@@ -15,7 +15,9 @@ log = logging.getLogger(__name__)
 
 # BASE_DIR = raíz del proyecto (metin2-auto)
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
+# Varias instancias a la vez (un personaje por ventana): M2_PERFIL=a|b usa config.<perfil>.json y control/<perfil>/.
+PERFIL = os.getenv("M2_PERFIL", "").strip()
+CONFIG_PATH = os.path.join(BASE_DIR, f"config.{PERFIL}.json" if PERFIL else "config.json")
 ENV_PATH = os.path.join(BASE_DIR, ".env")
 
 TEMPLATES_DIR = os.path.join(BASE_DIR, "core_templates")

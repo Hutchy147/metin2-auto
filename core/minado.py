@@ -11,6 +11,7 @@ Con un mob o un texto desconocido cerca no hace clic: espera.
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Tuple
 
+import contextlib
 import math
 import time
 
@@ -219,7 +220,7 @@ class Minero:
                  preparar: Optional[Callable[[], None]] = None, paso_espera: float = 1.0,
                  asentar: float = 1.5, nombre_esperado: Optional[str] = None, nombre_fallo: str = "fallo", guardar_desconocido: Optional[Callable[[np.ndarray], str]] = None,
                  girar: Optional[Callable[[str], None]] = None, max_giros: int = 3, teclas_giro: Tuple[str, ...] = ("e", "q"),
-                 reposo: Optional[Tuple[int, int]] = None,
+                 reposo: Optional[Tuple[int, int]] = None, turno=None,
                  registrar: Optional[Callable[[str, np.ndarray, dict], None]] = None,
                  donde: Optional[Callable[[], Optional[Tuple[int, int]]]] = None,
                  eventos: Optional[Callable[[str, dict], None]] = None,
@@ -237,6 +238,7 @@ class Minero:
         self.tecla, self.recogido, self.z_max, self.z_cada = tecla, recogido, z_max, z_cada
         self.paso_espera, self.asentar, self._mouse, self.ultimo_nombre = paso_espera, asentar, None, None
         self.nombre_fallo, self.guardar_desconocido = nombre_fallo, guardar_desconocido
+        self.turno = turno                                   # core.turno.Turno: se suelta mientras se espera el resultado
         # Un mob parado encima de la veta la tapa o se lleva el clic: girar un poco la cámara la destapa.
         self.girar, self.max_giros, self.teclas_giro, self.reposo = girar, max_giros, teclas_giro, reposo
         # Hay que CONFIRMAR que está minando: el primer mensaje de minería (éxito o falla) tiene que salir en `espera_confirmar` s.
@@ -746,7 +748,8 @@ class Minero:
             if resultado == "exito":                            # con mineral: se vuelve a minar y se levanta lo que cayó
                 recogidos += 1
                 self.recoger()
-            resultado = self._esperar_resultado(marca, marca_f, self.capturar(), None if confirmado else self.espera_confirmar)
+            with (self.turno.libre() if self.turno is not None else contextlib.nullcontext()):   # esperar no usa mouse ni teclado
+                resultado = self._esperar_resultado(marca, marca_f, self.capturar(), None if confirmado else self.espera_confirmar)
             self.evento("resultado", valor=resultado, n=clics)
             if resultado == "abortado":
                 return "abortado"

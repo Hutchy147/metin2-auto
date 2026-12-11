@@ -82,11 +82,20 @@ def title_matches(title: str, wanted: str) -> bool:
     return bool(wanted) and wanted.lower() in title.lower() and not is_own_title(title)
 
 
-def find_window(wanted: str) -> Optional[int]:
-    for hwnd, title in list_windows():
-        if title_matches(title, wanted):
-            return hwnd
-    return None
+def find_window(wanted: str, indice: Optional[int] = None) -> Optional[int]:
+    """La ventana cuyo título contiene `wanted`. Con varios clientes abiertos, `indice` (o M2_VENTANA_N) elige entre
+    las coincidencias ordenadas de izquierda a derecha: 0 = la de más a la izquierda."""
+    if indice is None:
+        n = os.getenv("M2_VENTANA_N", "").strip()
+        indice = int(n) if n.isdigit() else None
+    coincidencias = [h for h, t in list_windows() if title_matches(t, wanted)]
+    if indice is None:
+        return coincidencias[0] if coincidencias else None
+    def izquierda(h):
+        r = client_rect(h)
+        return r["left"] if r else 0
+    coincidencias.sort(key=izquierda)
+    return coincidencias[indice] if 0 <= indice < len(coincidencias) else None
 
 
 def window_title(hwnd: int) -> str:
@@ -95,6 +104,25 @@ def window_title(hwnd: int) -> str:
     buf = ctypes.create_unicode_buffer(256)
     ctypes.windll.user32.GetWindowTextW(hwnd, buf, 256)
     return buf.value
+
+
+def foreground_hwnd() -> int:
+    return int(ctypes.windll.user32.GetForegroundWindow()) if IS_WINDOWS else 0
+
+
+def bring_to_front(hwnd: int) -> bool:
+    """Trae esa ventana al frente (con el truco del Alt: Windows no deja robar el foco sin una tecla reciente)."""
+    if not IS_WINDOWS or not hwnd:
+        return False
+    u = ctypes.windll.user32
+    if u.IsIconic(hwnd):
+        u.ShowWindow(hwnd, 9)  # SW_RESTORE
+    if u.GetForegroundWindow() == hwnd:
+        return True
+    u.keybd_event(0x12, 0, 0, 0)       # Alt abajo/arriba: habilita SetForegroundWindow
+    u.keybd_event(0x12, 0, 2, 0)
+    u.SetForegroundWindow(hwnd)
+    return u.GetForegroundWindow() == hwnd
 
 
 def foreground_title() -> str:

@@ -31,7 +31,7 @@ from core.defensa import Defensa, minar_defendiendo
 from auto_m2.control import Control
 from core.diario import nueva_sesion
 from core.radar import BONUS_POR_VALOR, elegir_veta, valor_de
-from core.config import BASE_DIR, load_config, update_config_keys
+from core.config import BASE_DIR, PERFIL, load_config, update_config_keys
 
 log = logging.getLogger("automatizador")
 
@@ -127,12 +127,19 @@ def soltar_todo() -> None:
             log.exception("No pude soltar %r", k)
 
 
+_TURNO = None   # core.turno.Turno de esta instancia (solo con M2_VENTANA_N)
+
+
 def game_focused() -> bool:
     if not GAME_WINDOW:
         return True
     if BACKGROUND:  # alcanza con que exista y no este minimizada
         hwnd = game_hwnd()
         return bool(hwnd) and not windows.is_minimized(hwnd)
+    if os.getenv("M2_VENTANA_N", "").strip().isdigit():     # varios clientes con el mismo título: tiene que ser LA mía
+        if _TURNO is not None and _TURNO.cedido:             # esperando el resultado de minar sin el turno: el otro cliente usa el foco
+            return bool(game_hwnd())
+        return windows.foreground_hwnd() == game_hwnd()
     return windows.title_matches(windows.foreground_title(), GAME_WINDOW)
 
 
@@ -901,7 +908,7 @@ class Bot:
         def minar_veta(nombre: Optional[str] = None) -> str:
             """Vista aérea, nombres apagados: roca oscura junto al personaje, mouse encima para ver el nombre, clic."""
             minero = Minero(lambda: cap.capture(), mover_en_juego, clic_en_juego, run.stop.wait, avisar,
-                            abortar=lambda: run.stop.is_set() or not game_focused(),
+                            abortar=lambda: run.stop.is_set() or not game_focused(), turno=turno,
                             girar=girar_camara if int(cfg.get("giros_camara", 3)) > 0 else None,
                             max_giros=int(cfg.get("giros_camara", 3)), teclas_giro=tuple(cfg.get("teclas_giro", ["e", "q"])),
                             reposo=(int(reposo[0]), int(reposo[1])),
@@ -1051,6 +1058,10 @@ class Bot:
 
         from core.fases import BASE, CAMINAR, CANAL, LEER, MINAR, Fases
         fases = Fases({k: float(v) for k, v in (cfg.get("fase_deadline_s") or {}).items()})
+        global _TURNO
+        from core.turno import Turno
+        turno = _TURNO = Turno(PERFIL or "unico", str(Path(BASE_DIR) / "control" / "turno"), hwnd=game_hwnd,
+                               activo=os.getenv("M2_VENTANA_N", "").strip().isdigit(), abortar=run.stop.is_set)
 
         def vigia_de_fases() -> None:
             """Hilo aparte: si una fase pasa de su tope, suelta las teclas y avisa; a la 2.ª vez seguida, frena."""
@@ -1173,6 +1184,8 @@ class Bot:
                 self.parar("no pude volver al mundo tras un cambio de canal fallido")
 
         while not run.stop.wait(float(cfg.get("cada", 1.5))):
+            if not turno.adquirir():                    # sin turno no se toca el mouse ni el teclado
+                continue
             if fases.fase == LEER:
                 fases.entrar(LEER)                      # el bucle sigue girando: el reloj de «leer» se reinicia solo si se cuelga
             if not game_focused():
@@ -1212,6 +1225,9 @@ class Bot:
             except Exception:
                 log.exception("Falló un ciclo del radar")
                 self.vigia.avisar("ciclo_radar", "⚠️ Falló un ciclo del radar (mirá el log).", cooldown=120)
+            finally:
+                turno.ceder()                           # fin de vuelta, sin teclas apretadas: si el otro cliente espera, le toca
+        turno.soltar()                                  # el modo terminó: el otro cliente no se queda esperando
 
     def _start_actions(self, run: Run) -> None:
         for action in run.mode.on_start:
@@ -1761,7 +1777,7 @@ def main() -> None:
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S",
                         handlers=[logging.StreamHandler(),
-                                  logging.FileHandler(os.path.join(BASE_DIR, "automatizador.log"), encoding="utf-8")])
+                                  logging.FileHandler(os.path.join(BASE_DIR, f"automatizador.{PERFIL}.log" if PERFIL else "automatizador.log"), encoding="utf-8")])
     windows.enable_dpi_awareness()
     log.info("Arranco %s administrador.", "como" if windows.is_elevated() else "sin ser")
     cfg = load_config()
