@@ -182,6 +182,8 @@ class Bot:
         self._lock = threading.Lock()  # una secuencia de teclas por vez
         self._run: Optional[Run] = None
         self._send_keys = send_keys
+        from core.ataque import Golpes
+        self.golpes = Golpes()  # la vida bajando rápido = le pegan (los nombres de los mobs van apagados)
 
     # -- vigía --------------------------------------------------------------
 
@@ -202,6 +204,7 @@ class Bot:
         umbral_veneno = float(cfg.get("umbral_veneno", umbral))  # envenenado: la vida baja sola, se toma antes
         while not run.stop.wait(0.4):
             hp = self.vigia.hp_actual()
+            self.golpes.registrar(hp)
             limite = max(umbral, umbral_veneno) if self.vigia.envenenado() else umbral
             if hp is not None and hp < limite and time.time() - ultima >= espera:
                 ultima = time.time()
@@ -1188,6 +1191,37 @@ class Bot:
             except Exception:
                 log.exception("No pude anotar la visita")
 
+        def huir(cuando: str) -> None:
+            """Le pegan: se aleja corriendo a un punto ya pisado a 25-45 u y espera a que la vida se quede quieta. No
+            se cambia de canal bajo ataque: la cuenta regresiva de 10 s la deja en el mapa recibiendo golpes (murió
+            dos veces así en la 3060, 11/12)."""
+            from core.ataque import elegir_refugio
+            from core.mapa import PISABLE
+            avisar(f"⚠️ Me están pegando ({cuando}: la vida bajó {self.golpes.caida():.0%} en 8 s). Me alejo antes de seguir.")
+            fases.entrar(CAMINAR)
+            casa = rev.a_pantalla(*CURSOR_CASA)
+            if casa and game_focused():
+                mover(*casa)
+                run.stop.wait(0.4)
+                pos = leer_posicion(cap.capture())
+                if pos:
+                    pisables = [((cx + 0.5) * mapa.celda, (cy + 0.5) * mapa.celda)
+                                for (cx, cy), e in mapa.celdas.items() if e == PISABLE]
+                    refugio = elegir_refugio(pos, pisables, lambda x, y: mapa.en_zona_prohibida(x, y), evitar=pos)
+                    if refugio:
+                        r = camino.ir_a(refugio, tolerancia=llegada, tiempo_max=float(cfg.get("huida_max_s", 25)))
+                        camino.soltar_todo()
+                        avisar(f"Huida a ({refugio[0]:.0f}, {refugio[1]:.0f}): {r}.")
+                    else:
+                        avisar("No encontré a dónde alejarme: espero a que pare.")
+            t0 = time.time()
+            while not run.stop.is_set() and time.time() - t0 < float(cfg.get("huida_calma_s", 30)) and not self.golpes.calma():
+                run.stop.wait(1.0)
+            avisar("La vida está quieta: sigo." if self.golpes.calma() else "Sigo recibiendo golpes, pero no me quedo quieta: sigo.")
+            self.golpes.olvidar()
+            camino.rumbo = None
+            fases.entrar(ESPERA if vig and vig.fase == ESPERAR else LEER)
+
         def siguiente_canal() -> None:
             ahora = time.time()
             from core.radar import MAX_INTENTOS_LECTURA
@@ -1211,6 +1245,8 @@ class Bot:
                         avisar(f"Vuelta entera sin ninguna veta: estamos entre oleadas. Espero en el CH{vig.canal} mirando "
                                f"el minimapa hasta que salga una (como mucho hasta las {time.strftime('%H:%M', time.localtime(vig.espera_hasta))}).")
                 return
+            if self.golpes.bajo_ataque():
+                huir("antes de cambiar de canal")
             if esperaba:
                 fases.entrar(LEER)
                 avisar("Salió una veta en el minimapa: empezó la oleada, sigo buscando." if radar.registro.vetas
@@ -1331,6 +1367,8 @@ class Bot:
             if not game_focused():
                 continue
             try:
+                if fases.fase in (LEER, ESPERA) and self.golpes.bajo_ataque():
+                    huir("parada mirando el minimapa")      # parada en el punto medio o esperando la oleada
                 radar.ciclo()
                 if len(radar.registro.vetas) != ultimo_hito.get("n", 0):
                     ultimo_hito["n"] = len(radar.registro.vetas)
