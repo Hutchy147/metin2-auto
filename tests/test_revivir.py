@@ -178,3 +178,10 @@ def test_un_freno_manual_mientras_estaba_muerta_gana_sobre_el_revivir():
     bot._frenado_en -= Automatizador.FRENO_RESPETA_S + 1          # frenado hace rato: el revivir sí retoma
     bot.reanudar("7")
     assert prendidos == ["7"]
+
+
+def test_frenada_a_mano_no_revive_sola():
+    """3060, 11/12: tras el «apagar» clickeó «Volver a Empezar Aquí» al lado del Segador y murió otra vez a los 10 s."""
+    r, v, b, clics = armar({"reanudar": True}, [con_menu(), SIN_MENU])
+    b.frenado_hace_poco = lambda: True
+    assert r.revivir("7") is False and clics == [] and "no revivo" in v.avisos[-1]

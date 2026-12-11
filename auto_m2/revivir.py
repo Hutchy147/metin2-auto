@@ -228,6 +228,11 @@ class Reviver:
                          "revisá qué está pasando.")
             return False
 
+        if getattr(self.bot, "frenado_hace_poco", lambda: False)():
+            # frenada a mano: no se revive sola. «Aquí» la dejaba al lado del que la mató y moría de nuevo a los 10 s
+            # (3060, 11/12); revivir, y dónde, lo decide la persona.
+            self._avisar("☠️ Moriste, pero el bot estaba frenado a mano: no revivo, decidí vos dónde.")
+            return False
         self.dormir(humano.espera(2.0, 4.5, self.rng))  # tardás un momento en reaccionar
         if not self.traer_juego():
             self._avisar("☠️ Moriste y no pude poner el juego adelante para revivir.")
@@ -261,8 +266,8 @@ class Reviver:
         reanuda = bool(c["reanudar"] and modo_id)   # el modo, al arrancar, ya enciende el auto caza
         if c["autocaza"] and not reanuda and all(t is not None for t in (self.titulo, self.atacar_on, self.atacar_off)):
             caza = " y auto caza encendido" if self.encender_autocaza(str(c["tecla_autocaza"])) else                 " (no pude encender el auto caza: hacelo vos)"
-        if reanuda:
-            self.bot.reanudar(modo_id)
+        if reanuda and self.bot.reanudar(modo_id) is False:
+            reanuda = False                              # lo frenaron mientras revivía: el aviso no dice «retomé»
         self._avisar("♻️ Revivido" + caza + (" · retomé el modo." if reanuda else "."),
                      grave="no pude" in caza)
         return True

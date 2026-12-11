@@ -81,8 +81,11 @@ def es_mundo(frame, plantillas: Optional[Dict[str, "cv2.Mat"]] = None) -> bool:
 class Cambiador:
     def __init__(self, capturar: Callable, clic: Callable[[int, int], None], tecla: Callable[[str], None],
                  avisar: Callable[[str], None] = print, dormir: Callable[[float], None] = time.sleep,
-                 reloj: Callable[[], float] = time.time, cancelar: Callable[[], bool] = lambda: False) -> None:
+                 reloj: Callable[[], float] = time.time, cancelar: Callable[[], bool] = lambda: False,
+                 golpeado: Callable[[], bool] = lambda: False) -> None:
         self.capturar, self.avisar = capturar, avisar
+        self.golpeado = golpeado    # le pegan: los golpes cortan la cuenta regresiva de 10 s y el cambio no termina nunca
+        self.por_golpes = False     # el último intento se abandonó porque le pegaban (no es culpa del canal)
         self.dormir, self.reloj, self.cancelar = dormir, reloj, cancelar
         self.cancelado = False
         self._clic, self._tecla = clic, tecla
@@ -143,6 +146,7 @@ class Cambiador:
             return self._falla("cancelado: frenaron el bot.")
 
     def _cambiar(self, canal: int) -> bool:
+        self.por_golpes = False
         self.avisar(f"Cambio de canal: voy al CH{canal}.")
         self.lleno = False
         return self._a_seleccion() and self._entrar(canal)
@@ -182,8 +186,18 @@ class Cambiador:
                 self.dormir(1.5)
                 if pantalla(self.capturar(), "menu") < UMBRAL:
                     break
-            if not self.esperar("servidores", 30):                # 10 s de cuenta regresiva y la carga
-                return self._falla("no llegué a «Elegir Servidor».")
+            fin = self.reloj() + 30                               # 10 s de cuenta regresiva y la carga
+            while True:
+                if pantalla(self.capturar(), "servidores") >= UMBRAL:
+                    break
+                if self.golpeado():
+                    self.por_golpes = True
+                    if pantalla(self.capturar(), "menu") >= UMBRAL:
+                        self.tecla("esc")                          # el menú abierto no deja caminar para escaparse
+                    return self._falla("me están pegando: los golpes cortan la cuenta regresiva, lo dejo.")
+                if self.reloj() >= fin or self.cancelar():
+                    return self._falla("no llegué a «Elegir Servidor».")
+                self.dormir(0.5)
         return True
 
     def _entrar(self, canal: int) -> bool:

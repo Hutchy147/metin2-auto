@@ -699,3 +699,24 @@ def test_recto_camina_derecho_sin_planificar_y_suelta_las_teclas():
     c.planificar = lambda a, b, **k: (_ for _ in ()).throw(AssertionError("recto no planifica"))
     assert c.recto((100, 760)) == "llego"
     assert math.hypot(m.pos[0] - 100, m.pos[1] - 760) <= 6 and not m.teclas
+
+
+def test_si_queda_justo_en_el_borde_de_una_zona_igual_sale():
+    """3060, 11/12: en (154, 861), a 1 u del borde del sifón, «salir» daba por llegado el punto de afuera (a 3 u, dentro
+    de la tolerancia) sin caminar, y el viaje terminaba en ruta_prohibida con el personaje quieto adentro."""
+    mapa = _portal()
+    m = _SinAD(pos=(100, 780), rumbo=0)
+    c = _viajero(m, mapa, (140, 789))               # a 1 u del borde sur del portal (y 790)
+    assert mapa.en_zona_prohibida(*m.pos)
+    assert c.ir_a((140, 830), tolerancia=4, tiempo_max=120) == "llego"
+    assert not mapa.en_zona_prohibida(*m.pos)
+
+
+def test_si_la_salida_mas_cercana_esta_trabada_prueba_por_otro_lado():
+    """En el borde del sifón la W no lo mueve (choca con la estructura): antes se rendía al primer intento y se quedaba
+    quieta adentro con ruta_prohibida (3060, 11/12)."""
+    mapa = _portal()                                 # x 130-150, y 770-790
+    m = _SinAD(pos=(100, 780), rumbo=0)
+    c = _viajero(m, mapa, (148, 786))                # a 2 u del borde este y 4 del sur
+    m.muro_x = 149.0                                 # pero al este hay una pared
+    assert c.ir_a((140, 830), tolerancia=4, tiempo_max=180) == "llego"

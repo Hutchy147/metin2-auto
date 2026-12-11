@@ -1199,21 +1199,37 @@ class Bot:
             from core.mapa import PISABLE
             avisar(f"⚠️ Me están pegando ({cuando}: la vida bajó {self.golpes.caida():.0%} en 8 s). Me alejo antes de seguir.")
             fases.entrar(CAMINAR)
-            casa = rev.a_pantalla(*CURSOR_CASA)
-            if casa and game_focused():
+            desde = None
+            for vez in range(int(cfg.get("huidas_max", 3))):   # el mob la persigue: si le vuelven a pegar, más lejos
+                casa = rev.a_pantalla(*CURSOR_CASA)
+                if not (casa and game_focused()) or run.stop.is_set():
+                    break
                 mover(*casa)
                 run.stop.wait(0.4)
                 pos = leer_posicion(cap.capture())
-                if pos:
-                    pisables = [((cx + 0.5) * mapa.celda, (cy + 0.5) * mapa.celda)
-                                for (cx, cy), e in mapa.celdas.items() if e == PISABLE]
-                    refugio = elegir_refugio(pos, pisables, lambda x, y: mapa.en_zona_prohibida(x, y), evitar=pos)
-                    if refugio:
-                        r = camino.ir_a(refugio, tolerancia=llegada, tiempo_max=float(cfg.get("huida_max_s", 25)))
-                        camino.soltar_todo()
-                        avisar(f"Huida a ({refugio[0]:.0f}, {refugio[1]:.0f}): {r}.")
-                    else:
-                        avisar("No encontré a dónde alejarme: espero a que pare.")
+                if not pos:
+                    break
+                pisables = [((cx + 0.5) * mapa.celda, (cy + 0.5) * mapa.celda)
+                            for (cx, cy), e in mapa.celdas.items() if e == PISABLE]
+                anillo = (25.0, 45.0) if vez == 0 else (35.0, 60.0)
+                refugio = elegir_refugio(pos, pisables, lambda x, y: mapa.en_zona_prohibida(x, y), lejos=anillo,
+                                         evitar=desde or pos)
+                if not refugio:
+                    avisar("No encontré a dónde alejarme: espero a que pare.")
+                    break
+                self.golpes.olvidar()                        # desde acá cuentan solo los golpes nuevos
+                r = camino.ir_a(refugio, tolerancia=llegada, tiempo_max=float(cfg.get("huida_max_s", 25)))
+                camino.soltar_todo()
+                avisar(f"Huida {vez + 1} a ({refugio[0]:.0f}, {refugio[1]:.0f}): {r}.")
+                desde = pos
+                t0 = time.time()                             # se queda mirando unos segundos: ¿la siguieron?
+                while not run.stop.is_set() and time.time() - t0 < float(cfg.get("huida_observar_s", 8)):
+                    if self.golpes.bajo_ataque(0.15):
+                        break
+                    run.stop.wait(0.5)
+                if not self.golpes.bajo_ataque(0.15):
+                    break
+                avisar("Me siguieron hasta acá: me alejo más.")
             t0 = time.time()
             while not run.stop.is_set() and time.time() - t0 < float(cfg.get("huida_calma_s", 30)) and not self.golpes.calma():
                 run.stop.wait(1.0)
@@ -1302,6 +1318,10 @@ class Bot:
                     return
                 if run.stop.is_set():                        # lo frenaron: no se toca nada más
                     return
+                if getattr(self, "cambio_por_golpes", False):  # el canal no tiene la culpa: primero escaparse
+                    huir("en el cambio de canal")
+                    fases.entrar(LEER)
+                    return                                   # se reintenta en la próxima vuelta del bucle
                 vig.fallo(destino)
                 avisar(f"No pude entrar al CH{destino}: lo salteo en esta vuelta.")
                 destino = vig.proximo(time.time())
@@ -1433,14 +1453,18 @@ class Bot:
 
     FRENO_RESPETA_S = 120.0     # un freno manual reciente gana sobre el revivir (que tarda ~15 s en volver)
 
-    def reanudar(self, mode_id: str) -> None:
+    def frenado_hace_poco(self) -> bool:
+        return time.time() - getattr(self, "_frenado_en", float("-inf")) < self.FRENO_RESPETA_S
+
+    def reanudar(self, mode_id: str) -> bool:
         """Prende el modo si no hay ninguno andando (a diferencia de `toggle`, nunca lo apaga). Si alguien lo frenó a
         mano mientras estaba muerto, no lo retoma: el revivir volvía a minar después de un «apagar» (3060, 11/12)."""
-        if time.time() - getattr(self, "_frenado_en", float("-inf")) < self.FRENO_RESPETA_S:
+        if self.frenado_hace_poco():
             log.info("Revivido, pero lo frenaron a mano hace poco: no retomo el modo.")
-            return
+            return False
         if not self.active:
             self.toggle(mode_id)
+        return True
 
     def _sondeo_loop(self, run: Run) -> None:
         """Modo Minar en «sondeo» (`"minar_modo": "sondeo"`): camina derecho a los puntos que el mapa no sabe si se pisan
@@ -1752,9 +1776,12 @@ class Bot:
                 traer_mi_ventana()                    # el Esc va a la ventana de ESTA instancia, no a la que tenga el foco
                 self.tocar(k)
 
-            cambiador = Cambiador(cap, clic, tecla, avisar, time.sleep, cancelar=cancelar)
+            cambiador = Cambiador(cap, clic, tecla, avisar, time.sleep, cancelar=cancelar,
+                                  golpeado=(lambda: False) if modo == "estacionar" else self.golpes.bajo_ataque)
+            self.cambio_por_golpes = False
             ok = (cambiador.estacionar() if modo == "estacionar" else
                   cambiador.entrar(n) if modo == "entrar" else cambiador.cambiar(n))
+            self.cambio_por_golpes = bool(not ok and cambiador.por_golpes)
             if not ok and not cancelar():                 # sin captura no se sabe qué pantalla había: queda para revisar
                 try:
                     from core.canal import pantalla as _p

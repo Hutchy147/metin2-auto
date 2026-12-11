@@ -84,3 +84,15 @@ def test_es_mundo_acepta_score_flojo_si_no_hay_menus(monkeypatch):
     assert not canal.es_mundo(frame)
     puntajes.update(personajes=0.1, mundo=0.2)         # score muy bajo (pantalla de carga): no
     assert not canal.es_mundo(frame)
+
+
+def test_si_le_pegan_en_la_cuenta_regresiva_abandona_el_cambio_sin_culpar_al_canal():
+    """3060, 11/12: los golpes cortan la cuenta de 10 s; esperaba 30 s recibiendo golpes y salteaba el canal."""
+    from core import canal
+    est, capt, ir = _simulador(salta="salir")        # el «Salir» no avanza: la cuenta regresiva no termina
+    teclas = []
+    c = Cambiador(capt, lambda x, y: ir("salir") if (x, y) == canal.SALIR else None,
+                  lambda k: (teclas.append(k), ir("esc")), lambda s: None,
+                  lambda s: est.__setitem__("t", est["t"] + s), lambda: est["t"], golpeado=lambda: est["t"] > 5)
+    assert not c.cambiar(3) and c.por_golpes and "pegando" in c.motivo
+    assert est["t"] < 10                              # no se queda los 30 s

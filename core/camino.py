@@ -613,21 +613,45 @@ class Camino:
         finally:
             self.soltar_todo()
 
-    def _salir_de_zona(self, pos: Punto) -> bool:
-        """Sale de una zona prohibida por el camino más corto al exterior (gira con Q/E y camina con la W)."""
-        for radio in (3.0, 5.0, 8.0, 12.0, 18.0, 26.0):
-            candidatos = []
-            for k in range(16):
-                ang = k * math.pi / 8
-                q = (pos[0] + math.cos(ang) * radio, pos[1] + math.sin(ang) * radio)
-                if not self._prohibida_en(q) and not self.ruta_cruza_zona(q, (q[0] + math.cos(ang) * 3, q[1] + math.sin(ang) * 3)):
-                    candidatos.append((abs(_envolver(ang - (self.rumbo or 0.0))), q))   # el que menos obliga a girar
-            if candidatos:
-                _, q = min(candidatos)
-                r = self._ir_humano([q], 3.0, 25.0, permitir_zona=True)
-                self.soltar_todo()
-                p = self._leer_estable()
-                return r in ("llego",) or (p is not None and not self._prohibida_en(p))
+    def _salir_de_zona(self, pos: Punto, intentos: int = 3) -> bool:
+        """Sale de una zona prohibida hacia el exterior más cercano (gira con Q/E y camina con la W). En el borde del
+        sifón el personaje queda trabado contra la estructura (la W no lo mueve): si una salida no funciona, retrocede
+        y prueba otra en otra dirección (3060, 11/12: se quedaba quieta adentro y el viaje daba ruta_prohibida)."""
+        probadas: List[float] = []
+        for _ in range(max(1, intentos)):
+            if self.abortar():
+                return False
+            elegido = None
+            for radio in (3.0, 5.0, 8.0, 12.0, 18.0, 26.0):
+                candidatos = []
+                for k in range(16):
+                    ang = k * math.pi / 8
+                    if any(abs(_envolver(ang - a)) < math.pi / 3 for a in probadas):
+                        continue                                    # para ese lado ya no se pudo
+                    q = (pos[0] + math.cos(ang) * radio, pos[1] + math.sin(ang) * radio)
+                    if not self._prohibida_en(q) and not self.ruta_cruza_zona(q, (q[0] + math.cos(ang) * 3, q[1] + math.sin(ang) * 3)):
+                        candidatos.append((abs(_envolver(ang - (self.rumbo or 0.0))), ang, radio))   # el que menos obliga a girar
+                if candidatos:
+                    elegido = min(candidatos)
+                    break
+            if elegido is None:
+                return False
+            _, ang, radio = elegido
+            probadas.append(ang)
+            # 3 u más allá del borde y con poca tolerancia: con el punto justo en el borde «llegaba» sin caminar
+            q = (pos[0] + math.cos(ang) * (radio + 3.0), pos[1] + math.sin(ang) * (radio + 3.0))
+            self._ir_humano([q], 1.5, 25.0, permitir_zona=True)
+            self.soltar_todo()
+            p = self._leer_estable()
+            if p is not None and not self._prohibida_en(p):
+                return True
+            self._destrabar()
+            p = self._leer_estable()
+            if p is None:
+                return False
+            if not self._prohibida_en(p):
+                return True
+            pos = p
         return False
 
     def _frenado(self, tolerancia: float) -> float:
