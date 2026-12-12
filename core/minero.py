@@ -22,6 +22,7 @@ import numpy as np
 
 from core import canal, cartel, chat, lugar, posicion, vetas, vista
 from core.caminante import seccion
+from core.recorrido import Recorrido
 from core.ritmo import Ritmo
 from core.radar import CENTRO, CURSOR_CASA, UNIDADES_POR_PX, _plano, a_mundo, puntos_verdes, valor_de
 
@@ -96,6 +97,10 @@ class Config:
     sin_resultado: float = 60.0        # s picando sin «satisfactoria», «falló» ni puntos: se busca la causa
     lejos_de_veta: float = 12.0        # unidades: más lejos que esto no se puede estar picando (a medir en el paso 4)
     contexto: float = 3.0              # s de clics y teclas que se guardan con «Minería finalizada»
+    # recorrer los canales (`core/recorrido.py`)
+    cambia_canal: bool = False         # True: busca una Lágrima en todos los canales; si no hay, va a la mejor que anotó
+    mirar_canal: float = 3.0           # s en el punto medio, con todo leído, para dar un canal por mirado
+    tras_golpes: float = 20.0          # s antes de volver a intentar un cambio que cortaron los golpes
     # ritmo de la sesión (`core/ritmo.py`)
     ritmo: bool = False                # True: reacciona con tiempos variables, no repite el píxel del clic y descansa. El bot lo prende
     turno: float = 5400.0              # s de trabajo de corrido (±20 %) antes de un descanso; 0 = sin descansos
@@ -160,6 +165,7 @@ class Minero:
                  interrupcion: Callable[[], Optional[str]] = _nada,
                  evento: Callable[..., None] = _nada, caso: Callable[..., None] = _nada,
                  ciclo_veta: Callable[..., None] = _nada, lector=None, al_lado: bool = False, caminante=None,
+                 cambiar: Optional[Callable[[int], object]] = None,
                  pegan: Callable[[], bool] = lambda: False, aviso: Callable[[str], None] = _nada, rng=random) -> None:
         self.ver, self.parado, self.cfg, self.mapa = ver, parado, config or Config(), mapa
         self._clic, self._clic_der, self._tecla = clic, clic_der, tecla
@@ -200,6 +206,10 @@ class Minero:
         self.pegan, self.aviso, self.rng = pegan, aviso, rng
         self._pegaban = False
         self.ritmo = Ritmo(rng, turno=self.cfg.turno, descanso=(self.cfg.descanso_min, self.cfg.descanso_max)) if self.cfg.ritmo else None
+        self.cambiar = cambiar                     # (canal) -> el canal al que entró, "golpes" si lo cortaron, o None si falló
+        self.recorrido = Recorrido() if self.cfg.cambia_canal and cambiar is not None and caminante is not None else None
+        self._mira_desde: Optional[float] = None   # desde cuándo está en el punto medio con todo leído
+        self._canal_no_antes = float("-inf")
         self._sin_cartel = float("-inf")                   # última vez que se miró el minimapa entero mientras pica
         self._sigue_en = float("-inf")                     # hasta cuándo espera antes del próximo clic
         self._piensa: Tuple[str, float] = ("", 0.0)        # la veta que va a elegir y desde cuándo
@@ -295,6 +305,8 @@ class Minero:
             self._anotar("deja_veta", resultado=motivo)
             if descartar and not v.lagrima:
                 self._descartadas[v.id] = self.reloj() + self.cfg.descarte
+                if self.recorrido and v.x is not None:
+                    self.recorrido.descartar(self.canal, v.x, v.y, self.reloj())
             self._ultima = v
             if self.al_lado:
                 self.terminado = motivo
@@ -457,14 +469,18 @@ class Minero:
             self._anotar("canal")
         elif leido != self._canal_otro:                    # un cambio se cree con dos lecturas iguales seguidas
             self._canal_otro = leido
-        else:                                              # otro canal: las vetas son otras
-            self._dejar("cambio_de_canal")
-            self.cerrar("cambio_de_canal")
-            self._descartadas.clear()
-            self._ultima = self._pos_previa = self._canal_otro = self._en_medio = None
-            self._primero_al_medio = True
-            self.canal = leido
-            self._anotar("canal")
+        else:
+            self._otro_canal(leido)
+
+    def _otro_canal(self, canal_nuevo: int) -> None:
+        """Las vetas son otras."""
+        self._dejar("cambio_de_canal")
+        self.cerrar("cambio_de_canal")
+        self._descartadas.clear()
+        self._ultima = self._pos_previa = self._canal_otro = self._en_medio = self._mira_desde = None
+        self._primero_al_medio = True
+        self.canal = canal_nuevo
+        self._anotar("canal")
 
     # -- vetas a la vista (vetas.csv) -------------------------------------------------
     def _seguir_vetas(self, leidas: Optional[List[Tuple[int, int, str]]]) -> None:
@@ -513,10 +529,10 @@ class Minero:
                         fallas=v.fallas, recolecciones=v.recolecciones)
 
     def _elegir(self) -> Optional[Veta]:
-        """La de tipo con más prioridad y, entre iguales, la más cercana. Solo tipos permitidos, sin agotadas ni descartadas."""
-        ahora = self.reloj()
-        sirven = [v for v in self.vetas if v.ausente_desde is None and not v.agotada and self._prioridad(v.tipo) > 0
-                  and self._descartadas.get(v.id, 0.0) <= ahora and self._de_este_lado(v) and self._hay_parada(v)]
+        """La de tipo con más prioridad y, entre iguales, la más cercana."""
+        ahora, sirven = self.reloj(), self._sirven()
+        if self.recorrido and self.recorrido.solo_lagrima:         # recorriendo los canales, las demás se anotan y se sigue
+            sirven = [v for v in sirven if v.lagrima]
         if self.ritmo and self.ritmo.descansando(ahora):   # descansando solo se levanta por una Lágrima
             sirven = [v for v in sirven if v.lagrima]
         if not sirven:
@@ -524,6 +540,12 @@ class Minero:
         mejor = max(self._prioridad(v.tipo) for v in sirven)
         sirven = [v for v in sirven if self._prioridad(v.tipo) == mejor]
         return sirven[0] if len(sirven) == 1 else min(sirven, key=self._lejos)
+
+    def _sirven(self) -> List[Veta]:
+        """Solo tipos permitidos, a las que se puede ir, sin agotadas ni descartadas."""
+        ahora = self.reloj()
+        return [v for v in self.vetas if v.ausente_desde is None and not v.agotada and self._prioridad(v.tipo) > 0
+                and self._descartadas.get(v.id, 0.0) <= ahora and self._de_este_lado(v) and self._hay_parada(v)]
 
     def _prioridad(self, tipo: str) -> float:
         extra = [t for t in (_plano(t).strip() for t in self.cfg.tipos_extra.split(",")) if t]
@@ -564,6 +586,9 @@ class Minero:
         if v is not None and (v.lagrima or not self._primero_al_medio):
             if not self._reacciono(v):
                 return
+            if self.recorrido and v.lagrima:
+                self.recorrido.eligio_lagrima()
+            self._mira_desde = None
             self._nueva_veta(v)
             self._primero_al_medio, self._en_medio = False, None
             self._elegida_en, self._quieto = self.reloj(), False
@@ -573,6 +598,53 @@ class Minero:
             self._entrar(IR, "elegida")
             return
         self._al_punto_medio(f)
+        self._ver_canales()
+
+    # -- recorrer los canales ---------------------------------------------------------
+    def _ver_canales(self) -> None:
+        """Desde el punto medio se ve todo el terreno: con todo leído y nada que minar, `recorrido` dice si hay que ir a otro canal."""
+        ahora = self.reloj()
+        if self.recorrido is None or self.canal is None or self.estado != BUSCAR or (self.ritmo and self.ritmo.descansando(ahora)):
+            return
+        if self.posicion is None or self._sin_nombre() or not (self._en_medio or ahora < self._no_antes):
+            self._mira_desde = None
+            return
+        if self._mira_desde is None:
+            self._mira_desde = ahora
+        if ahora - self._mira_desde < self.cfg.mirar_canal or ahora < self._canal_no_antes:
+            return
+        antes, sirven = self.recorrido.fase, self._sirven()
+        destino = self.recorrido.leido(self.canal, ahora, [(self._prioridad(v.tipo), v.tipo, v.x, v.y) for v in sirven],
+                                       [(v.x, v.y) for v in self.vetas if v.ausente_desde is None and not v.agotada])
+        if destino is not None or self.recorrido.fase != antes:
+            self._anotar("recorrido", resultado=f"CH{destino}" if destino else "se_queda",
+                         mensaje=f"{self.recorrido.fase} sirven={','.join(v.tipo for v in sirven) or '-'} a_la_vista={len(self.vetas)}")
+        if destino is not None:
+            self._ir_al_canal(destino)
+
+    def _ir_al_canal(self, destino: int) -> None:
+        for _ in range(2 * len(self.recorrido.canales)):
+            t0 = self.reloj()
+            r = self.cambiar(destino)
+            if self.parado():
+                return
+            self._anotar("cambio_canal", resultado=f"CH{destino}" if isinstance(r, int) else str(r or "fallo"),
+                         mensaje=f"pedido={destino} tardo={self.reloj() - t0:.0f}s")
+            if r == "golpes":                              # sigue en el mundo, en el mismo canal
+                self._canal_no_antes = self.reloj() + self.cfg.tras_golpes
+                return
+            if isinstance(r, int):
+                self._otro_canal(r)
+                self._desde = self.reloj()
+                self._pos_leida, self._quieto, self._no_antes = (self._desde, None), False, float("-inf")
+                self.posicion = None                       # hay que volver a leerla
+                self._canal_leido = self.reloj()
+                self._bultos.olvidar()
+                self.caminante.olvidar_rumbo()
+                return
+            destino = self.recorrido.fallo(self.canal, destino, self.reloj()) or self.canal        # quedó en los menús: a algún canal hay que entrar
+        self._avisar("no_pude_cambiar_de_canal")
+        self.terminado = "no_pude_cambiar_de_canal"
 
     def _ver_descanso(self) -> None:
         if self.ritmo is None:

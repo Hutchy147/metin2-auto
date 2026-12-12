@@ -416,8 +416,8 @@ class Bot:
         def reloj() -> float:
             return time.monotonic() - pausado[0]
 
-        if self._camara_arriba:                            # F aleja y G sube, las dos con tope: si ya estaba así, no cambia nada
-            self._camara_arriba = False
+        def camara_arriba() -> None:
+            """F aleja y G sube, las dos con tope: si ya estaba así, no cambia nada."""
             ver()                                          # sin foco, espera
             for k, seg in (("f", 3.0), ("g", 2.0)):
                 if listo() and self._send_keys:
@@ -426,6 +426,10 @@ class Bot:
                         run.stop.wait(seg)
                     finally:
                         key_up(k)
+
+        if self._camara_arriba:
+            self._camara_arriba = False
+            camara_arriba()
         al_lado, caminante = bool(cfg.get("al_lado", False)), None      # true: ya estás parado junto a la veta, pica esa y termina
         if not al_lado:
             from core.caminante import Caminante
@@ -440,7 +444,7 @@ class Bot:
         m = Minero(ver=ver, clic=lambda x, y: en_juego(mouse.clic, x, y), clic_der=lambda x, y: en_juego(mouse.clic_derecho, x, y),
                    tecla=tecla, seguir=lambda x, y: en_juego(mouse.mover, x, y), parado=run.stop.is_set, config=conf,
                    dormir=lambda s: run.stop.wait(s), reloj=reloj, al_lado=al_lado, caminante=caminante,
-                   pegan=self.golpes.bajo_ataque, evento=diario.evento, caso=diario.caso, ciclo_veta=diario.ciclo_veta,
+                   pegan=self.golpes.bajo_ataque, cambiar=lambda n: self._cambiar_canal(n, ver, listo, run), evento=diario.evento, caso=diario.caso, ciclo_veta=diario.ciclo_veta,
                    aviso=lambda t: self.vigia.avisar("mineria", f"⛏️ Minar: {t.replace('_', ' ')}.", cooldown=0))
         log.info("Minar prendido · registro en %s", os.path.dirname(diario.carpeta))
         try:
@@ -455,6 +459,49 @@ class Bot:
         if m.terminado and not run.stop.is_set():
             self.vigia.avisar("mineria", f"⛏️ Minar terminó: {m.terminado.replace('_', ' ')}.", cooldown=0)
             self.stop()
+
+    def _cambiar_canal(self, n: int, ver, listo, run: Run):
+        """Esc → Salir → CHn → OK → Jugar (core/cambio_canal.py). El canal al que entró, "golpes" o None."""
+        import ctypes
+        from auto_m2.mouse import mover
+        from core.cambio_canal import Cambiador, pantalla
+        from core.canal import leer_canal
+        rev = self.vigia.reviver()
+
+        def clic(x: int, y: int) -> None:
+            ver()                                          # sin foco, espera
+            d = rev.a_pantalla(int(x), int(y))
+            if not d or not listo():
+                return
+            mover(*d)
+            time.sleep(0.4)                                # los botones del menú piden que el mouse se pose antes
+            u = ctypes.windll.user32
+            for dx, dy in ((4, 2), (-3, -1), (-2, 1), (1, -2)):    # movimiento relativo, como un mouse físico (suma 0,0)
+                u.mouse_event(0x0001, dx, dy, 0, 0)
+                time.sleep(0.08)
+            time.sleep(0.3)
+            u.mouse_event(0x0002, 0, 0, 0, 0)
+            time.sleep(0.15)
+            u.mouse_event(0x0004, 0, 0, 0, 0)
+
+        def tecla(k: str) -> None:
+            ver()
+            if listo():
+                self.tocar(k)
+
+        self.vigia.cambiando_canal = True                  # el vigía no tiene que frenar todo al ver «Elegir Servidor»
+        try:
+            c = Cambiador(ver, clic, tecla, lambda t: log.info("%s", t), lambda s: run.stop.wait(s), cancelar=run.stop.is_set,
+                          golpeado=self.golpes.bajo_ataque)
+            if c.cambiar(n):
+                return leer_canal(ver()) or n              # manda lo que dice el cartel
+            if not run.stop.is_set() and self._diario_actual is not None:
+                f = ver()
+                self._diario_actual.caso("canal_fallo", f, canal=n, razon=c.motivo,
+                                         **{k: round(pantalla(f, k), 2) for k in ("mundo", "menu", "servidores", "personajes", "lleno")})
+            return "golpes" if c.por_golpes else None
+        finally:
+            self.vigia.cambiando_canal = False
 
     def _start_actions(self, run: Run) -> None:
         for action in run.mode.on_start:
