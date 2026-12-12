@@ -30,6 +30,7 @@ HISTORIA = 60                    # líneas que se recuerdan para no tomar por nu
 PUNTOS, SATISFACTORIA, FALLO, RECIBIDO = "puntos", "satisfactoria", "fallo", "recibido"
 NADA, FINALIZADA, NO_ES_TUYO, AJENA = "nada", "finalizada", "no_es_tuyo", "ajena"
 CLASES = (PUNTOS, SATISFACTORIA, FALLO, RECIBIDO, NADA, FINALIZADA, NO_ES_TUYO)
+OTRO_TEXTO = {"recibido_piedra": RECIBIDO}    # el diamante no es un «Mineral de …»: sale «Recibido Piedra Diamante»
 
 _plantillas: Optional[Dict[str, np.ndarray]] = None
 
@@ -46,7 +47,7 @@ def plantillas() -> Dict[str, np.ndarray]:
     global _plantillas
     if _plantillas is None:
         _plantillas = {}
-        for clase in CLASES:
+        for clase in (*CLASES, *OTRO_TEXTO):
             im = cv2.imdecode(np.fromfile(str(DIR / f"{clase}.png"), np.uint8), cv2.IMREAD_GRAYSCALE)
             _plantillas[clase] = im > 127
     return _plantillas
@@ -86,7 +87,7 @@ def clasificar(texto: np.ndarray) -> str:
             dif = int((a != _correr(t, alto, dy)).sum()) / total
             if dif <= menor:
                 mejor, menor = clase, dif
-    return mejor
+    return OTRO_TEXTO.get(mejor, mejor)
 
 
 def leer_lineas(frame: Optional[np.ndarray]) -> List[Linea]:

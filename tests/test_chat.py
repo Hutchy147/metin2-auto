@@ -49,7 +49,7 @@ def leer(*cuadros, diario=None):
 @pytest.mark.parametrize("nombre, clase", [
     ("fallo", "fallo"), ("satisfactoria", "satisfactoria"), ("nada", "nada"), ("finalizada", "finalizada"),
     ("no_es_tuyo", "no_es_tuyo"), ("puntos_1", "puntos"), ("puntos_5", "puntos"), ("recibido_lagrima", "recibido"),
-    ("recibido_ebano", "recibido"), ("online", "ajena"), ("grupo", "ajena"),
+    ("recibido_ebano", "recibido"), ("recibido_diamante", "recibido"), ("online", "ajena"), ("grupo", "ajena"),
     ("satisfactoria_tapada", "satisfactoria"), ("puntos_tapada", "puntos"),
 ])
 def test_cada_linea_da_su_clase(nombre, clase):
