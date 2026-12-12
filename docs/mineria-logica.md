@@ -52,6 +52,8 @@ en el minimapa.
 
 - Puntos verdes del minimapa (`radar.puntos_verdes`: ROI (676,8,114,100), centro (731.4,69.1), 1 px = 2 unidades,
   norte arriba) y hover del mouse para leer el nombre.
+- **Descartar ruido** (idea de Xian55/WowClassicGrindBot, `MinimapNodeFinder`): a cada píxel verde se le cuentan los
+  vecinos verdes; los sueltos se descartan y se promedia el grupo. También se ignora el borde del minimapa.
 - **Caché por posición:** id de veta = mapa + x,y. Una veta ya leída no se vuelve a pasar con el mouse mientras el
   punto siga ahí.
 - El cartel de invasión que a veces aparece ya está resuelto (según Mateo); si tapa el minimapa, se espera y se relee.
@@ -67,6 +69,15 @@ La navegación vieja llegaba bien y se destrababa de las estructuras: se reusa. 
   se marca bloqueada para siempre.
 - **A\*** sobre la grilla para ir a la veta; si no hay camino conocido, se usa la navegación vieja y se aprende de lo que pasa.
 - Se guarda en `mapas/<mapa>.npy` (o similar) y se recarga al iniciar.
+- **Inalcanzable** (idea de Xian55/WowClassicGrindBot, `StuckDetector`): se compara con la **mejor distancia lograda**
+  hacia el destino, no con la última lectura. Si en 20 s no mejora, el destino es inalcanzable desde ese lado. Veta
+  común: se descarta. Lágrima de Cielo: se reintenta desde otro lado del anillo, sin abandonarla.
+- **Escalera de destrabe** (ideas de wakopik/metin2-farm-bot, MIT, y de Xian55): W, A, D, S en ese orden, porque W y
+  S seguidas devuelven al personaje al mismo punto trabado. **Sin ESC:** en algunos casos abre el menú de opciones y
+  deja WASD sin efecto. Cada intento de la escalera se loguea.
+- **Rumbo con teclas** (ideas de Xian55 `Navigation.AdjustHeading` y geogio123/Racing-game-AI, MIT): corregir solo si
+  el desvío supera un mínimo (zona muerta), frenar antes de un giro grande y dosificar el giro de forma proporcional al
+  ángulo, para que no zigzaguee.
 - El movimiento con teclas es torpe: con la cámara fija arriba (sección 6) se puede probar caminar con clic en el piso
   hacia el próximo punto del camino. Se mide con los logs antes de cambiarlo.
 
@@ -75,6 +86,12 @@ Ni OpenBot ni Syraxius sirven como código: leen memoria. Solo se toma la idea.
 ## 6. Ubicarse alrededor de la veta (cámara cenital)
 
 - Al llegar, cámara de arriba y alejada, con la veta al centro. Así la geometría pantalla↔piso es casi fija.
+- **Máscara de interfaz** (idea de jamnicki/metin2_vision_bot, `fill_non_clickable_wth_black`, y de
+  SirValecekLuis/Metin2Bot-OpenCV, zonas prohibidas): antes de detectar se tapan con negro los rectángulos fijos de la
+  interfaz a 800×600 (efectos, misiones, barra de abajo, minimapa y barra derecha, chat), y el bot nunca hace clic
+  dentro de esas zonas.
+- **Confirmar antes del clic** (idea del tutorial de Albion, learncodebygaming/opencv_tutorials `confirm_tooltip`,
+  MIT): con el mouse sobre la roca se espera el cartel «Veta de …» (`minado.buscar_veta`) antes de hacer clic.
 - **Anillo de 16 puntos** alrededor de la roca, a distancia de minado. Cada punto se marca libre u ocupado con las
   cajas del detector (clase jugador/propio).
 - **Ciclo rápido** (~6 s por punto): el punto libre más cercano que no se probó → clic → 1,5 s → clic en la roca →
@@ -116,11 +133,21 @@ lleno, una línea nueva cae en la misma fila; el código daba "falló" si el cha
 vista en cualquier línea vieja. Entonces un «Recibido Mineral …» nuevo se leía como falla, el bot hacía clic y cortaba
 la minería. Además, si el texto de falla no estaba aprendido, cualquier texto nuevo contaba como resultado.
 
+**Señal de fin de intento** (idea de predaalex/metin2-AI, el "Metin2-AI" de 6 clientes): la línea de que subieron
+los puntos de minería sale **con éxito y con falla** (confirmado por Mateo). Es la señal de que el intento terminó, con
+antirrebote de 5 s. «Satisfactoria» o el texto de falla solo dicen cómo salió. «Recibido Mineral …» nunca trae
+puntos, así que no puede pasar por fin de intento.
+
+**Tiempo mínimo de minado** (idea de SirValecekLuis/Metin2Bot-OpenCV `check_mining_state`, que ignora el éxito en los
+primeros 4 s): un resultado que llega en los primeros segundos después del clic se toma como del intento anterior y no
+dispara otro clic. El valor exacto sale de los logs (pique→resultado).
+
 Regla nueva: se detecta que entró una línea, se recorta **solo esa línea** (la de abajo) y se clasifica contra
 plantillas. Nada se decide por texto viejo a la vista.
 
 | Línea nueva | Significa | Transición |
 |---|---|---|
+| puntos de minería aumentaron | terminó un intento (éxito o falla) | habilita el próximo clic (con antirrebote) |
 | «La minería ha resultado satisfactoria.» | salió mineral | volver a picar ya y sumar un Z pendiente |
 | mensaje de falla | no salió | volver a picar |
 | «Recibido Mineral …» (rojo de sistema) | se levantó el mineral | marcar recogido; **no toca el picado** |
@@ -196,8 +223,16 @@ Cada paso se puede probar a mano antes del siguiente.
 | jamnicki/metin2_vision_bot | YOLOv8 a 800×600, OCR de mensajes | no visible |
 | notsaki/Mt2-Stone-Farm-Bot | plantillas, muerte por botón de revivir | GPL-3.0 |
 | SkidBit/Metin-2-Bot-Rubinum2-Pserver | histéresis de objetivo (lee memoria: solo la idea) | no revisada |
+| predaalex/metin2-AI (`farm-ore/main.py`) | línea de puntos como fin de intento, antirrebote de 5 s | sin licencia |
+| SirValecekLuis/Metin2Bot-OpenCV (`modules/mining.py`) | tiempo mínimo antes de aceptar un éxito; zonas prohibidas | sin licencia |
+| Xian55/WowClassicGrindBot | radar sin píxeles sueltos, mejor distancia + 20 s, escalera de destrabe, zona muerta del rumbo | sin licencia |
+| wakopik/metin2-farm-bot (`src/bot.cpp` `AntiStuckRecover`) | orden W, A, D, S y sin ESC | MIT |
+| geogio123/Racing-game-AI (`autopilot.py`) | giro proporcional con zona muerta | MIT |
+| learncodebygaming/opencv_tutorials (`009_bot/bot.py`) | confirmar el cartel antes del clic | MIT |
 
-De todos se toman **ideas, no código**: GPL obligaría a cambiar la licencia del repo y sin licencia no se puede copiar.
+De los MIT se puede copiar código citando la licencia; de los GPL, no sin cambiar la licencia del repo; de los que no
+tienen licencia, solo ideas. Los repos están como submódulos en la rama `referencias-bots`, con su índice en
+`referencias/BOTS.md`.
 
-"Metin2-AI" (minar con hasta 6 clientes con clics fijos) no apareció en el tema metin2 de GitHub ni en búsquedas.
-Falta el link.
+"Metin2-AI" es predaalex/metin2-AI: 6 clientes a 800×600, el usuario ubica cada personaje en la veta a mano y el bot
+solo lee el chat con OCR y hace clic en un punto fijo. No camina ni busca vetas.
