@@ -3,7 +3,7 @@
 Fecha: 12/12/2026. Commit: `0febbf0`. Prompt: `docs/prompts/paso-02.md`, con `notas-para-paso-02.md` aplicadas.
 
 ## Resultado
-`core/chat.py` devuelve solo las líneas que entraron, con su clase por texto. Probado en el juego el 12/12; falta saber si el Z corta la minería.
+`core/chat.py` devuelve solo las líneas que entraron, con su clase por texto. Probado en el juego el 12/12.
 
 ## Qué se tocó
 
@@ -48,11 +48,11 @@ Fecha: 12/12/2026. Commit: `0febbf0`. Prompt: `docs/prompts/paso-02.md`, con `no
 ## Dato para el paso 3: qué dispara «Minería finalizada»
 En 5 de las 10 capturas con esa línea hay otra captura **un segundo antes**, con la línea que la precedió: 3 veces «Recibido Mineral …»,
 1 «falló» con puntos y 1 ajena. Coincide con la hipótesis del diseño: el bot viejo tomaba cualquier texto nuevo como resultado,
-hacía clic y ese clic cortaba la minería. No está probado: tampoco se descarta que la corte el Z. Se separa en el juego minando a
-mano: juntar con Z mientras se mina, sin hacer clic, y ver si sale.
+hacía clic y ese clic cortaba la minería. No está probado: tampoco se descarta que la corte el Z. **Actualización:** Mateo confirmó
+que el Z no la corta; queda el clic (ver el final).
 
 ## Lo que necesito de Mateo
-La prueba de abajo ya está hecha. Falta una: apretar Z mientras pica, sin hacer clic, anotando la hora. Si aparece el cartel «¡Ir!», conviene cerrarlo.
+Nada más para este paso: la prueba de abajo ya está hecha. Si aparece el cartel «¡Ir!», conviene cerrarlo.
 
 ## Sin comprobar
 - Cómo se apaga una línea en el juego: el test supone que se funde con el fondo.
@@ -93,12 +93,14 @@ Mateo contó lo que hizo sin horas; el visor no registra teclas ni clics. La cor
 - El lector anda contra el juego en vivo. Resultado y puntos entraron juntos las 5 veces y no hubo `ajena`.
 - **Un clic puede cortar la minería:** Mateo vio que el clic afuera la cortó, y las dos `finalizada` son de clics según su relato.
 
+- **El Z no corta la minería:** lo confirmó Mateo el 12/12, después de la prueba. El registro es compatible (tras `recibido` no salió
+  `finalizada`), pero solo no alcanza para probarlo: no muestra si estaba picando al apretar Z.
+
 **Qué no queda confirmado**
-- **Si la corta el Z.** Después de `recibido` no salió `finalizada`, pero no sabemos si en ese momento estaba picando. El
-  resultado siguiente llegó 28 s después del Z, y entre resultados seguidos hubo 18 y 21 s: quizá volvió a picar después de juntar.
 - Si un segundo clic sobre la misma veta la corta siempre, a veces o nunca.
 - `nada`, `no_es_tuyo` y `ajena` no aparecieron en vivo; siguen probadas solo con capturas.
 - Que no se haya perdido ninguna línea: no hay video para contrastar.
 
 **Para el paso 3:** mientras se pica, no hacer clics de más. El diseño no cambia: `finalizada` vuelve a picar y guarda los 3 s
-anteriores (clics y Z), y ese registro va a separar las dos causas.
+anteriores. El Z se puede apretar mientras pica, como pide la recolección en paralelo (7.3). En el diseño 7.2 sigue escrita la
+sospecha «un clic o un Z»: propongo dejar solo el clic.
