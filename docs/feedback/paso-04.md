@@ -72,4 +72,8 @@ La prueba de «Cómo validarlo».
 4. Revisar `eventos.csv` y `vetas.csv` de la sesión en `vetas/mineria/`.
 
 ## Probado por Mateo en el juego
-_(Pendiente.)_
+12/12, 13:00, Veta de Amatista en CH6, en (194, 784), sin gente alrededor. Mateo a las 13:04: «va bien, extrae, levanta el mineral
+cuando sale exitoso y los clics van bien dirigidos».
+
+**Fuera de la validación de este paso, por decisión de Mateo:** los casos con otros jugadores cerca y con una Lágrima. Quedan
+anotados en `docs/mineria-logica.md`, sección 10, «Pendiente para las pruebas reales».

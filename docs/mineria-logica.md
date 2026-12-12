@@ -261,6 +261,16 @@ Objetivo: que nunca más tarde 5–10 min en llegar a una veta sin que el log di
 
 Cada paso se puede probar a mano antes del siguiente.
 
+### Pendiente para las pruebas reales (Mateo, 12/12)
+
+No frenan la validación del paso 4: la veta de la prueba no tenía gente ni era una Lágrima. Se validan cuando haya más
+gente o salga una Lágrima.
+
+- [ ] **Con otros jugadores al lado:** el clic sigue yendo a la roca aunque la tapen, y la minería no se corta.
+- [ ] **Mineral ajeno:** «no es tuyo» queda como `z_bloqueada_ajeno` en `eventos.csv` y no dispara nada.
+- [ ] **Lágrima de Cielo:** la reconoce por el cartel, la pica hasta agotarla y levanta el mineral.
+- [ ] **Lágrima sin resultado en un minuto:** vuelve a picar, no la deja; a los 10 min sin picar, avisa.
+
 ## 11. Referencias y licencias
 
 | Repo | Qué se toma | Licencia |
