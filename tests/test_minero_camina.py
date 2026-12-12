@@ -346,3 +346,10 @@ def test_un_mob_mas_cerca_que_la_roca_no_se_prueba_primero(monkeypatch):
     monkeypatch.setattr(m.vetas, "candidatas_roca", lambda f, radio: [(400, 365), (430, 255), (400, 150)])     # a 60, 58 y 155 px; la veta, a 5 u
     monkeypatch.setattr(m.vetas, "leer_nombre", lambda f, p: EBANO if p == (400, 150) else None)
     assert j.m._buscar_roca(None) == (400, 150) and mirados == [(400, 150)]
+
+
+@pytest.mark.parametrize("tipo", [EBANO, LAGRIMA])
+def test_una_veta_adentro_de_un_carrusel_se_ignora_y_va_a_la_otra(monkeypatch, tipo):
+    j = Templo(monkeypatch, (161, 850), (131, 824, tipo), (204, 817, CRISTAL), tipos_extra="cristal")      # la de Ébano del 12/12
+    j.hasta(lambda: j.m.estado == MINAR)
+    assert _a(j.pos, (204, 817)) <= 6 and j.motivos("sin_lugar") == [""] and "inalcanzable" not in j.motivos("deja_veta")

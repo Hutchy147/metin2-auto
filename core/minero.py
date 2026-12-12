@@ -118,6 +118,7 @@ class Veta:
     lecturas: int = 0                  # veces que se pasó el mouse por su punto sin leer el nombre
     releer: float = float("-inf")      # desde cuándo se puede volver a probar
     otra_seccion: bool = False         # ya se anotó que queda del otro lado del acantilado
+    sin_lugar: bool = False            # ya se anotó que no hay dónde pararse: adentro de un carrusel
 
     @property
     def lagrima(self) -> bool:
@@ -480,7 +481,7 @@ class Minero:
         """La de tipo con más prioridad y, entre iguales, la más cercana. Solo tipos permitidos, sin agotadas ni descartadas."""
         ahora = self.reloj()
         sirven = [v for v in self.vetas if v.ausente_desde is None and not v.agotada and self._prioridad(v.tipo) > 0
-                  and self._descartadas.get(v.id, 0.0) <= ahora and self._de_este_lado(v)]
+                  and self._descartadas.get(v.id, 0.0) <= ahora and self._de_este_lado(v) and self._hay_parada(v)]
         if not sirven:
             return None
         mejor = max(self._prioridad(v.tipo) for v in sirven)
@@ -497,6 +498,16 @@ class Minero:
             return self.distancia(v) or 0.0
         p = self.caminante.parada(self.posicion, (v.x, v.y), self.cfg.parada)
         return self.caminante.largo(self.posicion, p) if p else float("inf")
+
+    def _hay_parada(self, v: Veta) -> bool:
+        """Las vetas de adentro de los carruseles (`marca_8` y `marca_9`) se ignoran, también una Lágrima: el techo las tapa y habría
+        que acercar y mover la cámara (decisión de Mateo, 12/12)."""
+        if self.caminante is None or self.posicion is None or self.caminante.parada(self.posicion, (v.x, v.y), self.cfg.parada):
+            return True
+        if not v.sin_lugar:
+            v.sin_lugar = True
+            self._anotar("sin_lugar", veta=v)
+        return False
 
     def _de_este_lado(self, v: Veta) -> bool:
         """PROVISIONAL hasta el paso 5b: una veta del otro lado del acantilado no se elige, porque todavía no usa la escalera."""
