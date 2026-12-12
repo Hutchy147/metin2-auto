@@ -2,11 +2,14 @@
 
 **Objetivo:** que ningún mensaje se lea por texto viejo a la vista. Diseño: sección 7.2.
 
+**Antes de empezar, leé `docs/feedback/notas-para-paso-02.md`:** trae lo que sale de la revisión del paso 1
+(clasificar por texto y no por color, la clase nueva de «No puedes recoger…» y las 105 capturas que ya hay).
+
 - Reescribí `core/chat.py` para que detecte cuándo entra una línea nueva, recorte **solo esa línea** (la de abajo,
   también con el chat lleno, cuando la línea nueva cae en la misma fila) y la clasifique contra plantillas en:
-  `puntos`, `satisfactoria`, `fallo`, `recibido`, `nada`, `finalizada`, `ajena`.
+  `puntos`, `satisfactoria`, `fallo`, `recibido`, `nada`, `finalizada`, `no_es_tuyo`, `ajena`.
 - `ajena` guarda el recorte en el diario para aprenderlo después.
-- Faltan plantillas de «Minería finalizada» y de «Recibido Mineral de Lágrima de Cielo»: pedímelas, decime exactamente
+- Si en `vetas/chat_nuevo` no están las plantillas de «Minería finalizada» o de «Recibido Mineral de Lágrima de Cielo», pedímelas, decime exactamente
   qué captura necesitás (zona, color) y armá una herramienta chica `tools/capturar_linea_chat.py` que guarde la línea
   de abajo del chat como plantilla cuando aprieto una tecla.
 - Tests con capturas sintéticas, incluido **el caso del bug**: chat lleno, un «falló» viejo a la vista y entra un

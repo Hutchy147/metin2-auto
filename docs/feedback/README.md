@@ -8,3 +8,4 @@ qué quedó sin comprobar y qué hay que decidir.
 |---|---|---|
 | [paso-00.md](paso-00.md) | Lectura del diseño y choques con el código | Con decisiones pendientes |
 | [paso-01.md](paso-01.md) | Rescatar detectores, mapa y navegación | Hecho; falta la validación de Mateo |
+| [notas-para-paso-02.md](notas-para-paso-02.md) | Revisión de los pasos 0 y 1, para el paso 2 | Leer antes del paso 2 |
