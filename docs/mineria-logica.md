@@ -132,6 +132,8 @@ Ni OpenBot ni Syraxius sirven como código: leen memoria. Solo se toma la idea.
 - **Aparece una de más prioridad** (Mateo, 12/12): se deja la actual, aunque la esté picando, y se va a la mejor. Vale para todo el
   orden, no solo para la Lágrima. La que se dejó no se descarta: si sigue ahí, se vuelve.
 - **Encadenar** (Mateo, 12/12): al terminar una veta, si hay otra conocida que sirve, va directo, sin pasar por el punto medio.
+- **Lo matan** (Mateo, 12/12): revive «Aquí» y sigue minando, con lo mismo que el autocaza (`auto_m2/revivir.py`): hasta 3 muertes por
+  hora, y no revive si lo frenaron a mano hace menos de 2 min. Al retomar pone la cámara arriba y busca vetas de cero.
 - **Agotada, cualquier tipo** (Mateo, 12/12): «Nada para extraer» sale cuando la veta se desvanece. Se marca agotada, no se
   vuelve a elegir y se sigue con la próxima, sin espera.
 - **Un minuto picando sin «satisfactoria», «falló» ni puntos** (Mateo, 12/12): primero se busca la causa. Volver a picar no

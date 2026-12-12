@@ -21,3 +21,11 @@ Que mover el mouse al minimapa mientras pica no corte el picado en el juego. Al 
 
 ## Tests
 449 passed, 1 skipped. Nuevo: `tests/test_prioridad_vetas.py` (12).
+
+## Revivir y seguir (agregado el 12/12)
+Minar ya revivía con la lógica del autocaza, pero se negaba a retomar (`Bot.reanudar`): era del paso 4, cuando no sabía caminar. Ahora
+retoma, salvo con `al_lado`. Al volver mantiene F 3 s y G 2 s, que tienen tope, porque sin la cámara de arriba no reconoce la roca.
+
+- Solo revive si el bot estaba prendido. Con el bot cerrado no hay quien lo haga.
+- **Sin comprobar en el juego:** la vuelta completa después de una muerte, y si al revivir la cámara cambia.
+- Si el que lo mató sigue al lado de la veta, vuelve ahí igual. Lo frena el tope de 3 muertes por hora.

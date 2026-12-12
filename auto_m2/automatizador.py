@@ -416,6 +416,16 @@ class Bot:
         def reloj() -> float:
             return time.monotonic() - pausado[0]
 
+        if self._camara_arriba:                            # F aleja y G sube, las dos con tope: si ya estaba así, no cambia nada
+            self._camara_arriba = False
+            ver()                                          # sin foco, espera
+            for k, seg in (("f", 3.0), ("g", 2.0)):
+                if listo() and self._send_keys:
+                    key_down(k)
+                    try:
+                        run.stop.wait(seg)
+                    finally:
+                        key_up(k)
         al_lado, caminante = bool(cfg.get("al_lado", False)), None      # true: ya estás parado junto a la veta, pica esa y termina
         if not al_lado:
             from core.caminante import Caminante
@@ -470,6 +480,7 @@ class Bot:
         with self._lock:
             self._tap(key, 0.08)
 
+    _camara_arriba = False
     FRENO_RESPETA_S = 120.0     # un freno manual reciente gana sobre el revivir (que tarda ~15 s en volver)
 
     def frenado_hace_poco(self) -> bool:
@@ -481,9 +492,11 @@ class Bot:
         if self.frenado_hace_poco():
             log.info("Revivido, pero lo frenaron a mano hace poco: no retomo el modo.")
             return False
-        if mode_id in MODES and MODES[mode_id].mineria:    # TODO paso 6: todavía no sabe volver a la veta
-            log.info("Revivido, pero Minar no sabe volver a la veta: no retomo el modo.")
-            return False
+        if mode_id in MODES and MODES[mode_id].mineria:
+            if load_config().get("mineria", {}).get("al_lado", False):
+                log.info("Revivido, pero con `al_lado` Minar no camina: no retomo el modo.")
+                return False
+            self._camara_arriba = True                     # por si al revivir la cámara vuelve a la del juego
         if not self.active:
             self.toggle(mode_id)
         return True
