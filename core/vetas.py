@@ -82,10 +82,31 @@ def buscar_roca(frame: np.ndarray, cerca_de: Tuple[int, int] = vista.YO, radio: 
     return mejor
 
 
+def _rocas_por_color(frame: np.ndarray, centro: Tuple[int, int], radio: int) -> List[Tuple[int, int]]:
+    """Bultos oscuros que no son verdes, del más cercano al más lejano. A la sombra de un árbol la roca tiene el mismo
+    brillo que las hojas y por umbral de brillo se funde con ellas; por color se separa."""
+    f = frame.astype(np.int16)
+    b, g, r = f[..., 0], f[..., 1], f[..., 2]
+    m = ((f.max(axis=2) < 110) & (g - r < 4) & (g - b < 40)).astype(np.uint8)
+    if frame.shape[0] >= 560 and frame.shape[1] >= 780:
+        m[530:, :] = 0
+        m[:170, 655:] = 0
+    n, _, st, _c = cv2.connectedComponentsWithStats(cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)))
+    halladas = []
+    for x, y, w, h, area in ([int(v) for v in s] for s in st[1:n]):
+        if not (24 <= w <= 100 and 24 <= h <= 100) or area < 0.4 * w * h or not 0.55 <= w / h <= 1.8:
+            continue
+        c = (x + w // 2, y + h // 2)
+        d = math.hypot(c[0] - centro[0], c[1] - centro[1])
+        if 30 <= d <= radio:
+            halladas.append((d, c))
+    return [c for _, c in sorted(halladas)]
+
+
 def candidatas_roca(frame: np.ndarray, centro: Tuple[int, int] = vista.YO, radio: int = RADIO_ROCA, max_n: int = 6
                     ) -> List[Tuple[int, int]]:
-    """Todos los bloques oscuros con tamaño de roca a menos de `radio` del personaje, del más cercano al más lejano.
-    Varios umbrales de brillo: la roca sobre piedra o con otra luz es más clara (la forma estricta la descartaba por
+    """Todos los bloques oscuros con tamaño de roca a menos de `radio` del personaje: primero los que se separan del pasto por color
+    y después los demás, cada grupo del más cercano al más lejano. Varios umbrales de brillo: la roca sobre piedra o con otra luz es más clara (la forma estricta la descartaba por
     9 px de área). Los mobs también pasan; los descarta el cartel con el mouse. Se acerca a la veta, así que la roca
     suele ser la más cercana."""
     if frame is None or frame.ndim != 3:
@@ -108,7 +129,9 @@ def candidatas_roca(frame: np.ndarray, centro: Tuple[int, int] = vista.YO, radio
             d = math.hypot(c[0] - centro[0], c[1] - centro[1])
             if 30 <= d <= radio and all(math.hypot(c[0] - o[0], c[1] - o[1]) > 25 for _, o in halladas):
                 halladas.append((d, c))                    # el personaje (d < 30) no cuenta; un duplicado de otro umbral, tampoco
-    return [c for _, c in sorted(halladas)][:max_n]
+    color = _rocas_por_color(frame, centro, radio)
+    resto = [c for _, c in sorted(halladas) if all(math.hypot(c[0] - o[0], c[1] - o[1]) > 25 for o in color)]
+    return (color + resto)[:max_n]
 
 
 def buscar_roca_cerca(frame: np.ndarray, previsto: Tuple[int, int], radio: int = 100) -> Optional[Tuple[int, int]]:

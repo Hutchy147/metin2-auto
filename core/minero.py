@@ -332,6 +332,8 @@ class Minero:
             self._hubo_resultado()
             if self.estado == MINAR:                       # sigue con el mismo pique
                 self._sin_resultado_desde, self._golpeo = ahora, golpeo
+        if v and v is self.veta and clase in (chat.SATISFACTORIA, chat.FALLO, chat.NADA):
+            v.visto = ahora                                # el chat habla de ella: sigue ahí
         if clase == chat.SATISFACTORIA and v:
             v.exitos += 1
         elif clase == chat.FALLO and v:

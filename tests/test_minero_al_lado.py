@@ -106,6 +106,7 @@ def test_pica_hasta_que_se_agota_sin_hacer_clics_de_mas():
     assert (fila["tipo_veta"], fila["piques"], fila["exitos"], fila["fallas"], fila["recolecciones"], fila["fin"]) == \
         ("Veta de Ébano", 4, 1, 2, 1, "agotada")
     assert "finalizada" not in [d["mensaje"] for _t, _n, d in j.eventos]
+    assert fila["visto_hace"] < 1 and fila["aparecio_hace"] > 55             # si no, `vetas.csv` dice que duró 0 s
 
 
 def test_recibido_mientras_pica_no_hace_clic():

@@ -90,3 +90,11 @@ def test_candidatas_incluyen_la_roca_clara_cerca_de_mobs_y_la_primera_es_la_mas_
     c = candidatas_roca(lienzo)
     assert c and math.hypot(c[0][0] - 319, c[0][1] - 178) < 15, c   # la más cercana al personaje es la roca
     assert any(math.hypot(x - 419, y - 26) < 25 for x, y in c)       # los mobs también son candidatos (los descarta el cartel)
+
+
+def test_la_roca_a_la_sombra_de_un_arbol_es_la_primera_candidata():
+    crop = cv2.imread(str(Path(__file__).parent / "fixtures" / "roca_bajo_arbol.png"))      # prueba del 12/12, 13:00:32: no la encontraba
+    lienzo = np.full((600, 800, 3), 120, np.uint8)
+    lienzo[100:530, 170:600] = crop
+    c = candidatas_roca(lienzo, radio=200)
+    assert c and np.hypot(c[0][0] - 404, c[0][1] - 249) < 12, c
