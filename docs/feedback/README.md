@@ -10,4 +10,5 @@ qué quedó sin comprobar y qué hay que decidir.
 | [paso-01.md](paso-01.md) | Rescatar detectores, mapa y navegación | Hecho; falta la validación de Mateo |
 | [notas-para-paso-02.md](notas-para-paso-02.md) | Revisión de los pasos 0 y 1, para el paso 2 | Leer antes del paso 2 |
 | [paso-02.md](paso-02.md) | Chat: clasificar solo la línea nueva | Hecho; falta la prueba de Mateo en el juego |
+| [notas-para-paso-03.md](notas-para-paso-03.md) | Revisión del paso 2, para el paso 3 | Leer antes del paso 3 |
 | [pendientes-finales.md](pendientes-finales.md) | Para el final: limpiar historial y chiste del README | Esperando al final |

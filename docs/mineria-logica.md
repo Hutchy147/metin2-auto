@@ -144,15 +144,18 @@ puntos, así que no puede pasar por fin de intento.
 primeros 4 s): un resultado que llega en los primeros segundos después del clic se toma como del intento anterior y no
 dispara otro clic. El valor exacto sale de los logs (pique→resultado).
 
-Regla nueva: se detecta que entró una línea, se recorta **solo esa línea** (la de abajo) y se clasifica contra
-plantillas. Nada se decide por texto viejo a la vista.
+Regla nueva: en cada cuadro se comparan las líneas del sistema con las del cuadro anterior y se clasifican **solo las
+que entraron**, contra plantillas de texto (no por color: todo el texto del sistema sale del mismo rosa). Pueden
+entrar varias juntas (el resultado y la de los puntos) y el chat de otros jugadores puede quedar debajo, así que no
+alcanza con mirar la línea de abajo (ajustado en el paso 2). Nada se decide por texto viejo a la vista.
 
 | Línea nueva | Significa | Transición |
 |---|---|---|
 | puntos de minería aumentaron | terminó un intento (éxito o falla) | habilita el próximo clic (con antirrebote) |
 | «La minería ha resultado satisfactoria.» | salió mineral | volver a picar ya y sumar un Z pendiente |
 | mensaje de falla | no salió | volver a picar |
-| «Recibido Mineral …» (rojo de sistema) | se levantó el mineral | marcar recogido; **no toca el picado** |
+| «Recibido Mineral …» | se levantó el mineral | marcar recogido; **no toca el picado** |
+| «No puedes recoger este objeto ya que no lo ganaste.» | el Z apuntó a un objeto ajeno | recogida fallida: dejar de insistir con Z sobre ese objeto |
 | «Nada para extraer aquí.» | la veta se agotó o el clic no cayó en ella | terminar Z pendientes, BUSCAR |
 | «Minería finalizada» | el personaje queda en animación pero ya no mina | volver a picar enseguida y guardar qué hizo el bot en los 3 s anteriores (clics, Z) |
 | cualquier otra | ajena (online, grupo, eventos) | guardar el recorte; no cambia nada |
@@ -160,7 +163,7 @@ plantillas. Nada se decide por texto viejo a la vista.
 «Minería finalizada» es el peor caso: la animación engaña. Hay que encontrar qué la dispara (sospecha: un clic o un Z
 en mal momento); por eso se loguea el contexto.
 
-**Faltan plantillas:** captura de «Minería finalizada» y de «Recibido Mineral de Lágrima de Cielo».
+**Plantillas:** completas desde el paso 2 (`core_templates/chat/`), sacadas de `vetas/chat_nuevo`.
 
 Respaldo opcional para líneas desconocidas: OCR (como hace jamnicki con Tesseract), solo offline o para aprender
 plantillas nuevas, porque es lento.

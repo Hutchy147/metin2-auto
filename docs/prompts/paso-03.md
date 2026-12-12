@@ -3,6 +3,9 @@
 **Objetivo:** la clase `Minero` vacía pero completa en estructura, y los logs desde el primer día. Diseño: secciones
 2, 3 y 8.
 
+**Antes de empezar, leé `docs/feedback/notas-para-paso-03.md`:** trae la revisión del paso 2 (el chat devuelve una
+lista de líneas nuevas, cómo dejar «Minería finalizada» y los avisos sin Telegram).
+
 - `core/minero.py`: clase pura como `Pescador`, con E/S inyectada (`ver`, `clic`, `clic_der`, `tecla`, `dormir`,
   `reloj`, `evento`, `caso`, `seguir`), estados como constantes (BUSCAR, IR, EVALUAR, PICAR, CONFIRMAR_INICIO,
   REUBICAR, MINAR), `Config` en dataclass con todos los tiempos del diseño, y topes. Los estados todavía no hacen nada
