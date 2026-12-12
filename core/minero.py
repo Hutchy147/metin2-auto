@@ -861,6 +861,10 @@ class Minero:
             previsto = d * self.cfg.px_por_unidad
             candidatas.sort(key=lambda c: abs(math.hypot(c[0] - vista.YO[0], c[1] - vista.YO[1]) - previsto))
         puntos += [c for c in candidatas if not self._roca or math.hypot(c[0] - self._roca[0], c[1] - self._roca[1]) > 15]
+        # un mob encima: el cartel que sale es el suyo, y el bulto es de los dos. Se prueba alrededor, donde asome la roca
+        aro = vetas.aros(f, radio=self.cfg.radio_roca)[:1]
+        cerca = [(x + dx, y + dy) for x, y in aro or puntos[:1] for dx, dy in ((0, 0), (-14, -10), (14, -10), (-14, 10), (14, 10))]
+        puntos = puntos[:1] + cerca + puntos[1:] if aro else puntos + cerca
         for p in puntos:
             if self.parado():
                 return None

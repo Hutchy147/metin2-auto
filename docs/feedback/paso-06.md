@@ -111,9 +111,40 @@ escalera; en los otros 9 la veta quedaba fuera del minimapa y esperó en el medi
 - **Calibración:** 7,2 a 7,4 s en todos.
 - **Diamante de abajo:** agotado en 4 min, 3 satisfactorios y 3 minerales levantados. `vetas.csv` le pone `fin` = `desaparecio`, aunque salió «Nada para extraer».
 - **La escalera, subiendo:** se trabó dos veces arriba, en (162, 867), contra un grupo de mobs, y salió las dos con el destrabe.
-- **Bajar la escalera solo no se probó en el juego.**
+- **Bajar la escalera solo:** ver la segunda tanda.
 - **A también gira la vista:** en los 3 destrabes que salieron con A, movió 3 a 4 u y giró 28° a 29°. La W no lo movió ninguna de las 3 veces.
 
 Sin arreglar:
-1. **Lee mal la posición cada tanto:** (182, 847) y (184, 848) estando en X 162 y 164: un 6 leído como 8. Anota vetas que no existen.
+1. ~~Lee mal la posición cada tanto, un 6 leído como 8~~: arreglado en la segunda tanda.
 2. Las tres fallas de la tercera prueba del paso 5.
+
+### Segunda tanda: dos vetas más, CH5, 12/12
+Pedido de Mateo: dos vetas de cualquier tipo saliendo del medio, para juntar registros. El Cristal salió encadenado, sin pasar por el medio.
+
+| | Lágrima (92, 833) | Amatista (211, 821) | Cristal (178, 880), abajo |
+|---|---|---|---|
+| Distancia | 69 u | 59 u | 66 u |
+| Elegir → llegar | 23,9 s | 33,9 s | 42,2 s |
+| De eso, calibrar | 7,4 s | 10,6 s | no hizo falta |
+| Frenó a | 4 u | 4 u | 3 u |
+| Primer clic | pica | pica | pica |
+| Destrabes en la ida | 0 | 0 | 0 |
+| Rutas rehechas | 0 | 1 | 2 |
+| Escalera | no | no | **la bajó solo** |
+| Clics que pican | 29 de 29 | 27 de 27 | 13 de 13 |
+| Satisfactorios / fallados | 8 / 20 | 8 / 18 | 6 / 6 |
+| Minerales levantados | 10 (2 eran de otro jugador, ya liberados) | 8 | 6 |
+| Fin | agotada | agotada | **la abandonó viva** (`sin_picar`) |
+| Vuelta al medio | 16,9 s | siguió al Cristal | **no pudo**; lo frenó Claude Code |
+
+El segundo Diamante de la primera tanda terminó agotado: 19 clics, 3 satisfactorios, 3 minerales, y volvió al medio en 32,9 s.
+
+- **Carruseles:** las vetas de adentro (`marca_8`, `marca_9`) se ignoran, por decisión de Mateo: el techo las tapa. Salió un Ébano en (131, 824).
+- **Arreglado, sin probar todavía en el juego** (sí con los cuadros de estas fallas):
+  1. Un mob parado sobre la roca: el bulto era de los dos y salía siempre el cartel del mob. Ahora busca el aro naranja de la veta elegida
+     (`vetas.aros`) y prueba alrededor.
+  2. Un 6 leído como 8: estaba en (164, 886), al pie de la escalera, y leyó (184, 886) casi un segundo. Vio una veta que no existía y cortó el
+     viaje. Ahora un 8 con el trazo del 6 no vale como lectura. En 9545 cuadros del video, ningún salto.
+  3. Al costado de la baranda (X 165 a 169) se creía en la escalera y subía contra la pared. `en_escalera` va ahora de X 158 a 164.
+- **Sin arreglar:** las tres rutas rehechas fueron por rozar `marca_8`, el carrusel del este; y calibrando se metió una vez en `sifon_izq`.
+- `tipos_extra` ya se sacó de `config.json`.

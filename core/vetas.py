@@ -103,6 +103,30 @@ def _rocas_por_color(frame: np.ndarray, centro: Tuple[int, int], radio: int) -> 
     return [c for _, c in sorted(halladas)]
 
 
+def aros(frame: np.ndarray, centro: Tuple[int, int] = vista.YO, radio: int = RADIO_ROCA) -> List[Tuple[int, int]]:
+    """Centros de los aros naranjas que el juego dibuja alrededor de la veta elegida: tres arcos, en un cuadrado de unos 44 px.
+    Se ve aunque un mob tape parte de la roca."""
+    if frame is None or frame.ndim != 3:
+        return []
+    f = frame.astype(np.int16)
+    m = ((f[..., 2] > 170) & (f[..., 2] - f[..., 1] > 90) & (f[..., 0] < 90)).astype(np.uint8)
+    if frame.shape[0] >= 560 and frame.shape[1] >= 780:
+        m[530:, :] = 0
+        m[:170, 655:] = 0
+    n, _, st, _c = cv2.connectedComponentsWithStats(cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8)))
+    arcos = [tuple(int(v) for v in s) for s in st[1:n] if s[4] >= 25 and s[2] <= 56 and s[3] <= 56]
+    halladas: List[Tuple[float, Tuple[int, int]]] = []
+    for x, y, w, h, _a in arcos:
+        juntos = [o for o in arcos if math.hypot(o[0] + o[2] / 2 - x - w / 2, o[1] + o[3] / 2 - y - h / 2) <= 42]
+        x0, y0 = min(o[0] for o in juntos), min(o[1] for o in juntos)
+        x1, y1 = max(o[0] + o[2] for o in juntos), max(o[1] + o[3] for o in juntos)
+        c = ((x0 + x1) // 2, (y0 + y1) // 2)
+        d = math.hypot(c[0] - centro[0], c[1] - centro[1])
+        if 36 <= x1 - x0 <= 54 and 36 <= y1 - y0 <= 54 and d <= radio and all(c != o for _, o in halladas):
+            halladas.append((d, c))
+    return [c for _, c in sorted(halladas)]
+
+
 def candidatas_roca(frame: np.ndarray, centro: Tuple[int, int] = vista.YO, radio: int = RADIO_ROCA, max_n: int = 6
                     ) -> List[Tuple[int, int]]:
     """Todos los bloques oscuros con tamaño de roca a menos de `radio` del personaje: primero los que se separan del pasto por color

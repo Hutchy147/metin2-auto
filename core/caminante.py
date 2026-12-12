@@ -28,7 +28,8 @@ def seccion(p: Punto) -> str:
 
 
 def en_escalera(p: Punto) -> bool:
-    return abs(p[0] - PIE[0]) <= 5 and CABEZA[1] + 2 < p[1] < PIE[1] - 2
+    """Entre las barandas. Desde X 165 ya es afuera: derecho a la cabeza choca con la pared (12/12)."""
+    return 158 <= p[0] <= 164 and CABEZA[1] + 2 < p[1] < PIE[1] - 2
 
 
 def cerrar_linea(mapa) -> None:

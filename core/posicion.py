@@ -43,6 +43,8 @@ def _digito(celda: np.ndarray) -> Tuple[str, int]:
     if not celda.any():
         return " ", 0
     err, d = min((int((celda != t).sum()), d) for d, t in _plantillas())
+    if d == "8" and celda[3, 0]:   # ese píxel es del 6: un 6 con píxeles de más (el 12/12 leyó 184 en 164, casi un segundo)
+        return "?", err
     return d, err
 
 
@@ -61,9 +63,11 @@ def leer_roi(roi: np.ndarray) -> Optional[Tuple[int, int, int]]:
             err = sum(e for _, e in lx + ly)
             sx = "".join(d for d, _ in lx).strip()
             sy = "".join(d for d, _ in ly).strip()
-            if sx.isdigit() and sy.isdigit() and (mejor is None or err < mejor[2]):
-                mejor = (int(sx), int(sy), err)
-    return mejor
+            if sx.replace("?", "0").isdigit() and sy.replace("?", "0").isdigit() and (mejor is None or err < mejor[2]):
+                mejor = (sx, sy, err)
+    if mejor is None or "?" in mejor[0] + mejor[1]:        # con un dígito dudoso no hay lectura: sigue valiendo la anterior
+        return None
+    return int(mejor[0]), int(mejor[1]), mejor[2]
 
 
 def leer_posicion(frame: np.ndarray) -> Optional[Tuple[int, int]]:

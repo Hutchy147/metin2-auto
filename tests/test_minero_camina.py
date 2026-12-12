@@ -353,3 +353,24 @@ def test_una_veta_adentro_de_un_carrusel_se_ignora_y_va_a_la_otra(monkeypatch, t
     j = Templo(monkeypatch, (161, 850), (131, 824, tipo), (204, 817, CRISTAL), tipos_extra="cristal")      # la de Ébano del 12/12
     j.hasta(lambda: j.m.estado == MINAR)
     assert _a(j.pos, (204, 817)) <= 6 and j.motivos("sin_lugar") == [""] and "inalcanzable" not in j.motivos("deja_veta")
+
+
+def test_al_costado_de_la_escalera_no_es_la_escalera():
+    from core.caminante import en_escalera
+    assert en_escalera((162, 875)) and not en_escalera((167, 875)) and not en_escalera((166, 880))
+
+
+def test_con_un_mob_encima_encuentra_la_roca_por_el_aro(monkeypatch):
+    import math
+    from pathlib import Path
+    import cv2
+    from core import vetas
+    f = cv2.imread(str(Path(__file__).parent / "fixtures" / "roca_con_mob_encima.png"))
+    assert [math.hypot(x - 346, y - 307) <= 3 for x, y in vetas.aros(f, radio=320)] == [True]
+    j = Templo(monkeypatch, (161, 850), (170, 850, EBANO))
+    del j.m._buscar_roca
+    monkeypatch.setattr(j.m, "ver", lambda: f)
+    monkeypatch.setattr(m.vetas, "candidatas_roca", vetas.candidatas_roca)
+    monkeypatch.setattr(m.vetas, "leer_nombre", lambda _f, p: EBANO if math.hypot(p[0] - 334, p[1] - 297) <= 10 else None)      # lo que el mob no tapa
+    p = j.m._buscar_roca(f)
+    assert p and math.hypot(p[0] - 346, p[1] - 307) <= 22
