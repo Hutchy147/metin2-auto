@@ -290,7 +290,7 @@ def test_inalcanzable_se_mide_contra_la_mejor_distancia():
 
 def test_la_lagrima_que_se_deja_se_vuelve_a_elegir_enseguida_y_la_comun_no():
     j = lagrima().minando()
-    assert j.pasos(0.1, "nada").pasos(0.1).estado == IR
+    assert j.pasos(0.1, "nada").estado == IR and j.veta.lagrima
     j = comun().minando()
     assert j.pasos(0.1, "nada").pasos(60).estado == BUSCAR
 
