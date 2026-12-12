@@ -7,8 +7,9 @@
 - IR: reusá `core/camino.py` y `core/mapa.py` rescatados.
 - Inalcanzable: compará con la **mejor distancia lograda**, no con la última; 20 s sin mejorar = inalcanzable. Común:
   se descarta. Lágrima: reintentar desde otro lado, sin abandonar.
-- Destrabe en escalera, **sin ESC**. Ojo: en este cliente A/D **giran**, no desplazan de costado (lo dice
-  `core/camino.py`). Adaptá la idea de W, A, D, S a eso (por ejemplo: S, girar ~90°, W) y proponémelo antes de fijarlo.
+- Destrabe en escalera, **sin ESC**: W, A, D, S en ese orden. Teclas según Mateo: **W/S avanzan y retroceden, A/D
+  mueven al personaje y Q/E giran la cámara.** El docstring de `core/camino.py` del tag dice que A/D giran: si el
+  código rescatado gira con A/D, avisame y no lo cambies sin que lo confirmemos en el juego.
 - Logueá cada intento de destrabe y el tiempo elegir→llegar.
 
 **Validación:** tests en verde. **Se puede probar en el juego:** desde lejos de una veta, activá el modo 7 y mirá en

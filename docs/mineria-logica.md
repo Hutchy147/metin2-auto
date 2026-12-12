@@ -72,6 +72,8 @@ La navegación vieja llegaba bien y se destrababa de las estructuras: se reusa. 
 - **Inalcanzable** (idea de Xian55/WowClassicGrindBot, `StuckDetector`): se compara con la **mejor distancia lograda**
   hacia el destino, no con la última lectura. Si en 20 s no mejora, el destino es inalcanzable desde ese lado. Veta
   común: se descarta. Lágrima de Cielo: se reintenta desde otro lado del anillo, sin abandonarla.
+- **Teclas** (según Mateo): W/S avanzan y retroceden, **A/D mueven al personaje** y **Q/E giran la cámara**. El
+  docstring de `core/camino.py` del tag dice que A/D giran: a confirmar en el juego antes de rescatar esa navegación.
 - **Escalera de destrabe** (ideas de wakopik/metin2-farm-bot, MIT, y de Xian55): W, A, D, S en ese orden, porque W y
   S seguidas devuelven al personaje al mismo punto trabado. **Sin ESC:** en algunos casos abre el menú de opciones y
   deja WASD sin efecto. Cada intento de la escalera se loguea.
