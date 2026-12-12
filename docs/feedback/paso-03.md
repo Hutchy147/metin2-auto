@@ -1,6 +1,7 @@
 # Paso 3 — Esqueleto del Minero y logs
 
-Fecha: 12/12/2026. Commit: `d3feb91`. Prompt: `docs/prompts/paso-03.md`, con `notas-para-paso-03.md` aplicadas.
+Fecha: 12/12/2026. Commits: `567ab4e`, `5db7230` y `d6fd8a8`. Prompt: `docs/prompts/paso-03.md`, con `notas-para-paso-03.md` aplicadas.
+También la decisión de Mateo sobre los Z (`notas-para-paso-04.md`), que llegó mientras se cerraba este paso.
 Mateo validó el paso 2 el 12/12.
 
 ## Resultado
@@ -42,6 +43,9 @@ la primera vez una no la detectó ningún test (que una Lágrima quedara descart
 7. **Mientras dura una muerte, desconexión o golpes, no toca nada:** lo resuelve la vigía. Después vuelve a BUSCAR.
 8. **No se eligen las vetas sin valor** según `radar.VALORES` (decisión de Mateo del 07/12).
 9. **`vetas.csv` tiene una columna `entera`:** vale `si` cuando se la vio aparecer y desaparecer. Solo esas sirven para medir cuánto dura.
+
+10. **Recoger es solo spam de Z:** se sacó ahora lo del esquema viejo (Z pendientes, topes de Z, foto por recolección sin
+    confirmar), en vez de dejarlo para el paso 4. Queda `Config.z_cada`. `no_es_tuyo` se registra como `z_bloqueada_ajeno`, sin acción.
 
 ## Choques con el diseño
 
