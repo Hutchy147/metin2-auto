@@ -4,7 +4,7 @@ Fecha: 12/12/2026. Commit: `2edd6be`. Prompt: `docs/prompts/paso-04.md`, con `no
 
 ## Resultado
 El modo 7 pica la veta que está junto al personaje hasta que se agota, aprieta Z todo el tiempo que mina, avisa y se apaga.
-Tests en verde. **Todavía no se probó en el juego.**
+Tests en verde y probado en el juego el 12/12 con una veta completa. Falta que Mateo lo dé por validado.
 
 ## Qué se tocó
 
@@ -58,7 +58,8 @@ Cambió un test del paso 3: en los 3 s previos a un corte ahora aparecen tambié
 La prueba de «Cómo validarlo».
 
 ## Sin comprobar
-- **Todo el ciclo contra el juego real.**
+- Los casos con gente cerca y con Lágrima: pasaron a las pruebas reales (ver abajo).
+- **El arreglo de la roca a la sombra, en el juego:** está probado con la foto de la prueba y otras 4 capturas, no en vivo.
 - **La búsqueda de la roca, con pocas capturas:** en las 3 viejas miradas a ojo que tienen una veta al lado, salió primera. Dos son de
   la misma veta y todas tienen la cámara desde arriba. Con otra cámara no se miró.
 - Hasta el paso 5 no sabe si está picando: si el clic no arranca nada, tarda alrededor de un minuto en darse cuenta. Ahí deja
@@ -74,6 +75,17 @@ La prueba de «Cómo validarlo».
 ## Probado por Mateo en el juego
 12/12, 13:00, Veta de Amatista en CH6, en (194, 784), sin gente alrededor. Mateo a las 13:04: «va bien, extrae, levanta el mineral
 cuando sale exitoso y los clics van bien dirigidos».
+
+**Lo que dice el registro** (13:00:28 a 13:08:54, hasta agotar la veta; lo lanzó Claude Code):
+- 23 intentos con 23 clics: 7 satisfactorios, 15 fallados y el último «Nada para extraer».
+- 7 de 7 minerales levantados, 1,7 a 1,9 s después de cada «satisfactoria». Ningún «Recibido» disparó un clic.
+- Ningún «Minería finalizada». Al agotarse, avisó y se apagó solo.
+- Cada intento tardó entre 12 y 30 s.
+
+**Dos fallas que aparecieron, arregladas en `6702306`** (364 passed):
+- **Tardó 5 s en encontrar la roca al arrancar.** Estaba a la sombra de un árbol y por brillo se confundía con las hojas. Ahora
+  `candidatas_roca` prueba primero por color (lo oscuro que no es verde).
+- **`vetas.csv` decía que la veta duró 0 s.** Ahora cuenta hasta el último mensaje del chat.
 
 **Fuera de la validación de este paso, por decisión de Mateo:** los casos con otros jugadores cerca y con una Lágrima. Quedan
 anotados en `docs/mineria-logica.md`, sección 10, «Pendiente para las pruebas reales».
