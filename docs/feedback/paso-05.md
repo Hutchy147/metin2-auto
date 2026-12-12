@@ -120,3 +120,15 @@ Fallas encontradas, sin arreglar:
    y la de abajo, «Recibido», se contó otra vez. `vetas.csv` dice 8 recolecciones y fueron 7. No cambia lo que hace el bot.
 3. **«<compañero> recibe …» no se reconoce** (sale `ajena`). Salió 1,4 s después de un «satisfactoria» propio, lo mismo que tarda un
    «Recibido»: parece que en grupo el mineral puede ir al otro. Visto una sola vez.
+
+**La misma Lágrima desde esta PC** (12/12, 14:11:22 a 14:23:01, CH6, en (120, 850)): el otro personaje, picando al lado. Lo lanzó Mateo.
+
+| | |
+|---|---|
+| Intentos empezados | 32, sin «Minería finalizada» |
+| Satisfactorios / fallados | 4 / 27, y el último «Nada para extraer» |
+| Minerales levantados | 4 |
+| `golpe` medido | 0,025 a 0,246 |
+| Mineral ajeno | 8 avisos, sin efecto |
+
+Se agotó sola y el modo se apagó. La lectura de 0,025 queda justo en el umbral: no hay margen para subirlo.
