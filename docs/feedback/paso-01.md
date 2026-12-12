@@ -1,6 +1,6 @@
 # Paso 1 — Rescatar detectores, mapa y navegación del tag
 
-Fecha: 12/12/2026. Commit: `bdd75a3`. Prompt: `docs/prompts/paso-01.md`.
+Fecha: 12/12/2026. Commit: `62560ca`. Prompt: `docs/prompts/paso-01.md`.
 Mateo aprobó la lista de archivos antes de copiar.
 
 ## Qué se agregó
@@ -53,6 +53,28 @@ lo usaba** fuera de su test: `camino.py` calcula el rumbo moviéndose. Si lee bi
 
 - **Límite:** el cursor tapa la flecha mientras se lee la posición; hay que alternar las lecturas.
 - **Sin comprobar:** su precisión en capturas reales. Propuesta: medirla antes de decidir en el paso 6.
+
+## Choque con el cambio `c0246ff` (teclas)
+
+Ese cambio del diseño entró mientras se hacía este paso. Pide confirmar en el juego qué hacen A/D **antes** de rescatar
+la navegación. `core/camino.py` ya estaba copiado, pero no está conectado a nada, así que no mueve al personaje.
+
+**El código rescatado sí gira con A/D** (líneas 155, 219, 388 y 558). También sabe girar con Q/E mientras camina con W
+(`calibrar_marcha`), y con `solo_marcha` usa solo W + Q/E para caminar. El valor por defecto de `solo_marcha` es `False`.
+
+Lo que midió el bot viejo, según los logs de la PC principal:
+
+| Tecla | Medición | Cómo |
+|---|---|---|
+| W + E | Entre 80 y 98 °/s, casi siempre 90 a 97 | Por la rotación de la imagen y por la posición |
+| D | Entre 19 y 62 °/s, muy dispersa | Comparando el rumbo al caminar antes y después de apretarla |
+
+Q/E giran de forma clara y pareja. Lo de D no demuestra que gire: un personaje que se desplaza de costado también puede
+cambiar el rumbo medido. No contradice lo que dice Mateo.
+
+**Propuesta para el paso 6:** caminar solo con W + Q/E, que es también lo que pidió Mateo, y dejar A/D para el destrabe.
+Antes, una prueba a mano en el juego: parado en un lugar abierto, mantener D un segundo y mirar si el personaje se corre
+de lugar, gira en el sitio o las dos cosas. No se cambió nada del código.
 
 ## Cómo validarlo
 

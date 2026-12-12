@@ -29,6 +29,7 @@ Fecha: 12/12/2026. Sin código. Corresponde a `docs/prompts/00-general.md`, punt
 | 1 | Los pasos 7 y 8 usan el detector para contar gente y marcar puntos ocupados | El modelo da mAP50 1,0 en `propio`, pero 0,019 en `jugador` y 0,083 en `mob` (82 imágenes de validación) | Hacer el paso 11 antes del 8 | Pendiente |
 | 2 | Avisar por Telegram (7.3 y paso 4) | El repo ya no tiene Telegram: `vigia.avisar` es log, sonido y HUD | Sacarlo del diseño | Pendiente |
 | 3 | «Recibido» sale en rojo de sistema | En las capturas es del mismo rosa, BGR (200,200,255), que las demás líneas | Distinguirlo por texto, no por color | Pendiente |
+| 4 | A/D mueven al personaje, Q/E giran la cámara (`c0246ff`) | `core/camino.py` gira con A/D | Caminar con W + Q/E; ver `paso-01.md` | Falta probar en el juego |
 
 ## Decidido por Mateo
 
