@@ -57,7 +57,20 @@ en el minimapa.
 - **Caché por posición:** id de veta = mapa + x,y. Una veta ya leída no se vuelve a pasar con el mouse mientras el
   punto siga ahí.
 - El cartel de invasión que a veces aparece ya está resuelto (según Mateo); si tapa el minimapa, se espera y se relee.
-- Prioridad: Lágrima de Cielo primero; entre comunes, la más cercana por camino, no en línea recta.
+- **Vetas permitidas, en orden de prioridad** (Mateo, 12/12): Lágrima de Cielo, Ébano, Diamante, Oro Blanco. Las demás no
+  se minan, y una sin nombre leído no se elige hasta leerlo. Entre dos del mismo tipo, la más cercana por camino, no en
+  línea recta.
+
+### Punto medio (Mateo, 12/12; recuperado del bot viejo)
+
+- `punto_base` = **(161, 849)**: desde ahí se ve todo el terreno y cualquier veta nueva.
+- **Sin nada para hacer**, el bot va al punto medio y espera ahí mirando el minimapa. Si en el camino aparece una veta
+  permitida, va a ella.
+- **Al entrar a un canal**, primero va al punto medio, salvo que ya vea una Lágrima. Si no puede llegar, no deja de minar por eso.
+- La línea del acantilado (`escalera_cruce_y` = 872) solo se cruza por la escalera: `escalera_pie` (162, 886) y
+  `escalera_cabeza` (162, 860). Para subir se pasa primero por el **pie**: yendo directo a la cabeza, el bot viejo rodeaba el
+  acantilado y se trababa. Si ya está sobre la escalera, sigue derecho: volver al pie choca con la baranda.
+- La decisión ya está en `core/minero.py`; caminar hasta ahí es del paso 6.
 
 ## 5. Movimiento y mapa transitable ("tipo aspiradora")
 
@@ -105,9 +118,20 @@ Ni OpenBot ni Syraxius sirven como código: leen memoria. Solo se toma la idea.
 ### Regla de veta
 
 - **Lágrima de Cielo:** nunca se abandona por gente ni por tiempo (entran hasta ~8 personajes). Se deja solo si el
-  punto desaparece del minimapa, sale «Nada para extraer», muere o le pegan. A los 10 min sin picar avisa y sigue.
-- **Comunes:** 15 s desde que llega hasta el primer pique; si no, se descarta 2 min. Con 3 o más personajes alrededor
-  se descarta de lejos.
+  punto desaparece del minimapa, sale «Nada para extraer», muere, le pegan o cambia el canal. A los 10 min sin picar avisa y sigue.
+- **Comunes** (Ébano, Diamante, Oro Blanco): 15 s al lado sin poder picar; si no, se descarta 2 min. Con 3 o más personajes
+  alrededor se descarta de lejos.
+- **Agotada, cualquier tipo** (Mateo, 12/12): «Nada para extraer» sale cuando la veta se desvanece. Se marca agotada, no se
+  vuelve a elegir y se sigue con la próxima, sin espera.
+- **Un minuto picando sin «satisfactoria», «falló» ni puntos** (Mateo, 12/12): primero se busca la causa. Volver a picar no
+  reinicia el minuto; solo lo reinicia un resultado. Va a `eventos.csv` como `sin_resultado` con la causa, y foto.
+
+| Causa | Cómo se sabe | Qué hace |
+|---|---|---|
+| `quedo_lejos` | La posición está a más de 12 unidades de la veta, o todavía se mueve | Vuelve a la veta |
+| `cortada` | Salió «Minería finalizada», o se lo vio picar y ya no | Vuelve a picar |
+| `nunca_empezo` | No pica, y nunca se lo vio picar | Vuelve a picar |
+| `sin_causa` | Ninguna de las anteriores | Común: se descarta 2 min. Lágrima: vuelve a picar |
 
 ## 7. Eventos
 
@@ -156,7 +180,7 @@ alcanza con mirar la línea de abajo (ajustado en el paso 2). Nada se decide por
 | mensaje de falla | no salió | volver a picar |
 | «Recibido Mineral …» | se levantó el mineral | contar en el log; **no toca el picado** |
 | «No puedes recoger este objeto ya que no lo ganaste.» | el Z apuntó a un objeto ajeno | solo se registra (`z_bloqueada_ajeno`); el Z sigue igual |
-| «Nada para extraer aquí.» | la veta se agotó o el clic no cayó en ella | BUSCAR |
+| «Nada para extraer aquí.» | la veta se desvanece | marcarla agotada (cualquier tipo) y BUSCAR la próxima |
 | «Minería finalizada» | el personaje queda en animación pero ya no mina | volver a picar enseguida y guardar qué hizo el bot en los 3 s anteriores (clics, Z) |
 | cualquier otra | ajena (online, grupo, eventos) | guardar el recorte; no cambia nada |
 
@@ -200,7 +224,10 @@ Evento con nombre propio: **`z_bloqueada_ajeno`**, cuando entra `no_es_tuyo`. So
 para saber cuánto pasa.
 
 **Fotos** solo en casos raros, para no cargar el bot: «Minería finalizada», línea
-desconocida, más de 60 s sin resultado.
+desconocida, más de 60 s sin resultado (con la causa en el nombre).
+
+**Canal:** se lee solo del cartel «Iberia, CHn», debajo del minimapa (`core/canal.py`). Si cambia, se cierran las vetas que se
+seguían (`cambio_de_canal` en `vetas.csv`), porque en el otro canal son otras.
 
 Objetivo: que nunca más tarde 5–10 min en llegar a una veta sin que el log diga por qué.
 

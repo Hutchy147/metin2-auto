@@ -4,6 +4,9 @@
 
 - BUSCAR: `puntos_verdes` descartando píxeles sueltos (contar vecinos, ignorar el borde), hover para leer el nombre,
   caché por posición, prioridad a Lágrima de Cielo.
+- Punto medio (diseño, sección 4): completá `_caminar_al_medio` para ir a `punto_base` (161, 849), por la escalera si hay que
+  cruzar `escalera_cruce_y`. La decisión de cuándo ir ya está en `core/minero.py`. En el tag, mirá `volver_a_base` y
+  `pasar_escalera` de `auto_m2/automatizador.py`.
 - IR: reusá `core/camino.py` y `core/mapa.py` rescatados.
 - Inalcanzable: compará con la **mejor distancia lograda**, no con la última; 20 s sin mejorar = inalcanzable. Común:
   se descarta. Lágrima: reintentar desde otro lado, sin abandonar.

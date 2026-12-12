@@ -5,7 +5,7 @@
 
 Diseño: docs/mineria-logica.md, secciones 2, 3, 7.2 y 8. **Esto es el esqueleto (paso 3):** están los estados, las
 transiciones, los topes, la regla de veta y los logs. Los sentidos y los movimientos (al final de la clase) todavía no
-miran ni tocan nada: devuelven «no sé» y los completan los pasos 4 a 8.
+miran ni tocan nada: devuelven «no sé» y los completan los pasos 4 a 8. El canal y el chat sí se leen.
 
 En cada paso, en este orden: se lee el chat (nunca se pierde una línea), se revisan las interrupciones y la regla de
 veta, y recién ahí actúa el estado.
@@ -16,7 +16,7 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional, Tuple
 
-from core import chat
+from core import canal, chat
 from core.radar import _plano, valor_de
 
 BUSCAR, IR, EVALUAR, PICAR = "buscar", "ir", "evaluar", "picar"
@@ -26,16 +26,25 @@ PICANDO = (PICAR, CONFIRMAR_INICIO, MINAR)       # estados donde un mensaje del 
 # lo que puede decir `_medir_inicio` (7.1)
 GOLPEA, SE_ACERCA, SIN_GOLPE, LEJOS = "golpea", "se_acerca", "sin_golpe", "lejos"
 
+# por qué una veta no da resultado (6, regla de veta)
+QUEDO_LEJOS, NUNCA_EMPEZO, CORTADA, SIN_CAUSA = "quedo_lejos", "nunca_empezo", "cortada", "sin_causa"
+
 
 @dataclass
 class Config:
     cada: float = 0.1                  # s entre pasos
+    canal_cada: float = 1.0            # s entre lecturas del canal
     # 4. minimapa
     misma_veta: float = 14.0           # unidades: dos lecturas más cerca que esto son la misma veta
     alcance: float = 90.0              # unidades: más cerca que esto el punto tiene que verse en el minimapa (el radio es 104)
     veta_ausente: float = 3.0          # s sin ver el punto, estando a la vista, para darla por desaparecida
     # 5. camino
     inalcanzable: float = 20.0         # s sin mejorar la mejor distancia lograda
+    punto_base: Tuple[int, int] = (161, 849)       # el punto medio: desde acá se ve todo el terreno y cualquier veta nueva
+    tolerancia_base: float = 3.0
+    escalera_pie: Tuple[int, int] = (162, 886)     # la línea del acantilado solo se cruza por la escalera (la usa el paso 6)
+    escalera_cabeza: Tuple[int, int] = (162, 860)
+    escalera_cruce_y: float = 872.0
     # 6. lugar alrededor de la veta
     puntos_anillo: int = 16
     tras_moverse: float = 1.5          # s entre el clic en el punto libre y el clic en la roca
@@ -53,8 +62,8 @@ class Config:
     # 7.2 chat
     antirrebote: float = 5.0           # s después de un fin de intento en los que otra línea de puntos no cuenta
     min_minado: float = 4.0            # s después del clic en los que un fin de intento es del intento anterior
-    sin_resultado: float = 60.0        # s minando sin que termine el intento: foto y otro pique
-    max_sin_resultado: int = 3         # veces seguidas de lo anterior antes de descartar una común
+    sin_resultado: float = 60.0        # s picando sin «satisfactoria», «falló» ni puntos: se busca la causa
+    lejos_de_veta: float = 12.0        # unidades: más lejos que esto no se puede estar picando (a medir en el paso 4)
     contexto: float = 3.0              # s de clics y teclas que se guardan con «Minería finalizada»
     # 7.3 recoger es solo apretar Z mientras mina (lo hace el paso 4)
     z_cada: float = 1.5
@@ -69,6 +78,7 @@ class Veta:
     tipo: str
     aparecio: float                    # reloj de la primera y de la última vez que se la vio
     visto: float
+    agotada: bool = False              # salió «Nada para extraer»: se está desvaneciendo, no se vuelve a elegir
     vio_nacer: bool = False            # apareció en un lugar que ya se estaba mirando: `aparecio` es cuando nació
     ausente_desde: Optional[float] = None
     piques: int = 0                    # intentos empezados (entradas a MINAR)
@@ -83,6 +93,11 @@ class Veta:
 
 def es_lagrima(tipo: str) -> bool:
     return "lagrima" in _plano(tipo)
+
+
+def prioridad(tipo: str) -> float:
+    """Mayor = primero: Lágrima, Ébano, Diamante, Oro Blanco (`radar.VALORES`). 0 = no se mina, o no se sabe qué es."""
+    return valor_de(tipo) if tipo and not tipo.startswith("(") else 0.0
 
 
 def _nada(*_a, **_k) -> None:
@@ -110,11 +125,15 @@ class Minero:
         self.frame = None
         self.posicion: Optional[Tuple[int, int]] = None
         self._pos_previa: Optional[Tuple[int, int]] = None      # la de la última lectura de vetas
+        self.canal: Optional[int] = None           # el último que se leyó
+        self._canal_leido, self._canal_otro = float("-inf"), None
         self.gente: Optional[int] = None           # personajes alrededor de la veta actual; None = no se sabe
         self.vetas: List[Veta] = []                # las que siguen existiendo, hasta donde se sabe
         self.veta: Optional[Veta] = None           # la que se está trabajando
         self._ultima: Optional[Veta] = None        # a la que van las líneas que llegan después de dejarla
         self._descartadas: Dict[str, float] = {}   # id -> hasta cuándo
+        self._primero_al_medio = False             # recién entró al canal: antes de una común, pasar por el punto medio
+        self._en_medio: Optional[bool] = None      # para anotar una sola vez que va o que llegó
         self._corte: Optional[str] = None
         self._acciones: deque = deque(maxlen=50)   # (reloj, qué) de cada clic y tecla
         self._ultimo_clic = self._ultimo_fin = float("-inf")
@@ -133,6 +152,10 @@ class Minero:
         self._acciones.append((self.reloj(), f"tecla {k}"))
         self._tecla(k)
 
+    def _ultimas_acciones(self, segundos: float) -> List[str]:
+        ahora = self.reloj()
+        return [f"-{ahora - t:.1f}s {que}" for t, que in self._acciones if ahora - t <= segundos]
+
     # -- logs ---------------------------------------------------------------------
     def distancia(self, v: Optional[Veta]) -> Optional[float]:
         if v is None or self.posicion is None:
@@ -142,7 +165,7 @@ class Minero:
     def _anotar(self, nombre: str, *, mensaje: str = "", resultado: str = "", veta: Optional[Veta] = None) -> None:
         v = veta or self.veta
         d = self.distancia(v)
-        self.evento(nombre, id_veta=v.id if v else "", tipo_veta=v.tipo if v else "", estado=self.estado, mensaje=mensaje,
+        self.evento(nombre, canal=self.canal, id_veta=v.id if v else "", tipo_veta=v.tipo if v else "", estado=self.estado, mensaje=mensaje,
                     posicion=self.posicion, distancia=None if d is None else round(d), personajes=self.gente,
                     resultado=resultado)
 
@@ -161,6 +184,9 @@ class Minero:
         if estado == MINAR:
             self._sin_picar_desde = None
             self._clics_sin_golpe = 0
+            self._golpeo = self._golpeo or motivo == GOLPEA
+            if self._sin_resultado_desde is None:          # volver a picar no reinicia la cuenta: solo un resultado
+                self._sin_resultado_desde = ahora
             if self.veta:
                 self.veta.piques += 1
         self._anotar("estado", resultado=motivo)
@@ -170,8 +196,15 @@ class Minero:
         self._sin_picar_desde: Optional[float] = None      # None: todavía no llegó, o está picando
         self._ultimo_aviso = float("-inf")
         self._mejor_distancia, self._mejoro = float("inf"), self.reloj()
-        self._clics_sin_golpe = self._sin_resultado = 0
+        self._clics_sin_golpe = 0
+        self._hubo_resultado()
         self._releer = float("-inf")
+
+    def _hubo_resultado(self) -> None:
+        """Arranca de cero lo que se junta para saber por qué una veta no da resultado."""
+        self._sin_resultado_desde: Optional[float] = None
+        self._golpeo = False                               # se lo vio picar
+        self._cortes = 0                                   # «Minería finalizada»
 
     def _dejar(self, motivo: str, descartar: bool = False) -> None:
         """Termina con la veta actual y vuelve a BUSCAR. Una Lágrima no se descarta nunca."""
@@ -188,6 +221,7 @@ class Minero:
     def paso(self) -> None:
         self.frame = f = self.ver()
         lineas = self.lector.leer(f)
+        self._seguir_canal(f)
         self.posicion = self._leer_posicion(f)
         self._seguir_vetas(self._leer_vetas(f))
         self.gente = self._contar_gente(f)
@@ -205,10 +239,10 @@ class Minero:
         finally:
             self.cerrar()
 
-    def cerrar(self) -> None:
+    def cerrar(self, fin: str = "fin_de_corrida") -> None:
         """Escribe las vetas que seguían a la vista."""
         for v in self.vetas:
-            self._cerrar_veta(v, "fin_de_corrida")
+            self._cerrar_veta(v, fin)
         self.vetas = []
 
     # -- interrupciones y regla de veta ---------------------------------------------
@@ -248,6 +282,11 @@ class Minero:
     # -- chat (7.2) -----------------------------------------------------------------
     def _mensaje(self, clase: str) -> None:
         v, ahora, resultado = self.veta or self._ultima, self.reloj(), ""
+        if clase in (chat.SATISFACTORIA, chat.FALLO, chat.PUNTOS):
+            golpeo = self._golpeo
+            self._hubo_resultado()
+            if self.estado == MINAR:                       # sigue con el mismo pique
+                self._sin_resultado_desde, self._golpeo = ahora, golpeo
         if clase == chat.SATISFACTORIA and v:
             v.exitos += 1
         elif clase == chat.FALLO and v:
@@ -267,14 +306,38 @@ class Minero:
         if self.estado not in PICANDO:
             return
         if resultado == "fin_de_intento":
-            self._sin_resultado = 0
             self._entrar(PICAR, resultado)
         elif clase == chat.FINALIZADA:
+            self._cortes += 1
             self.caso("mineria_finalizada", self.frame, veta=v.id if v else "", estado=self.estado,
-                      antes=[f"-{ahora - t:.1f}s {que}" for t, que in self._acciones if ahora - t <= self.cfg.contexto])
+                      antes=self._ultimas_acciones(self.cfg.contexto))
             self._entrar(PICAR, clase)
-        elif clase == chat.NADA:
-            self._dejar(clase, descartar=True)
+        elif clase == chat.NADA:                           # la veta se desvanece: no se vuelve, sea del tipo que sea
+            if self.veta:
+                self.veta.agotada = True
+            self._dejar("agotada")
+
+    # -- canal ------------------------------------------------------------------------
+    def _seguir_canal(self, f) -> None:
+        ahora = self.reloj()
+        if ahora - self._canal_leido < self.cfg.canal_cada:
+            return
+        self._canal_leido, leido = ahora, self._leer_canal(f)
+        if leido is None or leido == self.canal:           # sin lectura vale el último
+            self._canal_otro = None
+        elif self.canal is None:
+            self.canal = leido
+            self._anotar("canal")
+        elif leido != self._canal_otro:                    # un cambio se cree con dos lecturas iguales seguidas
+            self._canal_otro = leido
+        else:                                              # otro canal: las vetas son otras
+            self._dejar("cambio_de_canal")
+            self.cerrar("cambio_de_canal")
+            self._descartadas.clear()
+            self._ultima = self._pos_previa = self._canal_otro = self._en_medio = None
+            self._primero_al_medio = True
+            self.canal = leido
+            self._anotar("canal")
 
     # -- vetas a la vista (vetas.csv) -------------------------------------------------
     def _seguir_vetas(self, leidas: Optional[List[Tuple[int, int, str]]]) -> None:
@@ -284,6 +347,11 @@ class Minero:
         ahora, a_la_vista = self.reloj(), []
         for x, y, tipo in leidas:
             v = min(self.vetas, key=lambda o: math.hypot(o.x - x, o.y - y), default=None)
+            if v is not None and v.agotada and ahora - v.visto > self.cfg.veta_ausente and \
+                    math.hypot(v.x - x, v.y - y) <= self.cfg.misma_veta:
+                self.vetas.remove(v)                       # una agotada que se dejó de ver no vuelve: es otra en el mismo lugar
+                self._cerrar_veta(v, "no_estaba_al_volver")
+                v = None
             if v is None or math.hypot(v.x - x, v.y - y) > self.cfg.misma_veta:
                 v = Veta(f"{self.mapa}_{x}_{y}", x, y, tipo, ahora, ahora)
                 previa = self._pos_previa
@@ -307,24 +375,50 @@ class Minero:
 
     def _cerrar_veta(self, v: Veta, fin: str) -> None:
         ahora = self.reloj()
-        self.ciclo_veta(id_veta=v.id, tipo_veta=v.tipo, aparecio_hace=ahora - v.aparecio, visto_hace=ahora - v.visto,
+        self.ciclo_veta(canal=self.canal, id_veta=v.id, tipo_veta=v.tipo, aparecio_hace=ahora - v.aparecio, visto_hace=ahora - v.visto,
                         fin=fin, entera=v.vio_nacer and fin == "desaparecio", piques=v.piques, exitos=v.exitos,
                         fallas=v.fallas, recolecciones=v.recolecciones)
 
     def _elegir(self) -> Optional[Veta]:
-        """Lágrima primero; entre las demás, la más cercana. No elige las descartadas ni las que no valen nada."""
+        """La de tipo con más prioridad y, entre iguales, la más cercana. Solo tipos permitidos, sin agotadas ni descartadas."""
         ahora = self.reloj()
-        sirven = [v for v in self.vetas if v.ausente_desde is None and valor_de(v.tipo) > 0
+        sirven = [v for v in self.vetas if v.ausente_desde is None and not v.agotada and prioridad(v.tipo) > 0
                   and self._descartadas.get(v.id, 0.0) <= ahora]
         # TODO paso 6: la distancia tiene que ser por camino, no en línea recta.
-        return min(sirven, key=lambda v: (not v.lagrima, self.distancia(v) or 0.0), default=None)
+        return min(sirven, key=lambda v: (-prioridad(v.tipo), self.distancia(v) or 0.0), default=None)
 
     # -- estados ----------------------------------------------------------------------
     def _en_buscar(self, f) -> None:
         v = self._elegir()
-        if v is not None:
+        if v is not None and (v.lagrima or not self._primero_al_medio):
             self._nueva_veta(v)
+            self._primero_al_medio, self._en_medio = False, None
             self._entrar(IR, "elegida")
+            return
+        self._al_punto_medio(f)
+
+    def _al_punto_medio(self, f) -> None:
+        """Nada para hacer: ir al punto medio y esperar ahí mirando el minimapa."""
+        ahora, d = self.reloj(), float("inf")
+        if self.posicion is not None:
+            d = math.hypot(self.cfg.punto_base[0] - self.posicion[0], self.cfg.punto_base[1] - self.posicion[1])
+        if d <= self.cfg.tolerancia_base:
+            if self._en_medio is not True:
+                self._en_medio = True
+                self._anotar("punto_medio", resultado="llego")
+            self._primero_al_medio = False
+            return
+        if self._en_medio is not False:
+            self._en_medio = False
+            self._mejor_distancia, self._mejoro = float("inf"), ahora
+            self._anotar("punto_medio", resultado="va")
+        if d < self._mejor_distancia:
+            self._mejor_distancia, self._mejoro = d, ahora
+        elif ahora - self._mejoro >= self.cfg.inalcanzable:
+            self._anotar("punto_medio", resultado="inalcanzable")
+            self._primero_al_medio = False                 # no se puede llegar: no frenar las comunes por eso
+            self._mejor_distancia, self._mejoro = float("inf"), ahora
+        self._caminar_al_medio(f)
 
     def _en_ir(self, f) -> None:
         ahora, d = self.reloj(), self.distancia(self.veta)
@@ -383,16 +477,41 @@ class Minero:
             self._entrar(PICAR)
 
     def _en_minar(self, f) -> None:
-        if self.reloj() - self._desde < self.cfg.sin_resultado:
+        lleva = self.reloj() - self._sin_resultado_desde
+        if lleva < self.cfg.sin_resultado:
             return
-        self._sin_resultado += 1
-        self.caso("sin_resultado", f, veta=self.veta.id if self.veta else "", veces=self._sin_resultado)
-        if self._sin_resultado >= self.cfg.max_sin_resultado and not (self.veta and self.veta.lagrima):
+        medida = self._medir_inicio(f)
+        if medida is None and lleva < self.cfg.sin_resultado + self.cfg.confirmar:
+            return                                         # medir si está picando lleva un par de segundos
+        causa = self._por_que_no_avanza(medida)
+        d = self.distancia(self.veta)
+        self.caso(f"sin_resultado_{causa}", f, veta=self.veta.id if self.veta else "", medida=medida, se_lo_vio_picar=self._golpeo,
+                  cortes=self._cortes, distancia=None if d is None else round(d), antes=self._ultimas_acciones(lleva))
+        self._anotar("sin_resultado", resultado=causa)
+        self._hubo_resultado()
+        if causa == SIN_CAUSA and not (self.veta and self.veta.lagrima):
             self._dejar("sin_resultado", descartar=True)
+        elif causa == QUEDO_LEJOS and self.veta:
+            self._mejor_distancia, self._mejoro = float("inf"), self.reloj()
+            self._entrar(IR, causa)
+            self._sin_picar_desde = None                   # vuelve a contar cuando llegue
         else:
-            self._entrar(PICAR, "sin_resultado")
+            self._entrar(PICAR, causa)
+
+    def _por_que_no_avanza(self, medida: Optional[str]) -> str:
+        d = self.distancia(self.veta)
+        if medida in (LEJOS, SE_ACERCA) or (d is not None and d > self.cfg.lejos_de_veta):
+            return QUEDO_LEJOS
+        if self._cortes or (self._golpeo and medida == SIN_GOLPE):
+            return CORTADA                                 # lo dijo el chat, o estaba picando y ya no
+        if medida == SIN_GOLPE:
+            return NUNCA_EMPEZO
+        return SIN_CAUSA
 
     # -- sentidos y movimientos: los completan los pasos 4 a 8 ---------------------------
+    def _leer_canal(self, f) -> Optional[int]:
+        return canal.leer_canal(f)
+
     def _leer_posicion(self, f) -> Optional[Tuple[int, int]]:
         """x, y del personaje (paso 4)."""
 
@@ -409,6 +528,9 @@ class Minero:
     def _caminar(self, f) -> bool:
         """Avanza hacia la veta. True cuando llegó (paso 6)."""
         return False
+
+    def _caminar_al_medio(self, f) -> None:
+        """Avanza hacia `punto_base`, por la escalera si hay que cruzar `escalera_cruce_y` (paso 6)."""
 
     def _hay_lugar(self, f) -> Optional[bool]:
         """¿El lugar donde está parado sirve? None = sin detector (paso 7)."""

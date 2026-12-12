@@ -132,14 +132,12 @@ class DiarioMineria(Diario):
     VETAS = ("id_veta", "tipo_veta", "corrida", "canal", "aparecio", "ultima_vez", "duracion_s", "fin", "entera",
              "piques", "exitos", "fallas", "recolecciones")
 
-    canal = ""                                             # lo pone quien sepa en qué canal está
-
     def _fila(self, archivo: str, columnas, datos: dict) -> None:
         try:
-            base = os.path.dirname(self.carpeta.rstrip("/\\"))
+            base, canal = os.path.dirname(self.carpeta.rstrip("/\\")), datos.get("canal")
             os.makedirs(base, exist_ok=True)
             self._escribir(os.path.join(base, archivo), columnas,
-                           {**datos, "corrida": os.path.basename(base), "canal": self.canal})
+                           {**datos, "corrida": os.path.basename(base), "canal": f"CH{canal}" if canal else ""})
         except Exception:
             log.exception("No pude escribir en %s", archivo)
 

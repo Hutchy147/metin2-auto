@@ -9,7 +9,7 @@ from core import minero as m
 from core.diario import Diario, DiarioMineria, nueva_sesion
 from core.minero import (BUSCAR, CONFIRMAR_INICIO, EVALUAR, IR, MINAR, PICAR, REUBICAR, Config, Minero)
 
-LAGRIMA, COMUN, OTRA = "Veta de Lágrima de Cielo", "Veta de Ébano", "Veta de Diamante"
+LAGRIMA, COMUN, OTRA, ORO = "Veta de Lágrima de Cielo", "Veta de Ébano", "Veta de Diamante", "Veta de Oro Blanco"
 
 
 class Juego(Minero):
@@ -20,6 +20,7 @@ class Juego(Minero):
         self.clics, self.eventos, self.casos, self.filas, self.entra = [], [], [], [], []
         self.corte = None
         self.pos, self.puntos, self.personajes, self.pegan = (500, 500), list(vetas), None, False
+        self.ch, self.caminatas = 3, 0
         self.llega, self.lugar, self.roca, self.medida, self.otro = llega, None, (400, 300), m.GOLPEA, True
         super().__init__(ver=lambda: "cuadro", clic=lambda x, y: self.clics.append((self.t, x, y)), clic_der=lambda x, y: None,
                          tecla=lambda k: None, parado=lambda: False, config=Config(**cfg), dormir=self._pasar,
@@ -34,6 +35,12 @@ class Juego(Minero):
     def _lineas(self, _f):
         clases, self.entra = self.entra, []
         return [SimpleNamespace(clase=c) for c in clases]
+
+    def _leer_canal(self, f):
+        return self.ch
+
+    def _caminar_al_medio(self, f):
+        self.caminatas += 1
 
     def _leer_posicion(self, f):
         return self.pos
@@ -90,11 +97,11 @@ class Juego(Minero):
 
 
 def comun(**k):
-    return Juego((520, 500, COMUN), **k)
+    return Juego((505, 500, COMUN), **k)
 
 
 def lagrima(**k):
-    return Juego((520, 500, LAGRIMA), **k)
+    return Juego((505, 500, LAGRIMA), **k)
 
 
 # -- transiciones ----------------------------------------------------------------------
@@ -213,31 +220,164 @@ def test_mineria_finalizada_vuelve_a_picar_y_guarda_lo_que_hizo_antes():
     assert len(j.clics) == 3
 
 
-def test_nada_para_extraer_deja_la_veta():
-    j = comun().minando()
-    j.pasos(0.1, "nada")
-    assert j.estado == BUSCAR and j.motivos("deja_veta") == ["nada"]
-
-
 def test_un_mineral_ajeno_solo_se_registra():
     j = comun().minando()
     j.pasos(0.1, "no_es_tuyo")
     assert j.eventos[-1][0] == "z_bloqueada_ajeno" and j.casos == [] and j.estado == MINAR
 
 
-def test_un_minuto_sin_resultado_guarda_foto_y_pica_de_nuevo():
+@pytest.mark.parametrize("tipo", [COMUN, LAGRIMA])
+def test_nada_para_extraer_marca_la_veta_agotada_y_sigue_con_la_proxima(tipo):
+    j = Juego((505, 500, tipo)).minando()
+    j.puntos.append((530, 500, ORO))                   # vale menos que la agotada, que sigue a la vista
+    j.pasos(0.5)
+    j.pasos(0.1, "nada")
+    assert j.motivos("deja_veta") == ["agotada"] and j.veta.tipo == ORO
+    j.puntos = j.puntos[:1]
+    j.pasos(300)
+    assert j.estado == BUSCAR and j.veta is None       # no vuelve a la agotada aunque pase el tiempo
+
+
+def test_otra_veta_en_el_lugar_de_la_agotada_se_elige():
+    j = comun().minando()
+    punto = j.puntos
+    j.pasos(0.1, "nada")
+    j.pos, j.puntos = (900, 900), []                   # se aleja: no ve cuándo se fue
+    j.pasos(60)
+    j.pos, j.puntos = (500, 500), punto
+    assert j.pasos(0.1).estado == IR
+
+
+# -- un minuto sin resultado: buscar la causa ------------------------------------------------
+
+def _sin_resultado(j, medida, **cambios):
+    for k, v in cambios.items():
+        setattr(j, k, v)
+    j.medida = medida
+    j.pasos(62)
+    evento = [d for n, d in j.eventos if n == "sin_resultado"][0]
+    assert j.casos[-1][0] == f"sin_resultado_{evento['resultado']}"      # la foto dice lo mismo que el evento
+    return evento["resultado"]
+
+
+def test_sin_causa_se_descarta_la_comun_y_la_lagrima_se_sigue_picando():
     j = comun().hasta(MINAR)
-    j.pasos(61)
-    assert [c[0] for c in j.casos] == ["sin_resultado"] and len(j.clics) == 2
+    assert _sin_resultado(j, m.GOLPEA) == "sin_causa"
+    assert j.motivos("deja_veta") == ["sin_resultado"] and j.estado == BUSCAR
+    j = lagrima().hasta(MINAR)
+    assert _sin_resultado(j, m.GOLPEA) == "sin_causa" and j.motivos("deja_veta") == [] and len(j.clics) == 2
+
+
+def test_si_quedo_lejos_vuelve_a_la_veta_sin_descartarla():
+    j = comun().hasta(MINAR)
+    j.llega = False
+    assert _sin_resultado(j, m.GOLPEA, pos=(480, 500)) == "quedo_lejos"
+    assert j.estado == IR and j.motivos("deja_veta") == []
+
+
+def test_si_nunca_empezo_a_picar_pica_de_nuevo():
+    j = comun()
+    j.medida = None                                    # entró a MINAR sin poder medir
+    j.hasta(MINAR)
+    assert _sin_resultado(j, m.SIN_GOLPE) == "nunca_empezo"
+    assert j.motivos("deja_veta") == [] and len(j.clics) == 2
+
+
+def test_si_estaba_picando_y_ya_no_algo_la_corto():
+    j = comun().hasta(MINAR)
+    assert _sin_resultado(j, m.SIN_GOLPE) == "cortada" and j.motivos("deja_veta") == []
+
+
+def test_los_cortes_por_chat_no_reinician_el_minuto():
+    j = comun().hasta(MINAR)
+    for _ in range(3):
+        j.pasos(19)
+        j.pasos(1, "finalizada")
+    j.pasos(5)
+    assert j.motivos("sin_resultado") == ["cortada"] and j.casos[-1][1]["cortes"] == 3
+
+
+def test_una_satisfactoria_sin_puntos_reinicia_el_minuto():
+    j = comun().hasta(MINAR).pasos(50)
+    j.pasos(50, "satisfactoria")
+    assert j.motivos("sin_resultado") == []
+
+
+def test_si_no_se_puede_medir_espera_un_par_de_segundos_y_no_inventa_la_causa():
+    j = comun()
+    j.medida = None
+    j.hasta(MINAR).pasos(61)
+    assert j.motivos("sin_resultado") == []
+    assert j.pasos(2).motivos("sin_resultado") == ["sin_causa"]
+
+
+# -- canal ---------------------------------------------------------------------------------
+
+def test_el_canal_va_en_los_eventos_y_sin_lectura_vale_el_ultimo():
+    j = comun().pasos(1)
+    j.ch = None
+    j.pasos(3)
+    j._anotar("x")
+    assert j.eventos[0][0] == "canal" and j.eventos[-1][1]["canal"] == 3
+
+
+def test_al_cambiar_de_canal_las_vetas_son_otras():
+    j = comun().minando()
+    j.ch, j.puntos, j.llega = 5, [(505, 500, COMUN)], False
+    j.pasos(0.9)
+    assert j.canal == 3                                # una sola lectura no alcanza
+    j.pasos(2)
+    assert j.canal == 5 and j.motivos("deja_veta") == ["cambio_de_canal"]
+    assert (j.filas[0]["canal"], j.filas[0]["fin"]) == (3, "cambio_de_canal")
+
+
+# -- punto medio --------------------------------------------------------------------------------
+
+def test_sin_nada_para_hacer_va_al_punto_medio_y_espera_ahi():
+    j = Juego().pasos(1)
+    assert j.estado == BUSCAR and j.motivos("punto_medio") == ["va"] and j.caminatas == 10
+    j.pos = (162, 850)
+    j.pasos(5)
+    assert j.motivos("punto_medio") == ["va", "llego"] and j.caminatas == 10
+    j.puntos = [(180, 850, COMUN)]
+    assert j.pasos(0.1).estado == IR
+
+
+def _entra_a_otro_canal(*vetas):
+    j = Juego().pasos(1)
+    j.ch, j.puntos, j.llega = 5, list(vetas), False
+    return j.pasos(3)
+
+
+def test_al_entrar_a_un_canal_pasa_primero_por_el_punto_medio_salvo_que_vea_una_lagrima():
+    j = _entra_a_otro_canal((505, 500, COMUN))
+    assert j.canal == 5 and j.estado == BUSCAR
+    j.pos = (161, 849)
+    j.puntos = [(170, 849, COMUN)]
+    j.pasos(0.2)
+    assert j.estado == IR
+    assert _entra_a_otro_canal((505, 500, LAGRIMA)).estado == IR
+
+
+def test_si_no_llega_al_punto_medio_no_deja_de_minar():
+    j = _entra_a_otro_canal((505, 500, COMUN)).pasos(25)
+    assert "inalcanzable" in j.motivos("punto_medio") and j.estado == IR
 
 
 # -- regla de veta -------------------------------------------------------------------------
 
-def test_primero_la_lagrima_aunque_este_mas_lejos_y_entre_comunes_la_mas_cercana():
-    j = Juego((510, 500, COMUN), (580, 500, LAGRIMA), llega=False).pasos(0.1)
-    assert j.veta.tipo == LAGRIMA
-    j = Juego((560, 500, COMUN), (530, 500, OTRA), llega=False).pasos(0.1)
-    assert j.veta.tipo == OTRA
+def test_prioridad_por_tipo_aunque_este_mas_lejos_y_entre_iguales_la_mas_cercana():
+    vetas = [(510, 500, ORO), (530, 500, OTRA), (550, 500, COMUN), (580, 500, LAGRIMA)]
+    for tipo in (LAGRIMA, COMUN, OTRA, ORO):
+        assert Juego(*vetas, llega=False).pasos(0.1).veta.tipo == tipo
+        vetas.pop()
+    j = Juego((560, 500, COMUN), (530, 500, COMUN), llega=False).pasos(0.1)
+    assert j.veta.x == 530
+
+
+@pytest.mark.parametrize("tipo", ["Veta de Cobre", "Veta de Cristal", "", "(nombre nuevo)"])
+def test_los_otros_tipos_y_los_sin_nombre_no_se_eligen(tipo):
+    assert Juego((505, 500, tipo)).pasos(5).estado == BUSCAR
 
 
 def test_comun_15_segundos_sin_picar_se_descarta_2_minutos():
@@ -269,12 +409,6 @@ def test_la_lagrima_no_se_abandona_por_gente_ni_por_tiempo_y_avisa_cada_10_minut
     assert j.motivos("aviso") == ["lagrima_sin_picar"] * 2
 
 
-def test_la_lagrima_sin_resultados_se_sigue_picando_y_la_comun_se_descarta():
-    assert lagrima().pasos(400).motivos("deja_veta") == []
-    j = comun().pasos(200)
-    assert j.motivos("deja_veta") == ["sin_resultado"] and len(j.casos) == 3
-
-
 def test_inalcanzable_se_mide_contra_la_mejor_distancia():
     j = comun(llega=False)
     j.pos = (440, 500)
@@ -286,13 +420,6 @@ def test_inalcanzable_se_mide_contra_la_mejor_distancia():
     assert i in (20, 21, 22) and j.motivos("deja_veta") == ["inalcanzable"]
     j = lagrima(llega=False).pasos(45)
     assert j.estado == IR and j.motivos("inalcanzable") == ["reintenta"] * 2
-
-
-def test_la_lagrima_que_se_deja_se_vuelve_a_elegir_enseguida_y_la_comun_no():
-    j = lagrima().minando()
-    assert j.pasos(0.1, "nada").estado == IR and j.veta.lagrima
-    j = comun().minando()
-    assert j.pasos(0.1, "nada").pasos(60).estado == BUSCAR
 
 
 # -- interrupciones --------------------------------------------------------------------------
@@ -364,7 +491,6 @@ def test_una_veta_que_queda_lejos_no_desaparecio():
 
 def test_el_diario_escribe_los_campos_de_la_seccion_8(tmp_path):
     d = nueva_sesion(str(tmp_path), clase=DiarioMineria)
-    d.canal = "CH3"
     j = comun()
     j.evento, j.ciclo_veta = d.evento, d.ciclo_veta
     j.minando().pasos(0.1, "satisfactoria", "puntos")
@@ -377,10 +503,10 @@ def test_el_diario_escribe_los_campos_de_la_seccion_8(tmp_path):
     chat = next(f for f in filas if f["mensaje"] == "puntos")
     assert (chat["corrida"], chat["canal"], chat["id_veta"], chat["tipo_veta"], chat["estado"], chat["posicion"],
             chat["distancia"], chat["resultado"]) == \
-        (base.name, "CH3", "templo_hwang_520_500", COMUN, MINAR, "500,500", "20", "fin_de_intento")
+        (base.name, "CH3", "templo_hwang_505_500", COMUN, MINAR, "500,500", "5", "fin_de_intento")
     with open(base / "vetas.csv", encoding="utf-8") as f:
         veta = list(csv.DictReader(f))[0]
-    assert tuple(veta) == DiarioMineria.VETAS and (veta["exitos"], veta["fin"]) == ("1", "fin_de_corrida")
+    assert tuple(veta) == DiarioMineria.VETAS and (veta["canal"], veta["exitos"], veta["fin"]) == ("CH3", "1", "fin_de_corrida")
 
 
 def test_el_diario_de_pesca_sigue_igual(tmp_path):
