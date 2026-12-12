@@ -705,10 +705,10 @@ def create_hud(bot: Bot, sample_requested: Optional[threading.Event] = None) -> 
 
 def _una_sola_instancia_por_perfil() -> None:
     """Dos instancias del mismo perfil manejando la misma ventana se pisan: la segunda no arranca."""
-    if not PERFIL or os.name != "nt":
+    if os.name != "nt":                      # también sin perfil: abrir iniciar.bat dos veces daba dos bots (pesca doble)
         return
     import ctypes
-    h = ctypes.windll.kernel32.CreateMutexW(None, False, f"Local\\m2_instancia_{PERFIL}")
+    h = ctypes.windll.kernel32.CreateMutexW(None, False, f"Local\\m2_instancia_{PERFIL or 'unico'}")
     if ctypes.windll.kernel32.GetLastError() == 183:                     # ERROR_ALREADY_EXISTS
         print(f"Ya hay una instancia del perfil «{PERFIL}» corriendo: no abro otra (cerrá la vieja).", flush=True)
         raise SystemExit(3)
@@ -721,7 +721,7 @@ def main() -> None:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S",
-                        handlers=[logging.StreamHandler(),
+                        handlers=([logging.StreamHandler()] if sys.stderr else []) + [   # con pythonw no hay consola
                                   logging.FileHandler(os.path.join(BASE_DIR, f"automatizador.{PERFIL}.log" if PERFIL else "automatizador.log"), encoding="utf-8")])
     windows.enable_dpi_awareness()
     log.info("Arranco %s administrador.", "como" if windows.is_elevated() else "sin ser")
