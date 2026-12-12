@@ -47,7 +47,7 @@ Acompaña al bot, no lo reemplaza: si no está prendida, el bot anda igual que a
 
 - **Detector** (`ia/servidor_vision.py`): YOLO en la placa, en su propio Python (`.venv-ia`, 3.12; el bot está en 3.14
   y PyTorch con CUDA no tiene ruedas para 3.14). Se instala con «Instalar IA.bat» y se arranca con «Iniciar IA.bat»
-  (dejar la ventana abierta). Las dos cuentas le preguntan por `http://127.0.0.1:8765` (`core/detector.py`).
+  (dejar la ventana abierta). Las dos cuentas le preguntan por `http://127.0.0.1:8766` (`core/detector.py`).
 - **Juez** (`core/juez.py`): Ollama con `qwen2.5vl:3b` (la 3060 Ti tiene 8 GB: el de 7B no entra cómodo con los dos
   clientes). Solo para decisiones dudosas: hoy, si el cartel de la roca no se lee y el muestrario no alcanza.
 - **Entrenar**: `.venv-ia\Scripts\python tools/entrenar_detector.py <datos.yaml>`; el set se arma con

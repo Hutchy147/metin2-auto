@@ -22,7 +22,7 @@ import numpy as np
 
 RAIZ = Path(__file__).resolve().parents[1]
 MODELO = Path(os.getenv("M2_IA_MODELO", RAIZ / "core_templates" / "detector" / "hwang.pt"))
-PUERTO = int(os.getenv("M2_IA_PUERTO", "8765"))
+PUERTO = int(os.getenv("M2_IA_PUERTO", "8766"))
 
 
 class Detector:

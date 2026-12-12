@@ -1,6 +1,6 @@
 """Detector de mobs y jugadores por imagen: le pregunta al servidor de visión de la 3060 (ia/servidor_vision.py).
 
-El bot no carga PyTorch: manda el cuadro en JPEG a M2_IA_URL (por defecto http://127.0.0.1:8765) y recibe las cajas.
+El bot no carga PyTorch: manda el cuadro en JPEG a M2_IA_URL (por defecto http://127.0.0.1:8766) y recibe las cajas.
 Si el servidor no contesta, `cuerpos()` da None y el bot sigue con las manchas y el muestrario
 (core/minado.py::cuerpos_por_imagen); se vuelve a probar cada `REINTENTO_S` segundos, sin trabar al bot.
 """
@@ -13,7 +13,7 @@ from typing import List, Optional, Tuple
 import cv2
 import numpy as np
 
-URL = os.getenv("M2_IA_URL", "http://127.0.0.1:8765").rstrip("/")
+URL = os.getenv("M2_IA_URL", "http://127.0.0.1:8766").rstrip("/")
 CONFIANZA = 0.45
 TIEMPO_MAX_S = 0.6                   # más que esto y el cuadro ya es viejo: mejor la vía de siempre
 REINTENTO_S = 20.0                   # cuánto se deja de preguntar después de que el servidor no contestó
