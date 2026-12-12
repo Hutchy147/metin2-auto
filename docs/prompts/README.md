@@ -16,4 +16,5 @@ Empezar por `00-general.md` (se pega en Claude Code). Después, en la misma term
 | paso-10 | 9. Ajustar con los logs |
 | paso-11 | 10. YOLO |
 
-Cada paso termina con tests, commit, informe (qué tocó, qué no, cómo validar, si ya se prueba en el juego) y espera.
+Cada paso termina con tests, commit, informe (qué tocó, qué no, cómo validar, si ya se prueba en el juego), el feedback
+en `docs/feedback/paso-NN.md` según `docs/feedback/PLANTILLA.md`, push, y espera.

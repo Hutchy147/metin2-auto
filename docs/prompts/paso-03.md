@@ -15,4 +15,5 @@
 
 **Validación:** tests en verde. Nada para probar en el juego todavía.
 
-Commit, informe y pará.
+Commit, informe y feedback en `docs/feedback/paso-03.md` (plantilla `docs/feedback/PLANTILLA.md`, más la tabla de
+`docs/feedback/README.md`), con push a la rama. Después pará.

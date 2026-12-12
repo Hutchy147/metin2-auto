@@ -18,4 +18,5 @@ Antes de copiar, hacé una lista: archivo, para qué sirve en el diseño nuevo, 
 
 **Validación:** `python -m pytest -q` en verde con los tests rescatados. Todavía no hay nada para probar en el juego.
 
-Commit, informe (qué tocaste, qué no, cómo validar) y pará.
+Commit, informe y feedback en `docs/feedback/paso-01.md` (plantilla `docs/feedback/PLANTILLA.md`, más la tabla de
+`docs/feedback/README.md`), con push a la rama. Después pará.

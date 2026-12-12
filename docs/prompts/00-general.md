@@ -25,6 +25,11 @@ Reglas para todos los pasos:
 - Al terminar cada paso: corré `python -m pytest -q`, hacé un commit en la rama con un mensaje claro, y escribime
   **qué tocaste, qué no tocaste y cómo validarlo**. Decime explícitamente si ya se puede probar algo a mano en el juego
   y cómo. Después **pará y esperá** que yo valide antes de seguir.
+- **Feedback automático:** al cerrar cada paso (y esta lectura inicial, como paso 00), escribí
+  `docs/feedback/paso-NN.md` siguiendo `docs/feedback/PLANTILLA.md`, actualizá la tabla de `docs/feedback/README.md`,
+  y hacé commit y **push** a la rama. Ese archivo lo revisa otro Claude sin haber estado en la conversación: tiene que
+  alcanzar solo. Cuando yo te cuente qué probé en el juego, sumalo a la sección «Probado por Mateo en el juego» del
+  paso que corresponda, con commit y push.
 - Si un paso necesita algo que solo yo puedo dar (capturas, el modelo del detector, una medición en el juego),
   pedímelo y no lo inventes.
 

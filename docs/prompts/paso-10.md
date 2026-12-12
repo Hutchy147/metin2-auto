@@ -9,4 +9,5 @@
 
 **Validación:** corré el script sobre las sesiones de esta PC y mostrame el resumen.
 
-Commit, informe y pará.
+Commit, informe y feedback en `docs/feedback/paso-10.md` (plantilla `docs/feedback/PLANTILLA.md`, más la tabla de
+`docs/feedback/README.md`), con push a la rama. Después pará.

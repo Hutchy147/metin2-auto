@@ -17,4 +17,5 @@
 **Validación:** tests en verde. **Ya se puede probar en el juego:** parate al lado de una veta, activá el modo 7 y
 mirá que no corte la minería cuando sale «Recibido», que levante el mineral y que se vea en `eventos.csv`.
 
-Commit, informe y pará.
+Commit, informe y feedback en `docs/feedback/paso-04.md` (plantilla `docs/feedback/PLANTILLA.md`, más la tabla de
+`docs/feedback/README.md`), con push a la rama. Después pará.

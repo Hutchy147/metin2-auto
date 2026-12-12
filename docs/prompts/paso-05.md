@@ -13,4 +13,5 @@
 **Validación:** tests en verde. **Se puede probar en el juego:** al lado de la veta, con otro personaje en el medio o
 sin él, mirá que el log diga bien si empezó o no.
 
-Commit, informe y pará.
+Commit, informe y feedback en `docs/feedback/paso-05.md` (plantilla `docs/feedback/PLANTILLA.md`, más la tabla de
+`docs/feedback/README.md`), con push a la rama. Después pará.

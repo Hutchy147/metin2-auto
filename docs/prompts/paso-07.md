@@ -12,4 +12,5 @@
 **Validación:** tests en verde. **Se puede probar en el juego:** llegando a vetas con y sin gente, mirá en el log la
 cantidad de personajes contados y la decisión.
 
-Commit, informe y pará.
+Commit, informe y feedback en `docs/feedback/paso-07.md` (plantilla `docs/feedback/PLANTILLA.md`, más la tabla de
+`docs/feedback/README.md`), con push a la rama. Después pará.

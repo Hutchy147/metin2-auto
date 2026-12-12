@@ -11,4 +11,5 @@
 **Validación:** tests en verde. **Se puede probar en el juego:** en una veta con varios personajes, mirá cuánto tarda
 del llegar al primer pique (el objetivo es segundos, no minutos).
 
-Commit, informe y pará.
+Commit, informe y feedback en `docs/feedback/paso-08.md` (plantilla `docs/feedback/PLANTILLA.md`, más la tabla de
+`docs/feedback/README.md`), con push a la rama. Después pará.

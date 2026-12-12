@@ -16,4 +16,5 @@
 **Validación:** tests en verde. **Ya se puede probar en el juego:** abrí `tools/ver_chat.py`, miná a mano y fijate
 que cada mensaje salga con la clase correcta, sobre todo «Recibido» y «Minería finalizada».
 
-Commit, informe y pará.
+Commit, informe y feedback en `docs/feedback/paso-02.md` (plantilla `docs/feedback/PLANTILLA.md`, más la tabla de
+`docs/feedback/README.md`), con push a la rama. Después pará.
