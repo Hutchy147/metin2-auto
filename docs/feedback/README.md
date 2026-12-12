@@ -16,4 +16,5 @@ qué quedó sin comprobar y qué hay que decidir.
 | [paso-04.md](paso-04.md) | Picar al lado de la veta, con Z constante | Hecho, probado en el juego y validado por Mateo |
 | [paso-05.md](paso-05.md) | Confirmar si está picando | Hecho, probado en el juego y validado por Mateo |
 | [paso-06.md](paso-06.md) | Ir a la veta, inalcanzable y destrabe | Probado en el juego, con ajustes; falta la validación de Mateo y bajar la escalera en el juego |
+| [paso-07.md](paso-07.md) | Lugar libre al lado de la veta (pasos 7 y 8) | Probado en el juego; falta entrar con vecinos de verdad |
 | [pendientes-finales.md](pendientes-finales.md) | Para el final: limpiar historial y chiste del README | Esperando al final |

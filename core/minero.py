@@ -5,7 +5,7 @@
 
 Diseño: docs/mineria-logica.md, secciones 2 a 8. Con un `caminante` (`core/caminante.py`) busca las vetas en el minimapa y va
 solo; con `al_lado=True` el personaje ya está parado junto a la veta, se trabaja esa sola y al dejarla termina. Los sentidos y
-movimientos que faltan (al final de la clase) devuelven «no sé» y los completan los pasos 7 y 8.
+movimientos que faltan (al final de la clase) devuelven «no sé».
 
 En cada paso, en este orden: se lee el chat (nunca se pierde una línea), se revisan las interrupciones y la regla de
 veta, y recién ahí actúa el estado.
@@ -20,7 +20,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
-from core import canal, cartel, chat, posicion, vetas, vista
+from core import canal, cartel, chat, lugar, posicion, vetas, vista
 from core.caminante import seccion
 from core.radar import CENTRO, CURSOR_CASA, UNIDADES_POR_PX, _plano, a_mundo, puntos_verdes, valor_de
 
@@ -63,7 +63,9 @@ class Config:
     escalera_pie: Tuple[int, int] = (162, 886)     # la línea del acantilado solo se cruza por la escalera (paso 5b)
     escalera_cabeza: Tuple[int, int] = (162, 860)
     # 6. lugar alrededor de la veta
-    puntos_anillo: int = 16
+    cuadros_lugar: int = 10            # cuadros seguidos que se miran para saber quién se mueve: un segundo
+    paso_rodeo: float = 0.7            # s entre los clics con que rodea la roca (95 px son 0,45 s de caminar)
+    olvidar_lugar: float = 30.0        # s que un lugar que no sirvió no se vuelve a probar
     tras_moverse: float = 1.5          # s entre el clic en el punto libre y el clic en la roca
     espera_senal: float = 4.0          # s esperando señal en un punto antes de probar otro
     releer_sin_lugar: float = 2.0      # s entre lecturas si no hay ningún punto libre
@@ -71,7 +73,7 @@ class Config:
     # 6. regla de veta
     comun_sin_picar: float = 15.0      # s sin picar al lado de una veta común antes de descartarla
     descarte: float = 120.0            # s que una veta común descartada no se vuelve a elegir
-    gente_comun: int = 3               # personajes alrededor de una común para descartarla antes de picar
+    gente_comun: int = 3               # personajes alrededor de una común para descartarla antes de picar, si no queda un hueco
     aviso_lagrima: float = 600.0       # s sin picar en una Lágrima: avisa y sigue
     # 7.1 confirmar inicio
     confirmar: float = 2.5             # s tras el clic para decidir que no pica. En 43 clics el golpe empezó antes de 0,85 s
@@ -255,6 +257,9 @@ class Minero:
         self._mejor_distancia, self._mejoro = float("inf"), self.reloj()
         self._lado = 0                                     # desde qué lado se intenta llegar (cuartos de vuelta)
         self._clics_sin_golpe = 0
+        self._vecinos: Optional[int] = None                # cuántos pican pegados a ella
+        self._hay_hueco = False                            # se vio un lugar libre: con eso no importa cuántos sean
+        self._probados: Dict[int, float] = {}              # punto del anillo que no sirvió -> hasta cuándo
         self._hubo_resultado()
         self._releer = float("-inf")
 
@@ -365,7 +370,7 @@ class Minero:
                 self._ultimo_aviso = ahora
                 self._avisar("lagrima_sin_picar")
             return False
-        if self.estado in (IR, EVALUAR) and self.gente is not None and self.gente >= cfg.gente_comun:
+        if self.estado in (IR, EVALUAR) and self.gente is not None and self.gente >= cfg.gente_comun and not self._hay_hueco:
             self._dejar("mucha_gente", descartar=True)
             return True
         if self._sin_picar_desde is not None and ahora - self._sin_picar_desde >= cfg.comun_sin_picar:
@@ -694,7 +699,10 @@ class Minero:
                 self._dejar("inalcanzable", descartar=True)
 
     def _en_evaluar(self, f) -> None:
-        if self._hay_lugar(f) is False:
+        libre = self._hay_lugar(f)
+        if self._regla_de_veta():                          # ya se sabe cuánta gente hay
+            return
+        if libre is False:
             self._entrar(REUBICAR, "ocupado")
         else:                                              # libre, o sin detector: directo a la roca
             self._entrar(PICAR)
@@ -815,7 +823,8 @@ class Minero:
         return cartel.leer_cartel(f[0:160, 400:800], (punto[0] - 400, punto[1]))
 
     def _contar_gente(self, f) -> Optional[int]:
-        """Personajes alrededor de la veta actual (paso 7)."""
+        """Personajes pegados a la veta actual, de la última vez que se miró (`_alrededor`)."""
+        return self._vecinos
 
     def _le_pegan(self, f) -> bool:
         """¿Un mob o alguien le está pegando? Por la vida que baja (`core/ataque.py`, desde el cableado)."""
@@ -848,8 +857,34 @@ class Minero:
             self._mejoro = float("-inf")
         return resultado == "llego"
 
+    def _alrededor(self, f) -> Optional[Tuple[np.ndarray, List[lugar.Lugar]]]:
+        """Busca la roca, mira un segundo sin moverse y dice qué lugares están ocupados. None: no vio la roca o seguía caminando."""
+        if not isinstance(f, np.ndarray) or self._buscar_roca(f) is None or self._roca is None:
+            return None
+        self._mouse_a_casa()                               # sin el cartel de la roca, que aparece y desaparece
+        self.dormir(self.cfg.espera_cartel)
+        cuadros = []
+        for _ in range(self.cfg.cuadros_lugar):
+            cuadros.append(self.ver())
+            self.dormir(self.cfg.cada)
+        mapa = lugar.movimiento(cuadros)
+        if mapa is None:
+            return None
+        puntos = lugar.anillo(mapa, self._roca)
+        self._vecinos = self.gente = lugar.vecinos(puntos)
+        self._hay_hueco = lugar.elegir(puntos, lugar.mi_k(self._roca)) is not None
+        return mapa, puntos
+
     def _hay_lugar(self, f) -> Optional[bool]:
-        """¿El lugar donde está parado sirve? None = sin detector (paso 7)."""
+        """¿Está libre el lugar al que llega haciendo clic en la roca? None = no se pudo mirar: se prueba igual."""
+        visto = self._alrededor(f)
+        if visto is None:
+            return None
+        k = lugar.mi_k(self._roca)
+        libre = visto[1][k].mio or not visto[1][k].ocupado
+        self._anotar("lugar", resultado="libre" if libre else "ocupado",
+                     mensaje=f"vecinos={self._vecinos} mio={k} ocupados={','.join(str(l.k) for l in visto[1] if l.ocupado) or '-'}")
+        return libre
 
     def _buscar_roca(self, f) -> Optional[Tuple[int, int]]:
         """Dónde hacer clic en la roca, confirmado: con el mouse encima tiene que salir «Veta de …». Sin cartel no hay clic,
@@ -927,4 +962,34 @@ class Minero:
             f"{n}={'?' if v is None else format(v, '.3f')}" for n, v in (("golpe", golpe), ("fondo_max", fondo), ("tras_clic", self.reloj() - self._ultimo_clic))))
 
     def _ir_a_otro_lugar(self, f) -> Optional[bool]:
-        """Prueba otro punto del anillo. False = no hay ninguno libre (paso 8)."""
+        """Camina con clics en el piso hasta el punto libre más cercano que no se probó. False = no hay ninguno; None = no se pudo mirar."""
+        if self.al_lado:
+            return None
+        visto = self._alrededor(f)
+        if visto is None:
+            return None
+        (mapa, puntos), ahora, desde = visto, self.reloj(), lugar.mi_k(self._roca)
+        self._probados = {k: t for k, t in self._probados.items() if t > ahora}
+        self._probados[desde] = ahora + self.cfg.olvidar_lugar         # de acá viene: no sirvió
+        fuera, ruta, k = set(self._probados), None, None
+        while ruta is None:
+            k = lugar.elegir(puntos, desde, fuera)
+            if k is None:
+                self._anotar("reubica", resultado="sin_lugar", mensaje=f"vecinos={self._vecinos}")
+                self._probados.clear()                     # la próxima se miran todos de nuevo
+                return False
+            ruta = lugar.camino(mapa, self._roca, desde, k)
+            fuera.add(k)
+        self._probados[k] = ahora + self.cfg.olvidar_lugar
+        self._anotar("reubica", resultado=f"{desde}->{k}", mensaje=f"vecinos={self._vecinos} clics={len(ruta)}")
+        dx = dy = 0                                        # la cámara lo sigue: cada clic corre lo que falta
+        for i, (x, y) in enumerate(ruta):
+            if self.parado() or self.interrupcion():
+                return None
+            self.clic(x - dx, y - dy)
+            dx, dy = x - vista.YO[0], y - vista.YO[1]
+            self.dormir(self.cfg.tras_moverse if i == len(ruta) - 1 else self.cfg.paso_rodeo)
+        self._roca = (self._roca[0] - dx, self._roca[1] - dy)          # PICAR la confirma con el cartel
+        if self.caminante is not None:
+            self.caminante.olvidar_rumbo()
+        return True

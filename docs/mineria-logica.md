@@ -127,7 +127,8 @@ Ni OpenBot ni Syraxius sirven como código: leen memoria. Solo se toma la idea.
 - **Lágrima de Cielo:** nunca se abandona por gente ni por tiempo (entran hasta ~8 personajes). Se deja solo si el
   punto desaparece del minimapa, sale «Nada para extraer», muere, le pegan o cambia el canal. A los 10 min sin picar avisa y sigue.
 - **Comunes** (Ébano, Diamante, Oro Blanco): 15 s al lado sin poder picar; si no, se descarta 2 min. Con 3 o más personajes
-  alrededor se descarta de lejos.
+  alrededor y ningún hueco libre, se descarta sin probar. Con un hueco se entra: el 12/12 dejó un Diamante con 4 picando y
+  medio anillo vacío.
 - **Agotada, cualquier tipo** (Mateo, 12/12): «Nada para extraer» sale cuando la veta se desvanece. Se marca agotada, no se
   vuelve a elegir y se sigue con la próxima, sin espera.
 - **Un minuto picando sin «satisfactoria», «falló» ni puntos** (Mateo, 12/12): primero se busca la causa. Volver a picar no
