@@ -4,7 +4,7 @@ Fecha: 12/12/2026. Commit: `de95758`. Prompt: `docs/prompts/paso-05.md`. Mateo v
 
 ## Resultado
 Después de cada clic, el bot mira entre 1 y 2,5 s si el personaje está picando, caminando o parado, y decide. Reconoce bien los 43
-clics de las dos pruebas del paso 4, pasados por el código desde los videos. **Todavía no se probó en vivo.**
+clics de las dos pruebas del paso 4, pasados por el código desde los videos, y los 30 de dos pruebas en vivo. Falta que Mateo lo dé por validado.
 
 ## Qué se tocó
 
@@ -67,9 +67,11 @@ esto no reemplaza la prueba en vivo.
 La prueba de abajo.
 
 ## Sin comprobar
-- **En vivo, nada todavía.**
+- **Un clic que no arranca nada, en vivo:** en las pruebas arrancaron todos. Está probado con el juego falso y con los tramos parado de los videos.
+- **Un mob pegado al personaje cuenta como movimiento** (visto en la prueba de Diamante). Si justo ahí el clic no arrancara, pasaría
+  por golpe y se daría cuenta recién al minuto.
 - **Otro jugador picando pegado al personaje:** si entra en la caja, puede parecer que pica uno. Anotado para las pruebas reales.
-- **Caminar varios segundos hacia la roca:** en los videos solo hay un paso corto después del primer clic. Lo demás está probado con el juego falso.
+- **Caminar varios segundos hacia la roca:** en los videos solo hay un paso corto después del primer clic. En vivo caminó 3 unidades; más lejos está probado solo con el juego falso.
 - **Solo con la cámara desde arriba.**
 
 ## Cómo validarlo
@@ -79,4 +81,18 @@ La prueba de abajo.
    hacer otro clic en el camino y dar `golpea` al llegar.
 
 ## Probado por Mateo en el juego
-_(Pendiente.)_
+12/12, CH6, sin otros jugadores. Las ubicó Mateo y las lanzó Claude Code.
+
+| | Diamante, 13:38:54 a 13:47:57 | Cristal, 13:50:48 a 13:52:13 |
+|---|---|---|
+| Clics, y cuántos vio golpear | 26 de 26 | 4 de 4 |
+| Satisfactorios / fallados | 7 / 18 | 1 / 2 |
+| Minerales levantados | 7 | 1 |
+| Clics de más, «Minería finalizada» | 0 | 0 |
+| `golpe` medido (umbral 0,025) | 0,048 a 0,128 | 0,076 a 0,087 |
+| Cuánto tardó en verlo | 1,1 a 1,7 s | 1,1 a 1,2 s |
+
+- **Caminó:** en la de Diamante arrancó a unos pasos, fue de (153, 893) a (153, 896) y no hizo clics en el camino. `fondo_max` dio 0,452.
+- **Las lecturas más altas (0,128 y 0,100) coinciden con un mob pegado al personaje,** visto en el video.
+- **El diamante sale como «Recibido Piedra Diamante»,** no «Recibido Mineral de …». `vetas.csv` de esa corrida dice 0 recolecciones por eso.
+  Arreglado en `7e821c3` (370 passed).

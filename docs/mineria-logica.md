@@ -268,6 +268,7 @@ gente o salga una Lágrima.
 
 - [ ] **Con otros jugadores al lado:** el clic sigue yendo a la roca aunque la tapen, y la minería no se corta.
 - [ ] **Otro jugador picando pegado al personaje** (paso 5): no confunde el golpe del otro con el propio.
+- [ ] **Clic que no arranca nada** (paso 5): lo ve a los 2,5 s y hace uno más. También con un mob pegado, que hoy pasaría por golpe.
 - [ ] **Mineral ajeno:** «no es tuyo» queda como `z_bloqueada_ajeno` en `eventos.csv` y no dispara nada.
 - [ ] **Lágrima de Cielo:** la reconoce por el cartel, la pica hasta agotarla y levanta el mineral.
 - [ ] **Lágrima sin resultado en un minuto:** vuelve a picar, no la deja; a los 10 min sin picar, avisa.
