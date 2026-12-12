@@ -96,3 +96,27 @@ La prueba de abajo.
 - **Las lecturas más altas (0,128 y 0,100) coinciden con un mob pegado al personaje,** visto en el video.
 - **El diamante sale como «Recibido Piedra Diamante»,** no «Recibido Mineral de …». `vetas.csv` de esa corrida dice 0 recolecciones por eso.
   Arreglado en `7e821c3` (370 passed).
+
+**Tercera prueba: Lágrima de Cielo con otro personaje picando pegado** (12/12, 14:13:39 a 14:22:59, CH6, en (121, 850), otra PC y
+otro personaje, en grupo con el vecino). Lo ubicó Mateo, atrás del otro; lo lanzó Claude Code.
+
+| | |
+|---|---|
+| Clics, y cuántos vio golpear | 25 de 25, sin clics de más ni «Minería finalizada» |
+| Satisfactorios / fallados | 8 / 16, y el último «Nada para extraer» |
+| Minerales levantados | 7; el octavo salió como «<compañero> recibe Mineral Lágrima de Cielo» |
+| `golpe` medido | 0,145 a 0,211 (los más altos hasta ahora: en la caja entran los dos personajes) |
+| Cuánto tardó en verlo | 1,1 a 1,4 s |
+
+- **Reconoció la Lágrima en menos de 1 s.** Con el primer clic el personaje se corrió solo a un costado de la roca y picó a la par del otro.
+- **Mineral ajeno:** 12 avisos «no es tuyo», anotados como `z_bloqueada_ajeno`. No dispararon nada.
+- **Se agotó la veta:** avisó y el modo se apagó solo.
+
+Fallas encontradas, sin arreglar:
+1. **El golpe del vecino pasa por propio.** Antes de lanzar, el personaje estuvo unos 18 s parado con el otro picando pegado: la caja dio
+   0,025 a 0,052 por segundo, y el umbral es 0,025. Acá no molestó porque todos los clics arrancaron. Subir el umbral no alcanza:
+   picando solo se midió desde 0,048.
+2. **El chat que se desvanece se cuenta dos veces.** A las 14:21:53 la línea «satisfactoria» a medio apagar se leyó como nueva (`ajena`)
+   y la de abajo, «Recibido», se contó otra vez. `vetas.csv` dice 8 recolecciones y fueron 7. No cambia lo que hace el bot.
+3. **«<compañero> recibe …» no se reconoce** (sale `ajena`). Salió 1,4 s después de un «satisfactoria» propio, lo mismo que tarda un
+   «Recibido»: parece que en grupo el mineral puede ir al otro. Visto una sola vez.

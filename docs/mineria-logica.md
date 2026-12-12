@@ -267,10 +267,14 @@ No frenan la validación del paso 4: la veta de la prueba no tenía gente ni era
 gente o salga una Lágrima.
 
 - [ ] **Con otros jugadores al lado:** el clic sigue yendo a la roca aunque la tapen, y la minería no se corta.
+  Visto el 12/12 con un jugador al lado: 25 de 25 clics. Falta con más gente.
 - [ ] **Otro jugador picando pegado al personaje** (paso 5): no confunde el golpe del otro con el propio.
+  **Falla** (12/12): parado, con el otro picando pegado, la caja da 0,025 a 0,052 y pasa por golpe. Ver `docs/feedback/paso-05.md`.
 - [ ] **Clic que no arranca nada** (paso 5): lo ve a los 2,5 s y hace uno más. También con un mob pegado, que hoy pasaría por golpe.
 - [ ] **Mineral ajeno:** «no es tuyo» queda como `z_bloqueada_ajeno` en `eventos.csv` y no dispara nada.
+  Visto el 12/12: 12 avisos, sin efecto.
 - [ ] **Lágrima de Cielo:** la reconoce por el cartel, la pica hasta agotarla y levanta el mineral.
+  Visto el 12/12: agotada en 9 min, 7 de 8 minerales; el otro parece haber ido al compañero de grupo.
 - [ ] **Lágrima sin resultado en un minuto:** vuelve a picar, no la deja; a los 10 min sin picar, avisa.
 
 ## 11. Referencias y licencias
