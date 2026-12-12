@@ -160,8 +160,9 @@ alcanza con mirar la línea de abajo (ajustado en el paso 2). Nada se decide por
 | «Minería finalizada» | el personaje queda en animación pero ya no mina | volver a picar enseguida y guardar qué hizo el bot en los 3 s anteriores (clics, Z) |
 | cualquier otra | ajena (online, grupo, eventos) | guardar el recorte; no cambia nada |
 
-«Minería finalizada» es el peor caso: la animación engaña. Hay que encontrar qué la dispara (sospecha: un clic o un Z
-en mal momento); por eso se loguea el contexto.
+«Minería finalizada» es el peor caso: la animación engaña. La dispara **un clic** mientras está picando (prueba de Mateo
+del 12/12); el Z no la corta. Falta saber si un segundo clic sobre la misma veta la corta siempre: por eso se loguea el
+contexto.
 
 **Plantillas:** completas desde el paso 2 (`core_templates/chat/`), sacadas de `vetas/chat_nuevo`.
 
