@@ -43,8 +43,8 @@ def _digito(celda: np.ndarray) -> Tuple[str, int]:
     if not celda.any():
         return " ", 0
     err, d = min((int((celda != t).sum()), d) for d, t in _plantillas())
-    if d == "8" and celda[3, 0]:   # ese píxel es del 6: un 6 con píxeles de más (el 12/12 leyó 184 en 164, casi un segundo)
-        return "?", err
+    if d == "8" and celda[3, 0]:   # ese píxel es del 6, que a veces sale así (el 12/12 leyó 184 parado en 164); con más ruido, no se sabe
+        return ("6", 0) if err == 1 else ("?", err)
     return d, err
 
 

@@ -72,6 +72,7 @@ class Caminante:
         self._de = ARRIBA                                  # la sección donde arrancó el viaje: no se sale de ella
         if medir_imagen:
             c.medir_giro, c.medir_imagen, c.traba_por_imagen = self._medir_giro, self._cambio_de_imagen, 6.0
+            c.foto, c.giro_entre = lambda: self.ver(), lambda a, b: self._giro(a, b)
 
     def usar(self, leer: Callable, abortar: Callable[[], bool], evento: Callable[..., None]) -> None:
         """Los ojos y el freno los pone el minero: cada lectura también mira el chat, el minimapa y las interrupciones."""
@@ -242,8 +243,10 @@ class Caminante:
         try:
             c.viento_rad = c.hesitacion = 0.0
             if c.rumbo is not None and self.reloj() - c._t_rumbo <= 15.0:
-                falta = _envolver(math.atan2(salida[1] - pos[1], salida[0] - pos[0]) - c.rumbo)
-                if abs(falta) > math.radians(5):
+                for _ in range(3):                         # el giro se mide con la imagen (`Camino._girar_marcha`); lo que falte, otra vez
+                    falta = _envolver(math.atan2(salida[1] - pos[1], salida[0] - pos[0]) - c.rumbo)
+                    if abs(falta) <= math.radians(5) or c.abortar():
+                        break
                     c._girar_marcha(falta)
             return c.recto(salida, tolerancia=3.0)
         finally:

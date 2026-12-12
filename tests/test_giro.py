@@ -31,3 +31,17 @@ def test_mide_la_rotacion_de_la_imagen_alrededor_del_personaje():
 def test_sin_textura_no_inventa_un_giro():
     liso = np.full((600, 800, 3), 90, np.uint8)
     assert rotacion_entre(liso, liso) is None
+
+
+def test_una_ventana_abierta_no_tapa_el_giro():
+    """El inventario abierto no gira: el 12/12 el medidor se enganchaba de él y daba 0° habiendo girado."""
+    azar, piso = np.random.default_rng(4), _escena()
+    ventana = np.kron(azar.integers(0, 255, (62, 50, 3), dtype=np.uint8), np.ones((6, 6, 1), np.uint8))       # con más detalle que el piso
+
+    def cuadro(grados):
+        g = cv2.warpAffine(piso, cv2.getRotationMatrix2D((400, 305), grados, 1.0), (800, 600))
+        g[90:462, 385:685] = ventana
+        return g
+    r = rotacion_entre(cuadro(0), cuadro(40))
+    assert r is not None and abs(abs(math.degrees(r)) - 40) < 2
+    assert abs(math.degrees(rotacion_entre(cuadro(0), cuadro(0)))) < 1

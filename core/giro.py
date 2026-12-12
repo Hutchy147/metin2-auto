@@ -23,6 +23,12 @@ def rotacion_entre(antes: np.ndarray, despues: np.ndarray) -> Optional[float]:
     h, w = a.shape
     mascara = np.zeros(a.shape, np.uint8)
     mascara[int(h * 0.10):int(h * 0.78), int(w * 0.15):int(w * 0.85)] = 255
+    # Una ventana abierta (el inventario) no gira y tiene más detalle que el piso: ganaba y daba 0° habiendo girado (12/12). Si la
+    # escena cambió, lo que quedó igual es interfaz y no cuenta.
+    quieto = cv2.absdiff(a, b) <= 3
+    if float(quieto[mascara > 0].mean()) < 0.9:
+        fijo = cv2.erode(quieto.astype(np.uint8), np.ones((7, 7), np.uint8))
+        mascara[cv2.dilate(fijo, np.ones((25, 25), np.uint8)) > 0] = 0
     orb = cv2.ORB_create(2000)
     ka, da = orb.detectAndCompute(a, mascara)
     kb, db = orb.detectAndCompute(b, mascara)

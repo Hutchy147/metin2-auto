@@ -186,3 +186,19 @@ ir hasta la punta y acomodarse; calibrar llevó 6,8 s, aparte.
 - **Para mejorar:** subiendo arranca torcido. El cruce 2 salió de (160, 885) y a las 5 u ya estaba en X 157: el rumbo queda mal medido después de los
   pasitos con que se acomoda en la punta.
 - Video: `escalera_20261212_185059.mkv`.
+
+### Punto 1: apuntar mejor antes de subir (12/12, 19:31, CH5)
+Cinco bajadas y cinco subidas seguidas, viniendo de los dos lados: **10 de 10 al primer intento y ninguna tocó las barandas** (X 159 a 163).
+
+| | Antes | Ahora |
+|---|---|---|
+| Subir, viaje entero | 18 a 64 s | 15,6 a 18,7 s |
+| Salidas de las barandas | 2 de 5 subidas | 0 |
+
+Las 10 frenadas revisadas en el video fueron contra mobs o jugadores parados en el paso, y salió de todas. Las causas, tres:
+1. **Los pasitos del final estropeaban el rumbo:** la posición viene en enteros y con 1 o 2 u el ángulo sale hasta 45° mal. Ahora pesan según lo que avanzó.
+2. **La tasa de giro se aprendía de un paso corto** y pasaba de 50 a 30 °/s. Con la tasa medida por imagen ya no se toca.
+3. **El giro por imagen daba 0° con el inventario abierto:** se enganchaba de la ventana, que no gira. Ahora lo que queda fijo no cuenta. En 5 minutos
+   de video el rumbo por imagen se corrió menos de 10°, y con él se mide cada giro hecho parado.
+
+También: en (163, 886) el 6 de la posición sale siempre con otra forma; rechazarlo dejaba al bot sin posición. Ahora se lee como 6.

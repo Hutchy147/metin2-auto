@@ -39,4 +39,5 @@ def test_tolera_que_el_cartel_este_un_pixel_mas_arriba_o_abajo(dy):
 
 @pytest.mark.parametrize("archivo", sorted((FIX.parent / "posicion_dudosa").glob("*.png")), ids=lambda p: p.stem)
 def test_un_6_con_pixeles_de_mas_no_se_lee_como_8(archivo):
-    assert posicion.leer_posicion(_frame(cv2.imread(str(archivo)))) is None      # 164 y 163, que se leían 184 y 183
+    esperado = tuple(int(v) for v in archivo.stem.split("_")[1:])                 # 164 y 163, que se leían 184 y 183
+    assert posicion.leer_posicion(_frame(cv2.imread(str(archivo)))) == esperado

@@ -79,6 +79,8 @@ class Camino:
         self.destrabe: Optional[Callable[[], bool]] = None   # cómo salir de una traba; sin esto, S y girar con D (`liberar`)
         self.vale: Optional[Callable[[Punto], bool]] = None   # puntos por donde se puede pasar, además de las zonas (no cambiar de sección)
         self.azar = random.Random()
+        self.foto: Optional[Callable] = None   # el cuadro de ahora, y cuánto giró la vista entre dos: con eso los giros parado se miden
+        self.giro_entre: Callable = lambda a, b: None
         self.viento_rad = 0.45                  # amplitud de la deriva del rumbo (rad); ~6 u de desvío cada 100
         self.hesitacion = 0.05                  # probabilidad por vuelta de soltar la W un instante
         from core.filtro_pos import FiltroPos
@@ -482,11 +484,17 @@ class Camino:
         """Gira con Q/E el ángulo pedido; con `con_w` sigue avanzando mientras gira."""
         if not self.teclas_marcha or abs(self.giro_marcha) < 1e-6:
             return
-        tiempo = min(abs(radianes / self.giro_marcha), GIRO_MAX)
+        tiempo, previo = min(abs(radianes / self.giro_marcha), GIRO_MAX), self.rumbo
+        antes = self.foto() if self.foto is not None and not con_w else None
         self._teclas({self._tecla_marcha(radianes)} | ({"w"} if con_w else set()))
         self.dormir(tiempo)
         self._teclas({"w"} if con_w else set())
-        self.rumbo = _envolver(self.rumbo + math.copysign(tiempo * abs(self.giro_marcha), radianes))
+        self.rumbo = _envolver(previo + math.copysign(tiempo * abs(self.giro_marcha), radianes))
+        if antes is not None:                              # parado, lo que giró de verdad se ve en la imagen
+            self.dormir(0.2)
+            giro = self.giro_entre(antes, self.foto())
+            if giro is not None and abs(_envolver(previo + giro - self.rumbo)) < math.radians(45):      # más que eso: midió mal
+                self.rumbo = _envolver(previo + giro)
 
     def _marcha_lista(self) -> bool:
         return bool(self.teclas_marcha and abs(self.giro_marcha) > 1e-6 and self.velocidad > 0 and self.rumbo is not None)
@@ -699,7 +707,12 @@ class Camino:
                         return "trabado_directo"
                 else:
                     sin_avance = 0
-                    self.rumbo, self._t_rumbo = _angulo(mov), self.reloj()
+                    # La posición viene en enteros: en un pulso de 1 o 2 u el ángulo sale hasta 45° mal, y arrancaba torcido. Pesa
+                    # según lo que avanzó (2 u, 10 %; 8 u, 64 %); el resto es el rumbo que ya se llevaba por los giros.
+                    peso = 0.01 / (0.01 + 0.36 / (mov[0] ** 2 + mov[1] ** 2))
+                    dif = _envolver(_angulo(mov) - self.rumbo)
+                    self.rumbo = _angulo(mov) if abs(dif) > math.radians(75) else _envolver(self.rumbo + peso * dif)
+                    self._t_rumbo = self.reloj()
             v = (destino[0] - p[0], destino[1] - p[1])
             dist = _norma(v)
             if dist <= tolerancia:
@@ -959,7 +972,8 @@ class Camino:
             hecho = _envolver(real - antes)                     # lo que giró de verdad con lo que se pidió
             # contra lo que se mandó girar, no contra lo que faltaba: un giro cortado por GIRO_MAX no es que gire más lento
             ratio = hecho / math.copysign(min(abs(error), GIRO_MAX * abs(self.giro_marcha)), error)
-            if abs(error) >= 0.3 and 0.25 <= ratio <= 3.0 and self.giro_marcha:
+            # con la tasa medida por imagen no se aprende de un paso corto: la posición en enteros la estropeaba (50 °/s pasaban a 30)
+            if self.medir_giro is None and abs(error) >= 0.3 and 0.25 <= ratio <= 3.0 and self.giro_marcha:
                 self.giro_marcha *= 1.0 + 0.6 * (ratio - 1.0)   # acerca la tasa a la real sin tirarse de un golpe
             self.rumbo, self._t_rumbo, pos = real, self.reloj(), b
         return pos, "ok"
