@@ -30,6 +30,12 @@ Reglas para todos los pasos:
   y hacé commit y **push** a la rama. Ese archivo lo revisa otro Claude sin haber estado en la conversación: tiene que
   alcanzar solo. Cuando yo te cuente qué probé en el juego, sumalo a la sección «Probado por Mateo en el juego» del
   paso que corresponda, con commit y push.
+- **Capturas sin datos de mis personajes:** el repo es público. Antes de commitear cualquier captura nueva (fixtures,
+  `vetas/`, ejemplos, lo que sea), tapá con blur o un recuadro opaco el nombre, el gremio y cualquier dato de mis
+  personajes (nombre en la cabeza, panel de grupo, ventana de personaje, pantalla de selección, chat con mi nombre).
+  Si un test necesita una parte de la imagen (por ejemplo el «Lv» y el título celeste), dejá esa parte y tapá solo el
+  nombre. Los nombres de otros jugadores pueden quedar. Si no podés tapar algo sin romper un test, avisame en vez de
+  subirlo.
 - Si un paso necesita algo que solo yo puedo dar (capturas, el modelo del detector, una medición en el juego),
   pedímelo y no lo inventes.
 
