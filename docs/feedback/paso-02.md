@@ -3,7 +3,7 @@
 Fecha: 12/12/2026. Commit: `0febbf0`. Prompt: `docs/prompts/paso-02.md`, con `notas-para-paso-02.md` aplicadas.
 
 ## Resultado
-`core/chat.py` devuelve solo las líneas que entraron, con su clase por texto. Falta la prueba en el juego.
+`core/chat.py` devuelve solo las líneas que entraron, con su clase por texto. Probado en el juego el 12/12; falta saber si el Z corta la minería.
 
 ## Qué se tocó
 
@@ -52,10 +52,9 @@ hacía clic y ese clic cortaba la minería. No está probado: tampoco se descart
 mano: juntar con Z mientras se mina, sin hacer clic, y ver si sale.
 
 ## Lo que necesito de Mateo
-La prueba de abajo. Si aparece el cartel «¡Ir!», conviene cerrarlo.
+La prueba de abajo ya está hecha. Falta una: apretar Z mientras pica, sin hacer clic, anotando la hora. Si aparece el cartel «¡Ir!», conviene cerrarlo.
 
 ## Sin comprobar
-- `ver_chat` contra el juego en vivo: se ejecutó, pero la ventana estaba tapada y solo se vio ese aviso.
 - Cómo se apaga una línea en el juego: el test supone que se funde con el fondo.
 - Límite conocido: si todo el chat visible son líneas idénticas y entra otra igual, no se nota. La de los puntos lleva número y lo evita.
 
@@ -66,4 +65,40 @@ La prueba de abajo. Si aparece el cartel «¡Ir!», conviene cerrarlo.
    `nada` al agotarse y `finalizada` si se corta.
 
 ## Probado por Mateo en el juego
-_(Pendiente.)_
+12/12/2026, Templo Hwang, 800×600, minando a mano con `tools/ver_chat.py` prendido. Registro completo:
+
+```
+12:04:25 fallo, puntos
+12:04:36 finalizada
+12:04:43 finalizada
+12:05:16 fallo, puntos
+12:05:34 fallo, puntos
+12:05:55 satisfactoria, puntos
+12:06:16 recibido
+12:06:44 fallo, puntos
+```
+
+Mateo contó lo que hizo sin horas; el visor no registra teclas ni clics. La correspondencia es deducida.
+
+| Lo que contó Mateo | Registro | ¿Coincide? |
+|---|---|---|
+| Minería exitosa | 1 `satisfactoria` con `puntos` | Sí |
+| Minería fallada | 4 `fallo`, cada uno con `puntos` | Sí; no dijo cuántas |
+| Un clic con el que salió el cartel de que se cortaba, y un clic afuera que la cortó | 2 `finalizada`, a 7 s una de otra | Sí; no se sabe cuál es cuál |
+| «Varios clics» y «2 clics arriba» | Sin otra línea | No se puede comparar: no hay horas ni se sabe si estaba picando |
+| Z para juntar el mineral | 1 `recibido`, 21 s después de `satisfactoria` | Sí |
+| Drop con nombre, nombre que se va, mouse por encima | Nada | Esperado: no escriben en el chat |
+
+**Qué queda confirmado**
+- El lector anda contra el juego en vivo. Resultado y puntos entraron juntos las 5 veces y no hubo `ajena`.
+- **Un clic puede cortar la minería:** Mateo vio que el clic afuera la cortó, y las dos `finalizada` son de clics según su relato.
+
+**Qué no queda confirmado**
+- **Si la corta el Z.** Después de `recibido` no salió `finalizada`, pero no sabemos si en ese momento estaba picando. El
+  resultado siguiente llegó 28 s después del Z, y entre resultados seguidos hubo 18 y 21 s: quizá volvió a picar después de juntar.
+- Si un segundo clic sobre la misma veta la corta siempre, a veces o nunca.
+- `nada`, `no_es_tuyo` y `ajena` no aparecieron en vivo; siguen probadas solo con capturas.
+- Que no se haya perdido ninguna línea: no hay video para contrastar.
+
+**Para el paso 3:** mientras se pica, no hacer clics de más. El diseño no cambia: `finalizada` vuelve a picar y guarda los 3 s
+anteriores (clics y Z), y ese registro va a separar las dos causas.
