@@ -125,7 +125,7 @@ def test_sin_golpe_hace_un_solo_clic_mas_y_se_reubica():
     assert j.estados()[2:] == [PICAR, CONFIRMAR_INICIO, PICAR, CONFIRMAR_INICIO, REUBICAR] and len(j.clics) == 2
 
 
-@pytest.mark.parametrize("medida, tarda", [(m.SE_ACERCA, 6.0), (m.LEJOS, 2.0)])
+@pytest.mark.parametrize("medida, tarda", [(m.SE_ACERCA, 6.0), (m.LEJOS, 2.5)])
 def test_cuanto_espera_antes_de_reubicarse(medida, tarda):
     j = comun()
     j.medida = medida

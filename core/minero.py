@@ -17,7 +17,10 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional, Tuple
 
-from core import canal, chat, posicion, vetas
+import cv2
+import numpy as np
+
+from core import canal, chat, posicion, vetas, vista
 from core.radar import CURSOR_CASA, _plano, valor_de
 
 BUSCAR, IR, EVALUAR, PICAR = "buscar", "ir", "evaluar", "picar"
@@ -58,7 +61,14 @@ class Config:
     gente_comun: int = 3               # personajes alrededor de una común para descartarla antes de picar
     aviso_lagrima: float = 600.0       # s sin picar en una Lágrima: avisa y sigue
     # 7.1 confirmar inicio
-    confirmar: float = 2.0
+    confirmar: float = 2.5             # s tras el clic para decidir que no pica. En 43 clics el golpe empezó antes de 0,85 s
+    # 7.1 ¿está picando? Fracción de píxeles que cambian entre cuadros. Medido el 12/12 en dos vetas:
+    #   caja del personaje: parado <= 0,015, picando >= 0,03 · fondo: quieto <= 0,018, caminando 0,33 a 0,39
+    golpe_min: float = 0.025
+    camina_min: float = 0.06
+    ventana_golpe: float = 1.0         # s que se promedian
+    tras_clic: float = 0.3             # s después del clic que no se miran: el cartel y el cursor todavía se están yendo
+    quieto: float = 0.5                # s sin moverse para creer que se detuvo
     confirmar_acercandose: float = 6.0
     # 7.2 chat
     antirrebote: float = 5.0           # s después de un fin de intento en los que otra línea de puntos no cuenta
@@ -151,6 +161,10 @@ class Minero:
         self._roca: Optional[Tuple[int, int]] = None           # dónde estaba la roca en el último clic
         self._pos_leida: Tuple[float, Optional[Tuple[int, int]]] = (float("-inf"), None)
         self._proxima_z = float("-inf")
+        self._gris = None                          # cuadro anterior, en gris
+        self._muestras: deque = deque(maxlen=100)  # (reloj, cambio en la caja del personaje, cambio en el fondo)
+        self._se_movio = float("-inf")             # última vez que se lo vio caminar
+        self._pos_antes: Optional[Tuple[int, int]] = None
         self._nueva_veta(None)
 
     # -- acciones, anotadas para saber qué se hizo antes de un corte --------------
@@ -240,6 +254,7 @@ class Minero:
         lineas = self.lector.leer(f)
         self._seguir_canal(f)
         self.posicion = self._leer_posicion(f)
+        self._medir_movimiento(f)
         self._seguir_vetas(self._leer_vetas(f))
         self.gente = self._contar_gente(f)
         for linea in lineas:                               # de arriba hacia abajo: pueden entrar varias juntas
@@ -493,6 +508,8 @@ class Minero:
         if roca is not None:
             self.clic(*roca)
             self._ultimo_clic = self.reloj()
+            self._gris = None
+            self._muestras.clear()
             self._mouse_a_casa()
             self._entrar(CONFIRMAR_INICIO, "clic")
         elif self.reloj() - self._desde >= self.cfg.sin_roca:
@@ -502,12 +519,16 @@ class Minero:
     def _en_confirmar_inicio(self, f) -> None:
         lleva, medida = self.reloj() - self._desde, self._medir_inicio(f)
         if medida == GOLPEA:
+            self._anotar_medida(medida)
             self._entrar(MINAR, medida)
-        elif medida == SE_ACERCA:
-            if lleva >= self.cfg.confirmar_acercandose:
-                self._entrar(REUBICAR, medida)
-        elif lleva < self.cfg.confirmar:
             return
+        if lleva < (self.cfg.confirmar_acercandose if medida == SE_ACERCA else self.cfg.confirmar):
+            return
+        self._anotar_medida(medida)
+        if medida == SIN_GOLPE:
+            self.caso("sin_golpe", f, veta=self.veta.id if self.veta else "")
+        if medida == SE_ACERCA:
+            self._entrar(REUBICAR, medida)
         elif medida is None:                               # no se puede medir: lo dirá el chat, con el tope de MINAR
             self._entrar(MINAR, "sin_medir")
         elif medida == SIN_GOLPE and self._clics_sin_golpe == 0:
@@ -615,8 +636,50 @@ class Minero:
         self._mouse_a_casa()
         return None
 
+    def _medir_movimiento(self, f) -> None:
+        """Cuánto cambió la imagen desde el cuadro anterior, en la caja del personaje y en el fondo. Solo mientras importa."""
+        if self.estado not in (CONFIRMAR_INICIO, MINAR) or not isinstance(f, np.ndarray):
+            self._gris = None
+            return
+        ahora, gris = self.reloj(), cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
+        if self._gris is not None:
+            cambio = cv2.absdiff(gris, self._gris) > 15
+            x, y = vista.YO
+            cuerpo, fondo = float(cambio[y - 30:y + 30, x - 35:x + 35].mean()), float(cambio[150:520, 170:640].mean())
+            self._muestras.append((ahora, cuerpo, fondo))
+            if fondo >= self.cfg.camina_min:               # la cámara lo sigue: si se corre todo, está caminando
+                self._se_movio = ahora
+        if self.posicion != self._pos_antes and self.posicion and self._pos_antes:
+            self._se_movio = ahora
+        self._pos_antes = self.posicion or self._pos_antes
+        self._gris = gris
+
+    def _golpe(self) -> Optional[float]:
+        """Cambio medio en la caja del personaje en el último segundo, quieto. None: todavía no hay muestras suficientes."""
+        ahora = self.reloj()
+        desde = max(ahora - self.cfg.ventana_golpe, self._ultimo_clic + self.cfg.tras_clic, self._se_movio)
+        sirven = [c for t, c, _f in self._muestras if t > desde]
+        if len(sirven) < 4 or ahora - desde < 0.8 * self.cfg.ventana_golpe:
+            return None
+        return sum(sirven) / len(sirven)
+
     def _medir_inicio(self, f) -> Optional[str]:
-        """GOLPEA, SE_ACERCA, SIN_GOLPE o LEJOS; None = no se sabe (paso 5)."""
+        """GOLPEA, SE_ACERCA, SIN_GOLPE o LEJOS; None = no se sabe (7.1). Primero si camina, porque caminar también mueve la
+        caja del personaje y pasaría por golpe."""
+        d, golpe = self.distancia(self.veta), self._golpe()
+        if self._se_movio > self._ultimo_clic and (golpe is None or self.reloj() - self._se_movio < self.cfg.quieto):
+            return SE_ACERCA
+        if golpe is None:
+            return None
+        if d is not None and d > self.cfg.lejos_de_veta:
+            return LEJOS
+        return GOLPEA if golpe >= self.cfg.golpe_min else SIN_GOLPE
+
+    def _anotar_medida(self, medida: Optional[str]) -> None:
+        """Cada decisión con lo que se midió, para ajustar los umbrales."""
+        golpe, fondo = self._golpe(), max((x for _t, _c, x in self._muestras), default=None)
+        self._anotar("confirmar", resultado=medida or "sin_medir", mensaje=" ".join(
+            f"{n}={'?' if v is None else format(v, '.3f')}" for n, v in (("golpe", golpe), ("fondo_max", fondo), ("tras_clic", self.reloj() - self._ultimo_clic))))
 
     def _ir_a_otro_lugar(self, f) -> Optional[bool]:
         """Prueba otro punto del anillo. False = no hay ninguno libre (paso 8)."""

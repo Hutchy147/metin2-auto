@@ -24,7 +24,8 @@ def _nombre(nombre):
 class Juego:
     """`resultados`: cómo termina cada intento («satisfactoria», «fallo» o «nada»). Cada uno tarda `tarda` s."""
 
-    def __init__(self, resultados, tipo="Veta de Ébano", roca=ROCA, tarda=15.0, junta=True, config=None, pegan=lambda: False):
+    def __init__(self, resultados, tipo="Veta de Ébano", roca=ROCA, tarda=15.0, junta=True, config=None, pegan=lambda: False, camina=0.0, sordos=()):
+        self.camina, self.sordos, self.camina_hasta = camina, set(sordos), 0.0      # sordos: n.º de clics que no arrancan nada
         self.t, self.mouse = 0.0, (0, 0)
         self.resultados, self.tipo, self.roca, self.tarda, self.junta = list(resultados), tipo, roca, tarda, junta
         self.lineas, self.puntos = [], 0
@@ -67,8 +68,9 @@ class Juego:
         if self.minando_hasta is not None:                 # un clic mientras pica corta la minería
             self.minando_hasta = None
             self.decir("finalizada")
-        elif self.sobre_la_roca():
-            self.minando_hasta = self.t + self.tarda
+        elif self.sobre_la_roca() and len(self.clics) not in self.sordos:
+            self.camina_hasta = self.t + self.camina
+            self.minando_hasta = self.camina_hasta + self.tarda
 
     def tecla(self, k):
         assert k == "z"
@@ -81,6 +83,10 @@ class Juego:
         self.dormir(0.03)
         f = pantalla(*self.lineas, semilla=1)
         f[:530] = np.maximum(f[:530], 120)                 # piso claro
+        if self.t < self.camina_hasta:                     # caminando se corre todo el piso
+            f[int(self.t * 40) % 8:530:8, 170:640] = 170
+        elif self.minando_hasta is not None:               # el pico sube y baja
+            cv2.circle(f, (400 + [-18, 0, 18, 0][int(self.t * 9) % 4], 312), 9, (60, 60, 60), -1)
         cv2.circle(f, MOB, 17, (20, 20, 20), -1)           # un bulto oscuro que no es la veta, más cerca que la roca
         if self.roca:
             cv2.circle(f, self.roca, 18, (25, 25, 25), -1)
@@ -228,3 +234,45 @@ def test_sin_foco_espera_sin_tocar_nada(bot):
 
 def test_despues_de_morir_no_retoma_la_mineria(bot):
     assert bot.reanudar("minar") is False and bot.active is None
+
+
+# -- paso 5: ¿está picando? -----------------------------------------------------------------------
+
+def _confirmadas(j):
+    return [(d["resultado"], d["mensaje"]) for _t, n, d in j.eventos if n == "confirmar"]
+
+
+def test_ve_el_golpe_y_no_hace_clics_de_mas():
+    j = Juego(["fallo", "satisfactoria", "nada"]).correr()
+    assert [r for r, _ in _confirmadas(j)] == [m.GOLPEA] * 3 and len(j.clics) == 3
+    assert "golpe=0." in _confirmadas(j)[0][1] and "tras_clic=" in _confirmadas(j)[0][1]
+
+
+def test_si_el_clic_no_arranco_nada_lo_ve_enseguida_y_hace_uno_mas():
+    j = Juego(["nada"], sordos=[1]).correr()
+    assert [r for r, _ in _confirmadas(j)] == [m.SIN_GOLPE, m.GOLPEA] and len(j.clics) == 2
+    assert j.clics[1][0] - j.clics[0][0] < 4 and j.casos[0][0] == "sin_golpe"      # antes tardaba un minuto
+
+
+def test_mientras_camina_hacia_la_roca_espera_sin_confundirlo_con_el_golpe():
+    j = Juego(["nada"], camina=3.0).correr()
+    assert [r for r, _ in _confirmadas(j)] == [m.GOLPEA] and len(j.clics) == 1
+    entro = next(t for t, n, d in j.eventos if n == "estado" and d["resultado"] == m.GOLPEA)
+    assert entro - j.clics[0][0] > 3.5
+
+
+def test_si_camina_y_no_llega_nunca_se_reubica():
+    j = Juego(["nada"], camina=9999)
+    j.m.parado = lambda: j.t > 12
+    j.correr()
+    assert _confirmadas(j)[0][0] == m.SE_ACERCA and "reubicar" in [d["estado"] for _t, _n, d in j.eventos]
+
+
+def test_quieto_y_lejos_de_la_veta():
+    j = Juego(["nada"])
+    j.m.empezar_al_lado()
+    j.m.veta.x, j.m.veta.y, j.m._leer_posicion = 500, 500, lambda f: (530, 500)
+    while not _confirmadas(j):
+        j.m.paso()
+        j.dormir(0.1)
+    assert _confirmadas(j)[0][0] == m.LEJOS
