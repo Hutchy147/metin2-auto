@@ -59,7 +59,7 @@ La prueba de «Cómo validarlo».
 
 ## Sin comprobar
 - Los casos con gente cerca y con Lágrima: pasaron a las pruebas reales (ver abajo).
-- **El arreglo de la roca a la sombra, en el juego:** está probado con la foto de la prueba y otras 4 capturas, no en vivo.
+- **El arreglo de la roca bajo un árbol, en vivo:** la segunda prueba lo usó y anduvo, pero esa veta estaba al sol.
 - **La búsqueda de la roca, con pocas capturas:** en las 3 viejas miradas a ojo que tienen una veta al lado, salió primera. Dos son de
   la misma veta y todas tienen la cámara desde arriba. Con otra cámara no se miró.
 - Hasta el paso 5 no sabe si está picando: si el clic no arranca nada, tarda alrededor de un minuto en darse cuenta. Ahí deja
@@ -86,6 +86,14 @@ cuando sale exitoso y los clics van bien dirigidos».
 - **Tardó 5 s en encontrar la roca al arrancar.** Estaba a la sombra de un árbol y por brillo se confundía con las hojas. Ahora
   `candidatas_roca` prueba primero por color (lo oscuro que no es verde).
 - **`vetas.csv` decía que la veta duró 0 s.** Ahora cuenta hasta el último mensaje del chat.
+
+**Segunda prueba** (12/12, 13:13:34 a 13:20:27, Veta de Ébano en CH6, en (98, 834), con los dos arreglos):
+- Reconoció la veta en menos de 1 s.
+- 20 intentos con 20 clics: 3 satisfactorios y 17 fallados. 3 de 3 minerales levantados. Ningún «Minería finalizada».
+- `vetas.csv` registró 398 s de duración.
+- **La veta desapareció entre dos intentos, sin «Nada para extraer».** En el video se ve la roca con el cartel y 2 s después ya no está.
+  El bot la buscó 15 s y terminó con `sin_picar`, sin hacer clic en los mobs que había cerca. Terminó bien, pero tarde y con un
+  motivo que no dice lo que pasó. Propuesta: en el paso 6, con el punto del minimapa, darla por desaparecida a los 3 s.
 
 **Fuera de la validación de este paso, por decisión de Mateo:** los casos con otros jugadores cerca y con una Lágrima. Quedan
 anotados en `docs/mineria-logica.md`, sección 10, «Pendiente para las pruebas reales».
