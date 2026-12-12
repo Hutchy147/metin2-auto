@@ -8,6 +8,8 @@ personaje parado en un lugar despejado. El mouse se pone solo sobre la flecha de
 minimapa (así el juego muestra tu posición). Respeta las zonas prohibidas de
 `mapas/<mapa>.json` y va anotando por dónde pasó.
 Corré esto como administrador si el juego corre como administrador (si no, las teclas no llegan).
+No sabe subir ni bajar escaleras (eso lo hace el bot en el modo Minar): no lo arranques sobre una escalera ni le
+pidas cruzar una (escalera_* en mapas/templo_hwang.json).
 """
 import argparse
 import time
@@ -56,6 +58,10 @@ def main() -> None:
 
     c = Camino(lambda: leer_posicion(cap.capture()), keyboard.press, keyboard.release, mapa,
                abortar=lambda: keyboard.is_pressed("f12"))
+    from core.minado import cuerpo_pegado
+    from core.vista import detectar as ver_mobs
+    # Como el bot: un mob o jugador pegado traba aunque no se vea su nombre (nombres apagados): se ve por la forma.
+    c.hay_mobs = lambda: (lambda f: ver_mobs(f).cuenta > 0 or cuerpo_pegado(f))(cap.capture())
     try:
         print("Calibrando (el personaje va a avanzar, girar un poco y avanzar de nuevo)...")
         if not c.calibrar():
