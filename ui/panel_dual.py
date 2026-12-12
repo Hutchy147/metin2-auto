@@ -33,10 +33,23 @@ class PanelDual:
         self.obs = None
         self.estado = {p.upper(): tk.StringVar(value="apagada") for p, _n in dual.INSTANCIAS}
         self.ventanas = tk.StringVar()
+        self.ia = tk.StringVar(value="IA de la 3060: revisando…")
         self._armar()
         self._buscar_ventanas()
         root.protocol("WM_DELETE_WINDOW", self.cerrar)
         root.after(150, self._vaciar_cola)
+        self._en_hilo(self._revisar_ia)
+
+    def _revisar_ia(self) -> None:
+        """Qué partes de la IA de la 3060 están prendidas (cada 30 s). Sin IA el bot anda igual, con lo de siempre."""
+        from core import detector, juez
+        while True:
+            det = detector.estado()
+            partes = [f"detector ✓ ({det.get('modelo')}, placa {det.get('dispositivo')})" if det else
+                      "detector ✗ (abrí «Iniciar IA.bat»)",
+                      f"juez ✓ ({juez.MODELO})" if juez.disponible() else f"juez ✗ (Ollama con {juez.MODELO})"]
+            self.ia.set("IA de la 3060: " + " · ".join(partes))
+            time.sleep(30)
 
     # -- interfaz -----------------------------------------------------------------------
     def _armar(self) -> None:
@@ -44,6 +57,7 @@ class PanelDual:
         arriba.pack(fill="x")
         ttk.Label(arriba, textvariable=self.ventanas).pack(side="left")
         ttk.Button(arriba, text="Buscar ventanas", command=self._buscar_ventanas).pack(side="right")
+        ttk.Label(self.root, textvariable=self.ia, padding=(8, 0)).pack(fill="x")
 
         cuentas = ttk.Frame(self.root, padding=(8, 0))
         cuentas.pack(fill="x")

@@ -1,3 +1,5 @@
-# Detector por imagen (solo en la PC con placa NVIDIA, la 3060). PyTorch con CUDA se instala aparte:
-#   .venv\Scripts\pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
+# Detector por imagen: va en .venv-ia (Python 3.12, «Instalar IA.bat»), no en el .venv del bot.
+# PyTorch con CUDA se instala antes desde https://download.pytorch.org/whl/cu128
 ultralytics>=8.3
+opencv-python
+numpy

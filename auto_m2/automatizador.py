@@ -940,6 +940,8 @@ class Bot:
 
         from core.catalogo import Catalogo
         catalogo_vetas = Catalogo("vetas") if cfg.get("catalogo_imagenes", True) else None
+        from core import juez as juez_ia                       # IA de la 3060 (Ollama): si no está, contesta None y sigue igual
+        juez_veta = juez_ia.es_veta if cfg.get("juez_ia", True) else None
 
         def minar_veta(nombre: Optional[str] = None) -> str:
             """Vista aérea, nombres apagados: roca oscura junto al personaje, mouse encima para ver el nombre, clic."""
@@ -957,7 +959,7 @@ class Bot:
                             camara=mantener_camara, zoom_revision=bool(cfg.get("zoom_revision", False)),
                             al_confirmar=lambda: (viaje.get("publicar") or (lambda: None))(),
                             huecos_por_camara=bool(cfg.get("huecos_por_camara", True)), ocupada_roca=float(cfg.get("ocupada_roca", 0.35)),
-                            eventos=(lambda n, d: diario.evento(n, veta=nombre, **d)) if diario else None, tecla=tocar_tecla, z_max=int(cfg.get("z_max", 20)), z_cada=float(cfg.get("z_cada", 0.7)))
+                            eventos=(lambda n, d: diario.evento(n, veta=nombre, **d)) if diario else None, tecla=tocar_tecla, z_max=int(cfg.get("z_max", 20)), z_cada=float(cfg.get("z_cada", 0.7)), juez=juez_veta)
             inicio_minado = time.monotonic()
             resultado_minado = minero.minar()
             avisar(f"Minado: {resultado_minado}")

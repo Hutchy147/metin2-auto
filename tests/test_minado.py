@@ -842,3 +842,23 @@ def test_un_mob_rosado_del_muestrario_ocupa_el_contorno_aunque_no_sea_oscuro(tmp
     assert m._ocupacion(mapa, roca) > 0.05
     h = m._hueco_libre(f, roca, mapa)
     assert h is not None and h[0] > 310
+
+
+def test_sin_cartel_ni_imagen_pero_la_ia_ve_una_veta_mina():
+    """Ni el cartel ni el muestrario alcanzan: decide el juez de la 3060 (core/juez.py)."""
+    j = Juego(["exito"])
+    j.capturar = lambda: _cuadro_sin_nombre()
+    preguntas = []
+    m, avisos = _minero(j, catalogo=_CatalogoFalso((None, 0.3)), juez=lambda f, p: preguntas.append(p) or True)
+    m.capturar = j.capturar
+    assert m._posar((400, 200)) == ((400, 200), "")
+    assert preguntas == [(400, 200)] and any("la IA ve una veta" in a for a in avisos)
+
+
+def test_si_la_ia_dice_que_no_o_no_esta_no_mina():
+    for dice in (False, None):
+        j = Juego(["exito"])
+        j.capturar = lambda: _cuadro_sin_nombre()
+        m, _a = _minero(j, catalogo=_CatalogoFalso((None, 0.3)), juez=lambda f, p: dice)
+        m.capturar = j.capturar
+        assert m._posar((400, 200)) == (None, "no_es_veta")

@@ -40,3 +40,17 @@ frena el bot (foco, fase vencida, sin posición), avisar en el momento.
 ## Contexto que conviene saber
 Leer la memoria del proyecto (`MEMORY.md` y los archivos que enlaza): roles líder/seguidora, oleadas de vetas cada
 ~60 min, nombres apagados, por qué la terminal va como administrador.
+
+## IA de la 3060 (desde el 11/12)
+
+Acompaña al bot, no lo reemplaza: si no está prendida, el bot anda igual que antes.
+
+- **Detector** (`ia/servidor_vision.py`): YOLO en la placa, en su propio Python (`.venv-ia`, 3.12; el bot está en 3.14
+  y PyTorch con CUDA no tiene ruedas para 3.14). Se instala con «Instalar IA.bat» y se arranca con «Iniciar IA.bat»
+  (dejar la ventana abierta). Las dos cuentas le preguntan por `http://127.0.0.1:8765` (`core/detector.py`).
+- **Juez** (`core/juez.py`): Ollama con `qwen2.5vl:3b` (la 3060 Ti tiene 8 GB: el de 7B no entra cómodo con los dos
+  clientes). Solo para decisiones dudosas: hoy, si el cartel de la roca no se lee y el muestrario no alcanza.
+- **Entrenar**: `.venv-ia\Scripts\python tools/entrenar_detector.py <datos.yaml>`; el set se arma con
+  `tools/dataset_detector.py` desde capturas o cuadros de video con los nombres prendidos. El modelo queda en
+  `core_templates/detector/hwang.pt` (no se commitea).
+- El panel («Panel dos cuentas.bat») muestra arriba qué parte de la IA está prendida.

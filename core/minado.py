@@ -370,7 +370,9 @@ class Minero:
                  servo_pulso_seg: float = 0.25, servo_giro_seg: float = 0.12, max_huecos: int = 30, espera_hueco: float = 4.0, paso_hueco: float = 2.5, max_reubicar: int = 6,
                  camara: Optional[Callable[[str, float], None]] = None, zoom_revision: bool = False,
                  huecos_por_camara: bool = False, ocupada_roca: float = 0.35,
-                 al_confirmar: Optional[Callable[[], None]] = None):
+                 al_confirmar: Optional[Callable[[], None]] = None,
+                 juez: Optional[Callable[[np.ndarray, Tuple[int, int]], Optional[bool]]] = None):
+        self.juez = juez             # core.juez.es_veta (IA de la 3060): la última palabra si ni el cartel ni el muestrario alcanzan
         self.capturar, self.mover, self.clic, self.dormir = capturar, mover, clic, dormir
         self.avisar, self.abortar = avisar, abortar
         self.espera, self.reintentos, self.espera_mob, self.max_esperas_mob = espera, reintentos, espera_mob, max_esperas_mob
@@ -655,6 +657,14 @@ class Minero:
             self.evento("imagen_roca", etiqueta=etiqueta, sim=round(sim, 2))
             if etiqueta is not None:
                 self.avisar(f"El cartel no se lee, pero por la imagen la roca en {roca} es {etiqueta} ({sim:.2f}): mino.")
+                self._sin_cartel = False
+                return roca, ""
+        if nombre is None and self.juez is not None:
+            # Ni el cartel ni el muestrario: le pregunto a la IA de la 3060 si la roca es una veta (1-3 s; None = no está).
+            es = self.juez(previo, roca)
+            self.evento("juez_roca", es=es)
+            if es:
+                self.avisar(f"El cartel no se lee, pero la IA ve una veta en {roca}: mino.")
                 self._sin_cartel = False
                 return roca, ""
         if nombre is None:
