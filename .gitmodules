@@ -1,0 +1,146 @@
+[submodule "FatihAvdan__metin2-opencv-bot"]
+	path = referencias/bots/FatihAvdan__metin2-opencv-bot
+	url = https://github.com/FatihAvdan/metin2-opencv-bot.git
+	shallow = true
+[submodule "Kirazul__metin2-ai-farmer"]
+	path = referencias/bots/Kirazul__metin2-ai-farmer
+	url = https://github.com/Kirazul/metin2-ai-farmer.git
+	shallow = true
+[submodule "Mateodevv__Metin2-AI-Powered-Farmbot"]
+	path = referencias/bots/Mateodevv__Metin2-AI-Powered-Farmbot
+	url = https://github.com/Mateodevv/Metin2-AI-Powered-Farmbot.git
+	shallow = true
+[submodule "Riczap__The-Gatherer"]
+	path = referencias/bots/Riczap__The-Gatherer
+	url = https://github.com/Riczap/The-Gatherer.git
+	shallow = true
+[submodule "Sheidaas__OpenBot"]
+	path = referencias/bots/Sheidaas__OpenBot
+	url = https://github.com/Sheidaas/OpenBot.git
+	shallow = true
+	update = none
+[submodule "SirValecekLuis__Metin2Bot-OpenCV"]
+	path = referencias/bots/SirValecekLuis__Metin2Bot-OpenCV
+	url = https://github.com/SirValecekLuis/Metin2Bot-OpenCV.git
+	shallow = true
+[submodule "TheRulokat__Metin2-Rulokats-Third-Hand"]
+	path = referencias/bots/TheRulokat__Metin2-Rulokats-Third-Hand
+	url = https://github.com/TheRulokat/Metin2-Rulokats-Third-Hand.git
+	shallow = true
+[submodule "Tigerly1__metin2bot"]
+	path = referencias/bots/Tigerly1__metin2bot
+	url = https://github.com/Tigerly1/metin2bot.git
+	shallow = true
+[submodule "Tomdein__metin2-bot"]
+	path = referencias/bots/Tomdein__metin2-bot
+	url = https://github.com/Tomdein/metin2-bot.git
+	shallow = true
+[submodule "Xian55__WowClassicGrindBot"]
+	path = referencias/bots/Xian55__WowClassicGrindBot
+	url = https://github.com/Xian55/WowClassicGrindBot.git
+	shallow = true
+[submodule "a-Fig__Automated-Game-Bot"]
+	path = referencias/bots/a-Fig__Automated-Game-Bot
+	url = https://github.com/a-Fig/Automated-Game-Bot.git
+	shallow = true
+[submodule "bearkillerPT__metinCV"]
+	path = referencias/bots/bearkillerPT__metinCV
+	url = https://github.com/bearkillerPT/metinCV.git
+	shallow = true
+[submodule "cpu100-PHANTOM__PHANTOM-Metin2-AI-Bot"]
+	path = referencias/bots/cpu100-PHANTOM__PHANTOM-Metin2-AI-Bot
+	url = https://github.com/cpu100-PHANTOM/PHANTOM-Metin2-AI-Bot.git
+	shallow = true
+	update = none
+[submodule "davida209__Dabot-FarmBot"]
+	path = referencias/bots/davida209__Dabot-FarmBot
+	url = https://github.com/davida209/Dabot-FarmBot.git
+	shallow = true
+	update = none
+[submodule "emanuelsoares97__metin2-yolo-detector"]
+	path = referencias/bots/emanuelsoares97__metin2-yolo-detector
+	url = https://github.com/emanuelsoares97/metin2-yolo-detector.git
+	shallow = true
+[submodule "ethanjojo__metin2-bot"]
+	path = referencias/bots/ethanjojo__metin2-bot
+	url = https://github.com/ethanjojo/metin2-bot.git
+	shallow = true
+[submodule "geogio123__Racing-game-AI"]
+	path = referencias/bots/geogio123__Racing-game-AI
+	url = https://github.com/geogio123/Racing-game-AI.git
+	shallow = true
+[submodule "handeveloper1__Metin2-FishBot-OpenCV-with-Python-"]
+	path = referencias/bots/handeveloper1__Metin2-FishBot-OpenCV-with-Python-
+	url = https://github.com/handeveloper1/Metin2-FishBot-OpenCV-with-Python-.git
+	shallow = true
+[submodule "ishkabar__ogurbot-fishing"]
+	path = referencias/bots/ishkabar__ogurbot-fishing
+	url = https://github.com/ishkabar/ogurbot-fishing.git
+	shallow = true
+[submodule "jamnicki__metin2_vision_bot"]
+	path = referencias/bots/jamnicki__metin2_vision_bot
+	url = https://github.com/jamnicki/metin2_vision_bot.git
+	shallow = true
+[submodule "kecayn__Metin2-mineria"]
+	path = referencias/bots/kecayn__Metin2-mineria
+	url = https://github.com/kecayn/Metin2-mineria.git
+	shallow = true
+[submodule "learncodebygaming__opencv_tutorials"]
+	path = referencias/bots/learncodebygaming__opencv_tutorials
+	url = https://github.com/learncodebygaming/opencv_tutorials.git
+	shallow = true
+[submodule "metecicek__Metin2-Farm-Bot"]
+	path = referencias/bots/metecicek__Metin2-Farm-Bot
+	url = https://github.com/metecicek/Metin2-Farm-Bot.git
+	shallow = true
+[submodule "mfcan10__NeuraBot-Metin2"]
+	path = referencias/bots/mfcan10__NeuraBot-Metin2
+	url = https://github.com/mfcan10/NeuraBot-Metin2.git
+	shallow = true
+	update = none
+[submodule "mmtcoder__Metin2-FishBot"]
+	path = referencias/bots/mmtcoder__Metin2-FishBot
+	url = https://github.com/mmtcoder/Metin2-FishBot-AutoFish-Balikbotu-otomatik-balik-botu-metin2-level-botu-metin2-enerji-botu.git
+	shallow = true
+	update = none
+[submodule "muhammetsimssek__Metin2-AI-Vision-Bot"]
+	path = referencias/bots/muhammetsimssek__Metin2-AI-Vision-Bot
+	url = https://github.com/muhammetsimssek/Metin2-AI-Vision-Bot.git
+	shallow = true
+[submodule "nicoladarius__Metin2-Automatic-Farming-Bot"]
+	path = referencias/bots/nicoladarius__Metin2-Automatic-Farming-Bot
+	url = https://github.com/nicoladarius/Metin2-Automatic-Farming-Bot.git
+	shallow = true
+[submodule "nohachi__Mt2-Stone-Farm-Bot"]
+	path = referencias/bots/nohachi__Mt2-Stone-Farm-Bot
+	url = https://github.com/nohachi/Mt2-Stone-Farm-Bot.git
+	shallow = true
+[submodule "philipp-kurz__Metin2-Bot"]
+	path = referencias/bots/philipp-kurz__Metin2-Bot
+	url = https://github.com/philipp-kurz/Metin2-Bot.git
+	shallow = true
+[submodule "predaalex__metin2-AI"]
+	path = referencias/bots/predaalex__metin2-AI
+	url = https://github.com/predaalex/metin2-AI.git
+	shallow = true
+	update = none
+[submodule "sarperavci__human_mouse"]
+	path = referencias/bots/sarperavci__human_mouse
+	url = https://github.com/sarperavci/human_mouse.git
+	shallow = true
+[submodule "tanjeffreyz__auto-maple"]
+	path = referencias/bots/tanjeffreyz__auto-maple
+	url = https://github.com/tanjeffreyz/auto-maple.git
+	shallow = true
+[submodule "vncsms__Metin2FishBot"]
+	path = referencias/bots/vncsms__Metin2FishBot
+	url = https://github.com/vncsms/Metin2FishBot.git
+	shallow = true
+[submodule "wakopik__metin2-farm-bot"]
+	path = referencias/bots/wakopik__metin2-farm-bot
+	url = https://github.com/wakopik/metin2-farm-bot.git
+	shallow = true
+[submodule "yuemkar__metin2-ultimate-bot"]
+	path = referencias/bots/yuemkar__metin2-ultimate-bot
+	url = https://github.com/yuemkar/metin2-ultimate-bot.git
+	shallow = true
