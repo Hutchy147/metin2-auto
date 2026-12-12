@@ -178,6 +178,12 @@ Recoger y minar no se excluyen: puede seguir minando mientras levanta el mineral
 - Si no se confirma: aviso en el HUD y por Telegram, con foto en el diario.
 - Al dejar la veta, primero se terminan los Z pendientes.
 - Dato que falta: cuánto tarda el mineral en dejar de tener el nombre del jugador. Medirlo a mano.
+- **Evento conocido, «Z bloqueada por mineral ajeno»** (contado por Mateo): con mucha gente, su mineral y el de otro
+  jugador pueden caer juntos. Al apretar Z el juego puede intentar primero el ajeno, que todavía tiene el nombre del
+  otro, y no levantar el nuestro; se ve como «No puedes recoger este objeto…» (`no_es_tuyo`). No se puede evitar
+  (haría falta que el otro esté conectado y lo levante); se registra. Cuando el ajeno pierde el nombre, el Z lo
+  levanta también y no hay problema. Ya lo cubre el tope: después de los 6 Z, clic directo sobre el mineral propio y
+  3 Z más, y si no se confirma, el aviso con foto.
 
 ## 8. Logs
 
@@ -190,7 +196,11 @@ distancia a la veta, personajes alrededor, resultado.
 **`vetas.csv`** (ciclo de vida): cuándo aparece cada veta en el minimapa y cuándo desaparece, para medir cuánto dura.
 Más un resumen por veta: piques, éxitos, fallas, recolecciones confirmadas.
 
-**Fotos** solo en casos raros, para no cargar el bot: «Minería finalizada», recolección sin confirmar, línea
+Evento con nombre propio: **`z_bloqueada_ajeno`**, cuando entra `no_es_tuyo` mientras hay un Z pendiente. Se
+anota con cuántos Z llevaba y si después se confirmó el «Recibido» (por clic directo o porque el ajeno perdió el
+nombre), para saber cuánto pasa y cuánto cuesta.
+
+**Fotos** solo en casos raros, para no cargar el bot: «Minería finalizada», recolección sin confirmar (incluida la Z bloqueada por mineral ajeno), línea
 desconocida, más de 60 s sin resultado.
 
 Objetivo: que nunca más tarde 5–10 min en llegar a una veta sin que el log diga por qué.
