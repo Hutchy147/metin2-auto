@@ -29,3 +29,8 @@ una Amatista a 6 u: la vio a los 4,1 s, hizo clic a los 11,8 s y a los 13,2 s es
 
 ## Tests
 `.venv/Scripts/python -m pytest -q`: 437 passed, 1 skipped. Nuevos: `tests/test_veta_pegada.py` (con la roca real del 12/12) y `tests/test_ritmo.py`.
+
+## El mineral que tapa la roca (12/12, 20:25, Lágrima en CH5)
+Tras un «satisfactoria» el mineral cayó sobre la roca y su cartel tapó el de la veta: 27 s sin picar, y ese mineral no figura como recibido.
+La pausa entre intentos lo empeoró, porque en ese momento no se apretaba la Z. Ahora la Z sigue también buscando la roca y buscando lugar, y
+si la roca ya se confirmó y el aro sigue ahí, no hace falta volver a leer el cartel. Tests con la captura real: 452 passed, 1 skipped.

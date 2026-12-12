@@ -276,6 +276,7 @@ class Minero:
         self._clics_sin_golpe = 0
         self._vecinos: Optional[int] = None                # cuántos pican pegados a ella
         self._sin_roca = 0                                 # veces seguidas que no se encontró la roca
+        self._roca_vista = False                           # `_roca` se confirmó con el cartel desde donde está parado ahora
         self._hay_hueco = False                            # se vio un lugar libre: con eso no importa cuántos sean
         self._probados: Dict[int, float] = {}              # punto del anillo que no sirvió -> hasta cuándo
         self._hubo_resultado()
@@ -326,9 +327,10 @@ class Minero:
         self._juntar()
 
     def _juntar(self) -> None:
-        """Z constante mientras mina: levanta lo que caiga. No espera ni confirma nada (7.3)."""
+        """Z constante mientras está al lado de la veta: levanta lo que caiga. No espera ni confirma nada (7.3). También entre un intento y
+        el otro: el mineral cae justo ahí, y el 12/12 quedó uno de Lágrima en el piso mientras buscaba la roca."""
         ahora = self.reloj()
-        if self.estado in (CONFIRMAR_INICIO, MINAR) and ahora >= self._proxima_z:
+        if self.estado in (PICAR, CONFIRMAR_INICIO, MINAR, REUBICAR) and ahora >= self._proxima_z:
             self._proxima_z = ahora + self.cfg.z_cada * self.rng.uniform(0.7, 1.3)
             self.tecla(self.cfg.tecla_z)
 
@@ -430,7 +432,7 @@ class Minero:
             return
         if resultado == "fin_de_intento":
             if self.ritmo:
-                self._sigue_en = ahora + self.ritmo.entre_intentos()
+                self._sigue_en = ahora + self.ritmo.entre_intentos()       # la Z sigue: es cuando cae el mineral
             self._entrar(PICAR, resultado)
         elif clase == chat.FINALIZADA:
             self._cortes += 1
@@ -1004,6 +1006,9 @@ class Minero:
     def _buscar_roca(self, f) -> Optional[Tuple[int, int]]:
         """Dónde hacer clic en la roca, confirmado: con el mouse encima tiene que salir «Veta de …». Sin cartel no hay clic,
         porque otro bulto oscuro puede ser un mob y el clic lo ataca. Prueba primero donde estaba la última vez."""
+        if self._roca and self._roca_vista and any(math.hypot(x - self._roca[0], y - self._roca[1]) <= 20
+                                                   for x, y in vetas.aros(f, radio=self.cfg.radio_roca)):
+            return self._roca                              # ya se confirmó, no se movió y sigue elegida: el cartel puede estar tapado por el mineral
         puntos = [self._roca] if self._roca else []
         candidatas = vetas.candidatas_roca(f, radio=self.cfg.radio_roca)
         d = None if self.al_lado else self.distancia(self.veta)
@@ -1022,12 +1027,12 @@ class Minero:
             self.dormir(self.cfg.espera_cartel)
             nombre = vetas.leer_nombre(self.ver(), p)
             if nombre and nombre.startswith("Veta"):
-                self._roca = p
+                self._roca, self._roca_vista = p, True
                 if self.veta and self.veta.tipo != nombre:
                     self.veta.tipo = nombre
                     self._anotar("veta_identificada")
                 return p
-        self._roca = None
+        self._roca, self._roca_vista = None, False
         self._mouse_a_casa()
         return None
 
@@ -1107,6 +1112,7 @@ class Minero:
             tramo = math.hypot(dx - previo[0], dy - previo[1]) / PX_POR_S
             previo = (dx, dy)
             self.dormir(self.cfg.tras_moverse if i == len(ruta) - 1 else max(self.cfg.paso_rodeo, tramo))
+        self._roca_vista = False
         self._roca = (self._roca[0] - dx, self._roca[1] - dy)          # PICAR la confirma con el cartel
         if self.caminante is not None:
             self.caminante.olvidar_rumbo()

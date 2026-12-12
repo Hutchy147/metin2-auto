@@ -85,3 +85,32 @@ def test_si_la_roca_ya_no_esta_se_deja_aunque_sea_lagrima(monkeypatch):
     j.m._entrar(m.PICAR)
     j.hasta(lambda: j.m.estado == BUSCAR, tope=20)
     assert j.motivos("deja_veta") == ["desaparecio"]
+
+
+# -- el mineral cae sobre la roca y su cartel tapa el de la veta (Lágrima del 12/12, 20:25) -----------
+
+def _con_mineral(j, monkeypatch, aro=(440, 272)):
+    f = np.full((600, 800, 3), 110, np.uint8)
+    f[210:340, 370:520] = cv2.imread(str(Path(__file__).parent / "fixtures" / "roca_con_aro.png"))
+    monkeypatch.setattr(vetas, "leer_nombre", lambda *a, **k: None)         # el cartel de la veta no se puede leer
+    return f
+
+
+def test_con_el_cartel_tapado_vale_la_roca_que_ya_confirmo(monkeypatch):
+    from core.minero import Minero
+    j = Templo(monkeypatch, (161, 849))
+    f = _con_mineral(j, monkeypatch)
+    j.m._roca, j.m._roca_vista = (442, 274), True
+    assert Minero._buscar_roca(j.m, f) == (442, 274)
+    j.m._roca, j.m._roca_vista = (442, 274), False         # sin confirmar antes, el aro puede ser de un mob o un jugador
+    assert Minero._buscar_roca(j.m, f) is None
+
+
+def test_la_z_sigue_entre_un_intento_y_el_otro():
+    from tests.test_minero import comun
+    j = comun(ritmo=True).minando()
+    j.roca, zetas = None, []
+    j._tecla = lambda k: zetas.append(j.t)
+    t = j.t
+    j.pasos(4, "satisfactoria", "puntos")
+    assert j.estado in (m.PICAR, m.REUBICAR) and len([z for z in zetas if z > t]) >= 6
