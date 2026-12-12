@@ -57,8 +57,9 @@ class Config:
     releer_posicion: float = 20.0      # s entre lecturas de la posición mientras espera quieto
     sin_posicion: float = 10.0         # s sin poder leer la posición antes de avisar (sin ella no se mueve)
     reintentar_medio: float = 30.0     # s antes de volver a intentar el punto medio si no se pudo llegar
-    parada: float = 5.0                # unidades de la veta donde se para; el clic en la roca hace el resto
-    llegada: float = 4.0               # tolerancia de esa parada
+    parada: float = 3.0                # unidades de la veta donde se para; el clic en la roca hace el resto
+    llegada: float = 1.5               # tolerancia de esa parada
+    por_escalera: bool = False         # True: también va a las vetas de la otra sección, por la escalera (en prueba)
     escalera_pie: Tuple[int, int] = (162, 886)     # la línea del acantilado solo se cruza por la escalera (paso 5b)
     escalera_cabeza: Tuple[int, int] = (162, 860)
     # 6. lugar alrededor de la veta
@@ -93,7 +94,8 @@ class Config:
     tecla_z: str = "z"
     # picar
     espera_cartel: float = 0.35        # s con el mouse sobre la roca hasta que sale «Veta de …»
-    radio_roca: int = 200              # px alrededor del personaje donde se busca la roca
+    radio_roca: int = 320              # px alrededor del personaje donde se busca la roca
+    px_por_unidad: float = 31.0        # cuánto es una unidad en pantalla: la roca a 8,1 u estaba a 250 y 262 px (12/12, cámara desde arriba)
     vale_posicion: float = 5.0         # s que vale la última posición leída (con el mouse en la roca no se lee)
 
 
@@ -171,6 +173,8 @@ class Minero:
         self._ultimo_clic = self._ultimo_fin = float("-inf")
         self.al_lado = al_lado                     # ya está parado junto a la veta: se trabaja esa y termina
         self.caminante = caminante                 # core.caminante.Caminante; sin él no se mueve
+        if caminante is not None:
+            caminante.por_escalera = self.cfg.por_escalera
         self._corte_viaje: Optional[str] = None    # por qué se cortó la caminata en curso
         self._viaje_de: Optional[Veta] = None
         self._leida_ahora = False                  # la posición salió de este cuadro (o está quieto donde se leyó)
@@ -496,7 +500,7 @@ class Minero:
 
     def _de_este_lado(self, v: Veta) -> bool:
         """PROVISIONAL hasta el paso 5b: una veta del otro lado del acantilado no se elige, porque todavía no usa la escalera."""
-        if self.caminante is None or self.posicion is None or seccion((v.x, v.y)) == seccion(self.posicion):
+        if self.caminante is None or self.posicion is None or self.cfg.por_escalera or seccion((v.x, v.y)) == seccion(self.posicion):
             return True
         if not v.otra_seccion:
             v.otra_seccion = True
@@ -613,7 +617,7 @@ class Minero:
             self._esperar_mirando()
             return
         if self.caminante is not None and self.posicion is not None and \
-                (ahora < self._no_antes or seccion(self.posicion) != seccion(self.cfg.punto_base)):
+                (ahora < self._no_antes or (not self.cfg.por_escalera and seccion(self.posicion) != seccion(self.cfg.punto_base))):
             if self._en_medio is not False and ahora >= self._no_antes:
                 self._en_medio = False
                 self._anotar("punto_medio", resultado="otra_seccion")
@@ -840,8 +844,12 @@ class Minero:
         """Dónde hacer clic en la roca, confirmado: con el mouse encima tiene que salir «Veta de …». Sin cartel no hay clic,
         porque otro bulto oscuro puede ser un mob y el clic lo ataca. Prueba primero donde estaba la última vez."""
         puntos = [self._roca] if self._roca else []
-        puntos += [c for c in vetas.candidatas_roca(f, radio=self.cfg.radio_roca)
-                   if not self._roca or math.hypot(c[0] - self._roca[0], c[1] - self._roca[1]) > 15]
+        candidatas = vetas.candidatas_roca(f, radio=self.cfg.radio_roca)
+        d = None if self.al_lado else self.distancia(self.veta)
+        if d is not None:                                  # un mob puede estar más cerca: primero el bulto que cae a la distancia de la veta
+            previsto = d * self.cfg.px_por_unidad
+            candidatas.sort(key=lambda c: abs(math.hypot(c[0] - vista.YO[0], c[1] - vista.YO[1]) - previsto))
+        puntos += [c for c in candidatas if not self._roca or math.hypot(c[0] - self._roca[0], c[1] - self._roca[1]) > 15]
         for p in puntos:
             if self.parado():
                 return None

@@ -298,3 +298,51 @@ def test_terminada_una_veta_sigue_con_la_otra_sin_volver_a_calibrar(monkeypatch)
     j.entra = ["nada"]
     j.hasta(lambda: j.m.estado == MINAR and j.m.veta is not primera)
     assert len(j.motivos("calibracion")) == 1
+
+
+# -- la escalera (con `por_escalera`) ---------------------------------------------------------
+
+def _cruces(camino):
+    """En qué X pasó de una sección a la otra."""
+    return [b[0] for a, b in zip(camino, camino[1:]) if seccion(a) != seccion(b)]
+
+
+@pytest.mark.parametrize("desde, veta, rumbo", [((162, 847), (193, 900), 40), ((205, 840), (130, 905), 200), ((190, 900), (204, 817), 90),
+                                                ((128, 900), (216, 846), 300)])
+def test_con_por_escalera_baja_o_sube_y_pica(monkeypatch, desde, veta, rumbo):
+    j = Templo(monkeypatch, desde, (*veta, EBANO), rumbo=rumbo, por_escalera=True, parada=3.0, llegada=1.5)
+    j.hasta(lambda: j.m.estado == MINAR, tope=180)
+    assert _a(j.pos, veta) <= 8 and not j.teclas
+    cruces = _cruces(j.camino)
+    assert len(cruces) % 2 == 1 and all(158 <= x <= 166 for x in cruces), cruces
+    assert "llego" in j.motivos("escalera") and "inalcanzable" not in j.motivos("camino")
+
+
+def test_con_por_escalera_vuelve_solo_al_punto_medio(monkeypatch):
+    j = Templo(monkeypatch, (190, 900), por_escalera=True)
+    j.hasta(lambda: "llego" in j.motivos("punto_medio"), tope=120)
+    assert _a(j.pos, (161, 849)) <= 6 and all(158 <= x <= 166 for x in _cruces(j.camino))
+
+
+def test_parado_en_la_escalera_sigue_derecho_a_la_salida(monkeypatch):
+    j = Templo(monkeypatch, (161, 872), (193, 900, EBANO), rumbo=90, por_escalera=True)
+    j.hasta(lambda: j.m.estado == MINAR, tope=120)
+    assert min(y for _, y in j.camino) > 862               # no volvió a la cabeza
+
+
+def test_la_distancia_a_una_veta_de_la_otra_seccion_pasa_por_la_escalera():
+    cam = Caminante(ver=lambda: None, apretar=lambda k: None, soltar=lambda k: None, mapa=Mapa.cargar(MAPA), dormir=lambda s: None, reloj=lambda: 0.0)
+    assert cam.largo((216, 858), (216, 890)) == float("inf")
+    cam.por_escalera = True
+    assert cam.largo((216, 858), (216, 890)) > 120
+
+
+def test_un_mob_mas_cerca_que_la_roca_no_se_prueba_primero(monkeypatch):
+    j = Templo(monkeypatch, (165, 846), (170, 846, EBANO))
+    del j.m._buscar_roca
+    j.m.posicion, j.m.veta = (165, 846), m.Veta("v", 170, 846, EBANO, 0.0, 0.0)
+    mirados = []
+    j.m.seguir = lambda x, y: mirados.append((x, y))
+    monkeypatch.setattr(m.vetas, "candidatas_roca", lambda f, radio: [(400, 365), (430, 255), (400, 150)])     # a 60, 58 y 155 px; la veta, a 5 u
+    monkeypatch.setattr(m.vetas, "leer_nombre", lambda f, p: EBANO if p == (400, 150) else None)
+    assert j.m._buscar_roca(None) == (400, 150) and mirados == [(400, 150)]

@@ -83,5 +83,37 @@ demoras del cartel: el tiempo real sale de la prueba.
 - **Con otro personaje, revisar primero que lea la posición:** el cartel lleva el nombre, y las lecturas se midieron con el de esta PC. Si en 10 s no la lee, avisa y guarda una foto `sin_posicion`.
 - Comparar los umbrales del golpe (paso 5) con los primeros `confirmar`: se midieron con este personaje y su pico.
 
+## Cambios después de la primera prueba (12/12, en la otra PC)
+
+| Qué | Por qué |
+|---|---|
+| `parada` 5 → 3, `llegada` 4 → 1,5, `radio_roca` 200 → 320 | Frenaba a 8 u: la roca quedaba a unos 260 px, fuera del radio, y su cartel (y≈34) en la franja y 0 a 52 que `vista.HUD` tapa. Mateo pidió llegar bien pegado |
+| `_buscar_roca` prueba primero el bulto que cae a la distancia de la veta (`px_por_unidad` = 31) | Probaba del más cercano al más lejano, y los mobs estaban antes que la roca |
+| `mineria.por_escalera` (apagado por defecto): cruza el acantilado por la escalera | Mateo lo pidió para ir a un Diamante de abajo. Hasta la cabeza o el pie con la ruta de siempre, la escalera derecho, y otra ruta |
+
+Tests: **404 passed, 1 skipped** (el de las capturas que están solo en la PC principal). Son 8 nuevos. Además, 40 viajes simulados entre
+secciones con paredes en el acantilado y en las barandas: los 31 con la veta a la vista del punto medio llegaron y cruzaron solo por la
+escalera; en los otros 9 la veta quedaba fuera del minimapa y esperó en el medio.
+
+**El paso 5b sigue pendiente:** la línea es la provisional y Mateo todavía no vio el dibujo.
+
 ## Probado por Mateo en el juego
-_Pendiente._
+12/12, CH6, con otro personaje. Las vetas las eligió el bot; lo lanzó Claude Code. `tipos_extra: cristal` solo para esta prueba.
+
+| Viaje | Ruta | Elegir → llegar | Frenó a | ¿Picó? |
+|---|---|---|---|---|
+| 1. Cristal (204, 817) | 37 u | 15,6 s | 8 u | No: `sin_roca` |
+| 2. Cristal, desde el medio, con radio 320 | 70 u | 26,4 s | 8 u | No: `sin_roca`, por el cartel |
+| 3. Cristal, con `parada` 4 y `llegada` 2 | 77 u | 22,3 s | 6 u | Sí |
+| 4. Diamante (193, 900), abajo; Mateo lo bajó a mano | 30 u | 14,9 s | 4 u | Sí, al primer clic |
+| 5. Diamante (230, 827), **subiendo la escalera solo** | 13 u + escalera + 78 u | 36,8 s | 4 u | Sí, al primer clic |
+
+- **Calibración:** 7,2 a 7,4 s en todos.
+- **Diamante de abajo:** agotado en 4 min, 3 satisfactorios y 3 minerales levantados. `vetas.csv` le pone `fin` = `desaparecio`, aunque salió «Nada para extraer».
+- **La escalera, subiendo:** se trabó dos veces arriba, en (162, 867), contra un grupo de mobs, y salió las dos con el destrabe.
+- **Bajar la escalera solo no se probó en el juego.**
+- **A también gira la vista:** en los 3 destrabes que salieron con A, movió 3 a 4 u y giró 28° a 29°. La W no lo movió ninguna de las 3 veces.
+
+Sin arreglar:
+1. **Lee mal la posición cada tanto:** (182, 847) y (184, 848) estando en X 162 y 164: un 6 leído como 8. Anota vetas que no existen.
+2. Las tres fallas de la tercera prueba del paso 5.

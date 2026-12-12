@@ -4,8 +4,8 @@ Envuelve `core/camino.py` (rescatado) en su modo «ruta primero»: W apretada y 
 Lo propio de acá es la escalera de destrabe (W, A, D, S, sin ESC), la distancia que falta por la ruta y la línea del
 acantilado. Diseño: docs/mineria-logica.md, sección 5.
 
-PROVISIONAL hasta el paso 5b: el acantilado no se cruza nunca, ni por la escalera. La línea sale de las zonas dibujadas del mapa y
-Mateo todavía no la aprobó.
+El acantilado solo se cruza por la escalera, y solo con `por_escalera`: hasta la cabeza o el pie con la ruta de siempre, la escalera
+derecho, y después otra ruta. PROVISIONAL hasta el paso 5b: la línea sale de las zonas dibujadas del mapa.
 """
 import math
 from typing import Callable, List, Optional, Tuple
@@ -19,11 +19,16 @@ from core.giro import rotacion_entre
 Punto = Tuple[float, float]
 ARRIBA, ABAJO = "arriba", "abajo"
 LINEA = ((72, 877), (113, 878), (116, 865), (209, 865), (212, 878), (244, 878))      # oeste a este, de marca_7, marca_6 y acantilado_oeste
+CABEZA, PIE = (162.0, 860.0), (162.0, 886.0)            # de la escalera, entre las barandas (X 158 y 165)
 ESCALERA_DE_TECLAS = "wads"        # en este orden: W y S seguidas lo devuelven al mismo punto trabado
 
 
 def seccion(p: Punto) -> str:
     return ARRIBA if p[1] < np.interp(p[0], [x for x, _ in LINEA], [y for _, y in LINEA]) else ABAJO
+
+
+def en_escalera(p: Punto) -> bool:
+    return abs(p[0] - PIE[0]) <= 5 and CABEZA[1] + 2 < p[1] < PIE[1] - 2
 
 
 def cerrar_linea(mapa) -> None:
@@ -51,6 +56,8 @@ class Caminante:
         self.evento: Callable[..., None] = lambda nombre, **d: None
         self.ruta: Optional[List[Punto]] = None            # la que se está caminando, con la salida adelante
         self._chico = None
+        self.por_escalera = False                          # True: puede pasar a la otra sección por la escalera
+        self._resto = 0.0                                  # lo que falta después del tramo que se está caminando
         cerrar_linea(mapa)
         c = self.camino = Camino(lambda: self._leer(), apretar, soltar, mapa, dormir=dormir, reloj=reloj,
                                  abortar=lambda: self._abortar() or not foco(), avisar=aviso)
@@ -127,12 +134,17 @@ class Caminante:
 
     def largo(self, a: Punto, b: Punto) -> float:
         """Unidades por la ruta. Infinito si no hay."""
+        if self.cruza(a, b):
+            entrada, salida = self._extremos(b)
+            return self.largo(a, entrada) + _distancia(entrada, salida) + self.largo(salida, b)
         self._de = seccion(a)
         ruta = self.camino._trazar(a, b)
         return largo([a] + ruta) if ruta else float("inf")
 
     def parada(self, desde: Punto, veta: Punto, separacion: float, lado: int = 0) -> Optional[Punto]:
         """Dónde pararse junto a la veta: del lado de donde viene, o girado `lado` cuartos de vuelta. Encima de la roca no."""
+        if self.cruza(desde, veta):
+            desde = self._extremos(veta)[1]                # viene de la escalera
         base = math.atan2(desde[1] - veta[1], desde[0] - veta[0]) + lado * math.pi / 2
         for r in (separacion, separacion + 2, separacion + 4, separacion + 7):
             for k in range(25):                             # 0, +15°, -15°, +30°…: el ángulo más parecido al pedido
@@ -153,10 +165,53 @@ class Caminante:
             q = (a[0] + dx * t, a[1] + dy * t)
             aparte = _distancia(pos, q)
             mejor = min(mejor, (aparte, aparte + largo([q] + self.ruta[i + 1:])))
-        return mejor[1]
+        return mejor[1] + self._resto
 
     def ir(self, desde: Punto, destino: Punto, tolerancia: float) -> str:
         """Lo que devuelve `Camino.viajar`. Al volver no queda ninguna tecla apretada."""
+        if self.por_escalera and en_escalera(desde) or self.cruza(desde, destino):
+            entrada, salida = self._extremos(destino)
+            despues = self.largo(salida, destino)
+            if not en_escalera(desde):                     # ya en la escalera no se vuelve a la entrada: choca con la baranda
+                self._resto = _distancia(entrada, salida) + despues
+                r = self._tramo(desde, entrada, 2.0)
+                if r != "llego":
+                    return r
+            self._resto = despues
+            r = self._por_la_escalera(salida)
+            if r != "llego":
+                return r
+            desde = self.camino._leer_estable() or salida
+        self._resto = 0.0
+        return self._tramo(desde, destino, tolerancia)
+
+    def cruza(self, a: Punto, b: Punto) -> bool:
+        return self.por_escalera and seccion(a) != seccion(b)
+
+    @staticmethod
+    def _extremos(destino: Punto) -> Tuple[Punto, Punto]:
+        """Por dónde se entra a la escalera y por dónde se sale, según de qué lado está el destino."""
+        return (CABEZA, PIE) if seccion(destino) == ABAJO else (PIE, CABEZA)
+
+    def _por_la_escalera(self, salida: Punto, intentos: int = 3) -> str:
+        """Derecho hasta la salida: el plan, con sus márgenes, da el paso por cerrado."""
+        c, r = self.camino, "trabado"
+        for _ in range(intentos):
+            pos = c._leer_estable()
+            if pos is None:
+                return "abortado" if c.abortar() else "sin_posicion"
+            self.ruta, self._chico = [pos, salida], None
+            c.filtro.reiniciar()
+            r = c.recto(salida, tolerancia=3.0)
+            self.ruta = None
+            self.evento("escalera", resultado=r, mensaje="baja" if salida is PIE else "sube")
+            if r != "trabado_directo":
+                return r
+            self.destrabar()
+        return "trabado"
+
+    def _tramo(self, desde: Punto, destino: Punto, tolerancia: float) -> str:
+        """Un viaje sin salir de la sección."""
         self.ruta, self._chico, self._de = None, None, seccion(desde)
         self.camino.filtro.reiniciar()
         try:
