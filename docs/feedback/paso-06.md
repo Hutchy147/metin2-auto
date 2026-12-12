@@ -160,3 +160,12 @@ casi contra una baranda.
 - **Otro error corregido:** si la vuelta al medio fallaba una vez, cada 30 s la daba por imposible sin intentar caminar.
 - **Simulado:** 120 de 120 cruces, en los dos sentidos y con alguien parado en cuatro lugares; 31 de 40 viajes al azar, y en los otros 9 la
   veta queda fuera del minimapa y espera en el medio. **Falta probarlo en el juego.**
+
+### Pendiente: veta pegada al personaje
+La vio Mateo el 12/12 a las 18:44, CH5: un Oro Blanco a unas 6 u. El bot estaba cerrado, así que no hay registro; quedó la captura.
+
+- **En esa captura el radar ve el punto**, en (734, 70), tocando la flecha. Pero la flecha lo tapa según el lado: pintando el punto en 60 cuadros
+  reales, lo ve el 44 a 62 % de las veces hasta las 4 u, 89 % a 6 u y 97 % a 10 u.
+- **Sin ver:** si el cartel se lee bien con el mouse tan cerca de la flecha, donde también sale el de la posición.
+- **Propuesta:** esperando en el medio, buscar también en la pantalla. La roca ya sale entre los candidatos de `vetas.candidatas_roca`; a los bultos que
+  no se mueven en 3 s se les pasa el mouse, y si sale «Veta de…» se anota como veta nueva y se elige por prioridad como cualquier otra.
