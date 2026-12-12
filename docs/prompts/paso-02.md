@@ -1,0 +1,19 @@
+# Paso 2 — Chat: clasificar solo la línea nueva
+
+**Objetivo:** que ningún mensaje se lea por texto viejo a la vista. Diseño: sección 7.2.
+
+- Reescribí `core/chat.py` para que detecte cuándo entra una línea nueva, recorte **solo esa línea** (la de abajo,
+  también con el chat lleno, cuando la línea nueva cae en la misma fila) y la clasifique contra plantillas en:
+  `puntos`, `satisfactoria`, `fallo`, `recibido`, `nada`, `finalizada`, `ajena`.
+- `ajena` guarda el recorte en el diario para aprenderlo después.
+- Faltan plantillas de «Minería finalizada» y de «Recibido Mineral de Lágrima de Cielo»: pedímelas, decime exactamente
+  qué captura necesitás (zona, color) y armá una herramienta chica `tools/capturar_linea_chat.py` que guarde la línea
+  de abajo del chat como plantilla cuando aprieto una tecla.
+- Tests con capturas sintéticas, incluido **el caso del bug**: chat lleno, un «falló» viejo a la vista y entra un
+  «Recibido» nuevo → tiene que dar `recibido`, nunca `fallo`.
+- Agregá `tools/ver_chat.py`: lee la pantalla en vivo y escribe en consola cada línea nueva con su clase y la hora.
+
+**Validación:** tests en verde. **Ya se puede probar en el juego:** abrí `tools/ver_chat.py`, miná a mano y fijate
+que cada mensaje salga con la clase correcta, sobre todo «Recibido» y «Minería finalizada».
+
+Commit, informe y pará.
