@@ -129,6 +129,9 @@ Ni OpenBot ni Syraxius sirven como código: leen memoria. Solo se toma la idea.
 - **Comunes** (Ébano, Diamante, Oro Blanco): 15 s al lado sin poder picar; si no, se descarta 2 min. Con 3 o más personajes
   alrededor y ningún hueco libre, se descarta sin probar. Con un hueco se entra: el 12/12 dejó un Diamante con 4 picando y
   medio anillo vacío.
+- **Aparece una de más prioridad** (Mateo, 12/12): se deja la actual, aunque la esté picando, y se va a la mejor. Vale para todo el
+  orden, no solo para la Lágrima. La que se dejó no se descarta: si sigue ahí, se vuelve.
+- **Encadenar** (Mateo, 12/12): al terminar una veta, si hay otra conocida que sirve, va directo, sin pasar por el punto medio.
 - **Agotada, cualquier tipo** (Mateo, 12/12): «Nada para extraer» sale cuando la veta se desvanece. Se marca agotada, no se
   vuelve a elegir y se sigue con la próxima, sin espera.
 - **Un minuto picando sin «satisfactoria», «falló» ni puntos** (Mateo, 12/12): primero se busca la causa. Volver a picar no

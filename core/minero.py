@@ -58,6 +58,7 @@ class Config:
     reposo: Tuple[int, int] = (400, 330)           # dónde espera el mouse en el punto medio: sobre la flecha, el cartel tapa vetas
     max_sin_roca: int = 3              # veces seguidas sin ver la roca para creer que se fue, si el minimapa no la mostraba
     radio_pegada: int = 260            # px alrededor del personaje donde se buscan las vetas que tapa la flecha del minimapa (8 u)
+    mirar_minimapa: float = 10.0       # s entre miradas al minimapa sin el cartel de la posición, mientras pica
     releer_posicion: float = 20.0      # s entre lecturas de la posición mientras espera quieto
     sin_posicion: float = 10.0         # s sin poder leer la posición antes de avisar (sin ella no se mueve)
     reintentar_medio: float = 30.0     # s antes de volver a intentar el punto medio si no se pudo llegar
@@ -199,6 +200,7 @@ class Minero:
         self.pegan, self.aviso, self.rng = pegan, aviso, rng
         self._pegaban = False
         self.ritmo = Ritmo(rng, turno=self.cfg.turno, descanso=(self.cfg.descanso_min, self.cfg.descanso_max)) if self.cfg.ritmo else None
+        self._sin_cartel = float("-inf")                   # última vez que se miró el minimapa entero mientras pica
         self._sigue_en = float("-inf")                     # hasta cuándo espera antes del próximo clic
         self._piensa: Tuple[str, float] = ("", 0.0)        # la veta que va a elegir y desde cuándo
         self._descansa = False
@@ -318,6 +320,8 @@ class Minero:
             return
         if self.ritmo and self.veta is not None:
             self.ritmo.trabaja(self.reloj())
+        if self.estado in (MINAR, REUBICAR) and self._cambiar_por_mejor():
+            return
         getattr(self, f"_en_{self.estado}")(f)
         self._juntar()
 
@@ -572,7 +576,7 @@ class Minero:
         if self.ritmo is None:
             return
         ahora = self.reloj()
-        if self.ritmo.toca_descanso(ahora):
+        if self._elegir() is None and self.ritmo.toca_descanso(ahora):       # con otra veta a la vista, primero esa
             self._descansa = True
             self._anotar("descanso", resultado="empieza", mensaje=f"min={(self.ritmo.hasta - ahora) / 60:.0f}")
         elif self._descansa and not self.ritmo.descansando(ahora):
@@ -753,12 +757,34 @@ class Minero:
         v.tipo, v.visto, v.ausente_desde, v.en_pantalla = nombre, ahora, None, p
         self._anotar("veta_pegada", veta=v, mensaje=f"px={p[0]},{p[1]}")
 
+    def _mirar_sin_cartel(self) -> None:
+        """Picando, el mouse está en la flecha y el cartel de la posición tapa la franja izquierda del minimapa: cada tanto se lo corre."""
+        ahora = self.reloj()
+        if self.estado != MINAR or self.posicion is None or ahora - self._sin_cartel < self.cfg.mirar_minimapa:
+            return
+        self._sin_cartel = ahora
+        self.seguir(*self.cfg.reposo)
+        self.dormir(self.cfg.espera_cartel)
+        self._leida_ahora = True                           # picando no se mueve: vale la última posición
+        self._seguir_vetas(self._leer_vetas(self.ver()))
+        self._mouse_a_casa()
+
+    def _cambiar_por_mejor(self) -> bool:
+        """Si aparece una veta de más prioridad, se deja la de ahora, también a medio picar (Mateo, 12/12). La que se deja no se descarta:
+        si sigue ahí, se vuelve después. Con una Lágrima no hay nada mejor, así que ni se mira. True: este paso ya se usó."""
+        v = self.veta
+        if v is None or v.lagrima or self.al_lado or self.caminante is None:
+            return False
+        self._mirar_sin_cartel()
+        leyo, mejor = self._leer_nombres(), self._elegir()
+        if mejor is not None and mejor is not v and self._prioridad(mejor.tipo) > self._prioridad(v.tipo):
+            self._dejar("aparecio_mejor")
+            return True
+        return leyo
+
     def _en_ir(self, f) -> None:
         v = self.veta
-        if self._leer_nombres():                           # un punto nuevo: si es una Lágrima, va primero
-            mejor = self._elegir()
-            if mejor is not None and mejor.lagrima and not v.lagrima:
-                self._dejar("aparecio_lagrima")
+        if self._cambiar_por_mejor():
             return
         llego = self._caminar(f)
         if self.veta is not v:                             # la dejó mientras caminaba

@@ -174,7 +174,7 @@ def test_una_lagrima_que_aparece_en_el_camino_va_primero(monkeypatch):
     dormir = j.dormir
     j.cam.camino.dormir = lambda s: (len(j.vetas) == 1 and j.pos[0] > 180 and j.vetas.append((190, 820 + 35, LAGRIMA)), dormir(s))
     j.hasta(lambda: j.m.estado == MINAR)
-    assert j.m.veta.tipo == LAGRIMA and j.motivos("deja_veta") == ["aparecio_lagrima"]
+    assert j.m.veta.tipo == LAGRIMA and j.motivos("deja_veta") == ["aparecio_mejor"]
 
 
 def test_si_no_puede_leer_la_posicion_avisa_una_vez_y_no_se_mueve(monkeypatch):
