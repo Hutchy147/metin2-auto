@@ -169,3 +169,20 @@ La vio Mateo el 12/12 a las 18:44, CH5: un Oro Blanco a unas 6 u. El bot estaba 
 - **Sin ver:** si el cartel se lee bien con el mouse tan cerca de la flecha, donde también sale el de la posición.
 - **Propuesta:** esperando en el medio, buscar también en la pantalla. La roca ya sale entre los candidatos de `vetas.candidatas_roca`; a los bultos que
   no se mueven en 3 s se les pasa el mouse, y si sale «Veta de…» se anota como veta nueva y se elige por prioridad como cualquier otra.
+
+### La escalera en el juego, con las medidas nuevas (12/12, 18:51, CH5)
+Pedido de Mateo, sin veta: un guion usó el mismo `Caminante` del bot, desde (160, 845). Los 4 cruces llegaron al primer intento. El tiempo incluye
+ir hasta la punta y acomodarse; calibrar llevó 6,8 s, aparte.
+
+| | Tiempo total | Sobre la escalera | X | Trabas |
+|---|---|---|---|---|
+| 1. Bajar | 11,5 s | 2,5 s | 159 a 160 | 0 |
+| 2. Subir, viniendo del este | 25,5 s | 7,1 s | 157 a 159 | 1: de frente contra la punta de la baranda oeste, en (157, 880) |
+| 3. Bajar, viniendo del oeste | 22,2 s | 2,1 s | 159 a 160 | 0 |
+| 4. Subir, viniendo del oeste | 22,4 s | 6,9 s | 160 a 163 | 1: mobs en el descanso de arriba, en (162, 867) |
+
+- De las dos trabas salió con un paso atrás y uno al costado.
+- Al costado abajo, la primera vez, lo frenaron los mobs del pie: 13,7 s trabado y llegó en el segundo intento.
+- **Para mejorar:** subiendo arranca torcido. El cruce 2 salió de (160, 885) y a las 5 u ya estaba en X 157: el rumbo queda mal medido después de los
+  pasitos con que se acomoda en la punta.
+- Video: `escalera_20261212_185059.mkv`.
