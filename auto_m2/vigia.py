@@ -252,7 +252,7 @@ class Vigia:
                 self.rend.iniciar(ahora, exp)
             self.rend.muestra(ahora, exp, modo)
             minutos = float(self.cfg.get("alerta_sin_exp_min", 5))
-            if minutos > 0 and ahora - self._exp_cambio >= minutos * 60:
+            if minutos > 0 and modo != "Minar" and ahora - self._exp_cambio >= minutos * 60:
                 self.avisar("sin_exp", f"⏳ Hace {minutos:.0f} min que no sube la EXP con «{modo}» activo. "
                                        "¿Autocaza trabada, sin pociones o sin monstruos?")
         if not modo and self.rend.activa():

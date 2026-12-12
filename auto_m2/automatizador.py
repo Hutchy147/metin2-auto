@@ -2,8 +2,7 @@
 
 Tres secciones, una por actividad, cada una definida como datos (ver MODES):
   8  Autocaza (EXP). Enciende el auto caza (K), Z, habilidades y pociones por tiempo.
-  7  Minar. Hoy: Mapeo del terreno (el mouse va al minimapa y se dibuja el mapa mientras caminás).
-     Con `minar_modo: explorar` recorre solo el interior; con `radar`, el radar de vetas.
+  7  Minar (core/minero.py). Hoy: con el personaje ya parado al lado de una veta, la pica hasta que se agota y junta con Z.
   9  Pesca. Pone el cebo, lanza y juega el minijuego (core/pescador.py); frena sin cebo o tras varias rondas perdidas.
   0  Frena el modo activo. Cerrar la ventana cierra el programa.
 
@@ -58,6 +57,7 @@ class Mode:
     listo: bool = True                    # False: sección reservada, todavía no hace nada
     radar: bool = False                   # True: no ataca ni toca teclas; corre el radar de vetas
     pesca: bool = False                   # True: corre la pesca (core/pescador.py); con la guardia de foco como el radar
+    mineria: bool = False                 # True: corre la minería (core/minero.py); con la misma guardia
 
 
 MODES = {
@@ -71,6 +71,8 @@ MODES = {
     ),
     "pesca": Mode("Pesca", "9", "Cebo (clic der.) → ESPACIO → 3 toques al pez cuando el círculo se pone rosado, en bucle",
                   zps=(1,), jitter=(1.0, 1.0), pesca=True),
+    "minar": Mode("Minar", "7", "Parate al lado de una veta: la pica hasta que se agota y junta el mineral con Z",
+                  zps=(1,), jitter=(1.0, 1.0), mineria=True),
 }
 
 HOTKEYS = {mode.hotkey: mode_id for mode_id, mode in MODES.items()}
@@ -369,6 +371,65 @@ class Bot:
         if res.motivo_parada and not run.stop.is_set():
             self.parar(res.motivo_parada)
 
+    def _mineria_loop(self, run: Run) -> None:
+        """Modo Minar: core/minero.py con la pantalla, el mouse y el teclado reales. Sin foco no mira ni toca nada: espera."""
+        from dataclasses import fields
+        from pathlib import Path
+        if not self.vigia:
+            log.warning("Sin vigía no puedo leer la pantalla")
+            return
+        from auto_m2 import mouse
+        from core.diario import DiarioMineria
+        from core.minero import Config, Minero
+        cfg = load_config().get("mineria", {})
+        cfg = cfg if isinstance(cfg, dict) else {}
+        base = Config()
+        conf = Config(**{c.name: type(getattr(base, c.name))(cfg[c.name]) for c in fields(Config) if c.name in cfg})
+        cap, rev = self.vigia.capture, self.vigia.reviver()
+        pausado = [0.0]                                   # s sin foco: no cuentan para los topes
+
+        def listo() -> bool:
+            return game_focused() and not run.stop.is_set()
+
+        def ver():
+            if not game_focused():
+                t0 = time.monotonic()
+                while not game_focused() and not run.stop.wait(0.1):
+                    pass
+                pausado[0] += time.monotonic() - t0
+            return cap.capture()
+
+        def en_juego(accion, x: int, y: int) -> None:
+            d = rev.a_pantalla(int(x), int(y))
+            if d and listo():
+                accion(*d)
+            else:
+                log.info("Minar: mouse descartado (ventana del juego %s, foco %s)", d, game_focused())
+
+        def tecla(k: str) -> None:
+            if listo():
+                with self._lock:
+                    self._tap(k)
+
+        diario = nueva_sesion(str(Path(BASE_DIR) / "vetas" / "mineria"), conservar=30, clase=DiarioMineria)
+        self._diario_actual = diario
+        self.golpes.olvidar()
+        m = Minero(ver=ver, clic=lambda x, y: en_juego(mouse.clic, x, y), clic_der=lambda x, y: en_juego(mouse.clic_derecho, x, y),
+                   tecla=tecla, seguir=lambda x, y: en_juego(mouse.mover, x, y), parado=run.stop.is_set, config=conf,
+                   dormir=lambda s: run.stop.wait(s), reloj=lambda: time.monotonic() - pausado[0], al_lado=True,
+                   pegan=self.golpes.bajo_ataque, evento=diario.evento, caso=diario.caso, ciclo_veta=diario.ciclo_veta,
+                   aviso=lambda t: self.vigia.avisar("mineria", f"⛏️ Minar: {t.replace('_', ' ')}.", cooldown=0))
+        log.info("Minar prendido · registro en %s", os.path.dirname(diario.carpeta))
+        try:
+            m.correr()
+        except Exception:
+            log.exception("Se cortó la minería")
+            self.parar("minar: error, ver el log")
+            return
+        if m.terminado and not run.stop.is_set():
+            self.vigia.avisar("mineria", f"⛏️ Minar terminó: {m.terminado.replace('_', ' ')}.", cooldown=0)
+            self.stop()
+
     def _start_actions(self, run: Run) -> None:
         for action in run.mode.on_start:
             if run.stop.is_set():
@@ -404,6 +465,9 @@ class Bot:
         if self.frenado_hace_poco():
             log.info("Revivido, pero lo frenaron a mano hace poco: no retomo el modo.")
             return False
+        if mode_id in MODES and MODES[mode_id].mineria:    # TODO paso 6: todavía no sabe volver a la veta
+            log.info("Revivido, pero Minar no sabe volver a la veta: no retomo el modo.")
+            return False
         if not self.active:
             self.toggle(mode_id)
         return True
@@ -423,6 +487,8 @@ class Bot:
         log.info("%s activado", run.mode.name)
         if run.mode.pesca:
             threads = [lambda: self._pesca_loop(run), lambda: self._hp_loop(run)]
+        elif run.mode.mineria:
+            threads = [lambda: self._mineria_loop(run), lambda: self._hp_loop(run), lambda: self._veneno_loop(run)]
         else:
             threads = [lambda: self._attack_loop(run), lambda: self._start_actions(run),
                        lambda: self._hp_loop(run), lambda: self._veneno_loop(run)]
@@ -747,7 +813,7 @@ def main() -> None:
     if cfg_guardia.get("activo", True):
         panico = str(cfg_guardia.get("tecla_panico", PANICO_HOTKEY)).lower()
         keyboard.add_hotkey(panico, bot.panico)
-        guardia = Guardia(activo=lambda: bot.active_id, es_radar=lambda i: MODES[i].radar or MODES[i].pesca, foco=foco_para_guardia,
+        guardia = Guardia(activo=lambda: bot.active_id, es_radar=lambda i: MODES[i].radar or MODES[i].pesca or MODES[i].mineria, foco=foco_para_guardia,
                           apretadas=apretadas, soltar=soltar_todo, parar=bot.parar,
                           periodo=float(cfg_guardia.get("periodo", 0.5)), lecturas=int(cfg_guardia.get("lecturas", 2)),
                           gracia=float(cfg_guardia.get("gracia", 10.0)))

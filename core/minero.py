@@ -3,21 +3,22 @@
     BUSCAR -> IR -> EVALUAR -> PICAR -> CONFIRMAR_INICIO -> MINAR
                        \\-> REUBICAR -> PICAR
 
-Diseño: docs/mineria-logica.md, secciones 2, 3, 7.2 y 8. **Esto es el esqueleto (paso 3):** están los estados, las
-transiciones, los topes, la regla de veta y los logs. Los sentidos y los movimientos (al final de la clase) todavía no
-miran ni tocan nada: devuelven «no sé» y los completan los pasos 4 a 8. El canal y el chat sí se leen.
+Diseño: docs/mineria-logica.md, secciones 2, 3, 7 y 8. Hoy (paso 4) pica de verdad con `al_lado=True`: el personaje ya está
+parado al lado de la veta, se trabaja esa sola y al dejarla termina. Los sentidos y movimientos que faltan (al final de la
+clase) devuelven «no sé» y los completan los pasos 5 a 8.
 
 En cada paso, en este orden: se lee el chat (nunca se pierde una línea), se revisan las interrupciones y la regla de
 veta, y recién ahí actúa el estado.
 """
 import math
+import random
 import time
 from collections import deque
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional, Tuple
 
-from core import canal, chat
-from core.radar import _plano, valor_de
+from core import canal, chat, posicion, vetas
+from core.radar import CURSOR_CASA, _plano, valor_de
 
 BUSCAR, IR, EVALUAR, PICAR = "buscar", "ir", "evaluar", "picar"
 CONFIRMAR_INICIO, REUBICAR, MINAR = "confirmar_inicio", "reubicar", "minar"
@@ -65,16 +66,21 @@ class Config:
     sin_resultado: float = 60.0        # s picando sin «satisfactoria», «falló» ni puntos: se busca la causa
     lejos_de_veta: float = 12.0        # unidades: más lejos que esto no se puede estar picando (a medir en el paso 4)
     contexto: float = 3.0              # s de clics y teclas que se guardan con «Minería finalizada»
-    # 7.3 recoger es solo apretar Z mientras mina (lo hace el paso 4)
-    z_cada: float = 1.5
+    # 7.3 recoger es solo apretar Z mientras mina, como el autocaza
+    z_cada: float = 0.4                # s entre Z (±30 %)
+    tecla_z: str = "z"
+    # picar
+    espera_cartel: float = 0.35        # s con el mouse sobre la roca hasta que sale «Veta de …»
+    radio_roca: int = 200              # px alrededor del personaje donde se busca la roca
+    vale_posicion: float = 5.0         # s que vale la última posición leída (con el mouse en la roca no se lee)
 
 
 @dataclass
 class Veta:
     """Una veta del minimapa, desde que se la ve hasta que desaparece."""
     id: str
-    x: int
-    y: int
+    x: Optional[int]                   # None: no se pudo leer la posición
+    y: Optional[int]
     tipo: str
     aparecio: float                    # reloj de la primera y de la última vez que se la vio
     visto: float
@@ -112,7 +118,8 @@ class Minero:
                  seguir: Callable[[int, int], None] = _nada,
                  interrupcion: Callable[[], Optional[str]] = _nada,
                  evento: Callable[..., None] = _nada, caso: Callable[..., None] = _nada,
-                 ciclo_veta: Callable[..., None] = _nada, lector=None) -> None:
+                 ciclo_veta: Callable[..., None] = _nada, lector=None, al_lado: bool = False,
+                 pegan: Callable[[], bool] = lambda: False, aviso: Callable[[str], None] = _nada, rng=random) -> None:
         self.ver, self.parado, self.cfg, self.mapa = ver, parado, config or Config(), mapa
         self._clic, self._clic_der, self._tecla = clic, clic_der, tecla
         self.seguir = seguir                       # mueve el cursor sin hacer clic (leer carteles)
@@ -135,8 +142,15 @@ class Minero:
         self._primero_al_medio = False             # recién entró al canal: antes de una común, pasar por el punto medio
         self._en_medio: Optional[bool] = None      # para anotar una sola vez que va o que llegó
         self._corte: Optional[str] = None
-        self._acciones: deque = deque(maxlen=50)   # (reloj, qué) de cada clic y tecla
+        self._acciones: deque = deque(maxlen=400)  # (reloj, qué) de cada clic y tecla
         self._ultimo_clic = self._ultimo_fin = float("-inf")
+        self.al_lado = al_lado                     # ya está parado junto a la veta: se trabaja esa y termina
+        self.terminado: Optional[str] = None       # por qué terminó
+        self.pegan, self.aviso, self.rng = pegan, aviso, rng
+        self._pegaban = False
+        self._roca: Optional[Tuple[int, int]] = None           # dónde estaba la roca en el último clic
+        self._pos_leida: Tuple[float, Optional[Tuple[int, int]]] = (float("-inf"), None)
+        self._proxima_z = float("-inf")
         self._nueva_veta(None)
 
     # -- acciones, anotadas para saber qué se hizo antes de un corte --------------
@@ -158,7 +172,7 @@ class Minero:
 
     # -- logs ---------------------------------------------------------------------
     def distancia(self, v: Optional[Veta]) -> Optional[float]:
-        if v is None or self.posicion is None:
+        if v is None or v.x is None or self.posicion is None:
             return None
         return math.hypot(v.x - self.posicion[0], v.y - self.posicion[1])
 
@@ -172,6 +186,7 @@ class Minero:
     def _avisar(self, motivo: str) -> None:
         # TODO (Mateo no lo decidió): el diseño dice «por Telegram». Hoy sale como evento, y el cableado elige el medio.
         self._anotar("aviso", resultado=motivo)
+        self.aviso(motivo)
 
     # -- transiciones -------------------------------------------------------------
     def _entrar(self, estado: str, motivo: str = "") -> None:
@@ -214,6 +229,8 @@ class Minero:
             if descartar and not v.lagrima:
                 self._descartadas[v.id] = self.reloj() + self.cfg.descarte
             self._ultima = v
+            if self.al_lado:
+                self.terminado = motivo
         self._nueva_veta(None)
         self._entrar(BUSCAR, motivo)
 
@@ -227,17 +244,40 @@ class Minero:
         self.gente = self._contar_gente(f)
         for linea in lineas:                               # de arriba hacia abajo: pueden entrar varias juntas
             self._mensaje(linea.clase)
-        if self._interrumpido(f) or self._regla_de_veta():
+        if self._interrumpido(f) or self._regla_de_veta() or self.terminado:
             return
         getattr(self, f"_en_{self.estado}")(f)
+        self._juntar()
+
+    def _juntar(self) -> None:
+        """Z constante mientras mina: levanta lo que caiga. No espera ni confirma nada (7.3)."""
+        ahora = self.reloj()
+        if self.estado in (CONFIRMAR_INICIO, MINAR) and ahora >= self._proxima_z:
+            self._proxima_z = ahora + self.cfg.z_cada * self.rng.uniform(0.7, 1.3)
+            self.tecla(self.cfg.tecla_z)
+
+    def empezar_al_lado(self) -> None:
+        """Arranca en PICAR con la veta que está junto al personaje. El tipo se sabe al leer su cartel."""
+        self._mouse_a_casa()
+        self.dormir(self.cfg.espera_cartel)
+        self.posicion = pos = self._leer_posicion(self.ver())
+        ahora = self.reloj()
+        donde = f"{pos[0]}_{pos[1]}" if pos else "sin_posicion"
+        v = Veta(f"{self.mapa}_{donde}", pos[0] if pos else None, pos[1] if pos else None, "", ahora, ahora)
+        self.vetas.append(v)
+        self._nueva_veta(v)
+        self._sin_picar_desde = ahora
+        self._entrar(PICAR, "al_lado")
 
     def correr(self) -> None:
         try:
-            while not self.parado():
+            if self.al_lado and not self.parado():
+                self.empezar_al_lado()
+            while not self.parado() and not self.terminado:
                 self.paso()
                 self.dormir(self.cfg.cada)
         finally:
-            self.cerrar()
+            self.cerrar(self.terminado or "fin_de_corrida")
 
     def cerrar(self, fin: str = "fin_de_corrida") -> None:
         """Escribe las vetas que seguían a la vista."""
@@ -247,7 +287,12 @@ class Minero:
 
     # -- interrupciones y regla de veta ---------------------------------------------
     def _interrumpido(self, f) -> bool:
-        corte = self.interrupcion() or ("le_pegan" if self._le_pegan(f) else None)
+        pegan = self._le_pegan(f)
+        if self.al_lado:                                   # no tiene a dónde ir: se anota y sigue picando
+            if pegan != self._pegaban:
+                self._anotar("le_pegan", resultado="empieza" if pegan else "termina")
+            self._pegaban, pegan = pegan, False
+        corte = self.interrupcion() or ("le_pegan" if pegan else None)
         if corte != self._corte:
             self._anotar("interrupcion", resultado=corte or "termino")
             self._corte = corte
@@ -446,8 +491,10 @@ class Minero:
         if roca is not None:
             self.clic(*roca)
             self._ultimo_clic = self.reloj()
+            self._mouse_a_casa()
             self._entrar(CONFIRMAR_INICIO, "clic")
         elif self.reloj() - self._desde >= self.cfg.sin_roca:
+            self.caso("sin_roca", f, veta=self.veta.id if self.veta else "")
             self._entrar(REUBICAR, "sin_roca")
 
     def _en_confirmar_inicio(self, f) -> None:
@@ -486,12 +533,13 @@ class Minero:
         causa = self._por_que_no_avanza(medida)
         d = self.distancia(self.veta)
         self.caso(f"sin_resultado_{causa}", f, veta=self.veta.id if self.veta else "", medida=medida, se_lo_vio_picar=self._golpeo,
-                  cortes=self._cortes, distancia=None if d is None else round(d), antes=self._ultimas_acciones(lleva))
+                  cortes=self._cortes, distancia=None if d is None else round(d),
+                  antes=[a for a in self._ultimas_acciones(lleva) if not a.endswith(f"tecla {self.cfg.tecla_z}")])
         self._anotar("sin_resultado", resultado=causa)
         self._hubo_resultado()
         if causa == SIN_CAUSA and not (self.veta and self.veta.lagrima):
             self._dejar("sin_resultado", descartar=True)
-        elif causa == QUEDO_LEJOS and self.veta:
+        elif causa == QUEDO_LEJOS and self.veta and not self.al_lado:      # al lado: el clic en la roca ya lo acerca
             self._mejor_distancia, self._mejoro = float("inf"), self.reloj()
             self._entrar(IR, causa)
             self._sin_picar_desde = None                   # vuelve a contar cuando llegue
@@ -508,12 +556,20 @@ class Minero:
             return NUNCA_EMPEZO
         return SIN_CAUSA
 
-    # -- sentidos y movimientos: los completan los pasos 4 a 8 ---------------------------
+    # -- sentidos y movimientos: los que devuelven «no sé» los completan los pasos 5 a 8 -----
+    def _mouse_a_casa(self) -> None:
+        """El mouse sobre la flecha del minimapa: ahí el juego muestra la posición, y no tapa la roca."""
+        self.seguir(*CURSOR_CASA)
+
     def _leer_canal(self, f) -> Optional[int]:
         return canal.leer_canal(f)
 
     def _leer_posicion(self, f) -> Optional[Tuple[int, int]]:
-        """x, y del personaje (paso 4)."""
+        """x, y del personaje. Solo se ve con el mouse en la flecha del minimapa: entre tanto vale la última, un rato."""
+        pos, ahora = posicion.leer_posicion(f), self.reloj()
+        if pos is not None:
+            self._pos_leida = (ahora, pos)
+        return self._pos_leida[1] if ahora - self._pos_leida[0] <= self.cfg.vale_posicion else None
 
     def _leer_vetas(self, f) -> Optional[List[Tuple[int, int, str]]]:
         """Puntos verdes del minimapa con su tipo, o None si no se pudo leer (paso 6)."""
@@ -522,8 +578,8 @@ class Minero:
         """Personajes alrededor de la veta actual (paso 7)."""
 
     def _le_pegan(self, f) -> bool:
-        """¿Un mob o alguien le está pegando?"""
-        return False
+        """¿Un mob o alguien le está pegando? Por la vida que baja (`core/ataque.py`, desde el cableado)."""
+        return bool(self.pegan())
 
     def _caminar(self, f) -> bool:
         """Avanza hacia la veta. True cuando llegó (paso 6)."""
@@ -536,7 +592,26 @@ class Minero:
         """¿El lugar donde está parado sirve? None = sin detector (paso 7)."""
 
     def _buscar_roca(self, f) -> Optional[Tuple[int, int]]:
-        """Dónde hacer clic en la roca (paso 4)."""
+        """Dónde hacer clic en la roca, confirmado: con el mouse encima tiene que salir «Veta de …». Sin cartel no hay clic,
+        porque otro bulto oscuro puede ser un mob y el clic lo ataca. Prueba primero donde estaba la última vez."""
+        puntos = [self._roca] if self._roca else []
+        puntos += [c for c in vetas.candidatas_roca(f, radio=self.cfg.radio_roca)
+                   if not self._roca or math.hypot(c[0] - self._roca[0], c[1] - self._roca[1]) > 15]
+        for p in puntos:
+            if self.parado():
+                return None
+            self.seguir(*p)
+            self.dormir(self.cfg.espera_cartel)
+            nombre = vetas.leer_nombre(self.ver(), p)
+            if nombre and nombre.startswith("Veta"):
+                self._roca = p
+                if self.veta and self.veta.tipo != nombre:
+                    self.veta.tipo = nombre
+                    self._anotar("veta_identificada")
+                return p
+        self._roca = None
+        self._mouse_a_casa()
+        return None
 
     def _medir_inicio(self, f) -> Optional[str]:
         """GOLPEA, SE_ACERCA, SIN_GOLPE o LEJOS; None = no se sabe (paso 5)."""

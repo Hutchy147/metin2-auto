@@ -65,7 +65,7 @@ def test_cada_modo_tiene_su_tecla_y_no_se_pisan():
     assert auto.STOP_HOTKEY not in teclas
     assert auto.SAMPLE_HOTKEY not in teclas + [auto.STOP_HOTKEY]
     assert all(m.desc for m in auto.MODES.values()), "el HUD muestra la descripción de cada modo"
-    assert auto.HOTKEYS == {"8": "exp", "9": "pesca"}
+    assert auto.HOTKEYS == {"7": "minar", "8": "exp", "9": "pesca"}
 
 
 def test_a_pie_enciende_el_autocaza_al_arrancar_y_despues_sigue_con_las_teclas(monkeypatch):

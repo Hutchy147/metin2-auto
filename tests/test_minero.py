@@ -19,7 +19,7 @@ class Juego(Minero):
         self.t = 1000.0
         self.clics, self.eventos, self.casos, self.filas, self.entra = [], [], [], [], []
         self.corte = None
-        self.pos, self.puntos, self.personajes, self.pegan = (500, 500), list(vetas), None, False
+        self.pos, self.puntos, self.personajes, self.golpeada = (500, 500), list(vetas), None, False
         self.ch, self.caminatas = 3, 0
         self.llega, self.lugar, self.roca, self.medida, self.otro = llega, None, (400, 300), m.GOLPEA, True
         super().__init__(ver=lambda: "cuadro", clic=lambda x, y: self.clics.append((self.t, x, y)), clic_der=lambda x, y: None,
@@ -52,7 +52,7 @@ class Juego(Minero):
         return self.personajes
 
     def _le_pegan(self, f):
-        return self.pegan
+        return self.golpeada
 
     def _caminar(self, f):
         return self.llega
@@ -216,7 +216,7 @@ def test_mineria_finalizada_vuelve_a_picar_y_guarda_lo_que_hizo_antes():
     j.pasos(0.5)
     j.pasos(0.3, "finalizada")
     motivo, datos = j.casos[0]
-    assert motivo == "mineria_finalizada" and [a.split("s ", 1)[1] for a in datos["antes"]] == ["tecla z", "clic 10,20"]
+    assert motivo == "mineria_finalizada" and {a.split("s ", 1)[1] for a in datos["antes"]} == {"tecla z", "clic 10,20"}
     assert len(j.clics) == 3
 
 
@@ -438,7 +438,7 @@ def test_muerte_o_desconexion_deja_la_veta_y_no_toca_nada_hasta_que_termina(cort
 
 def test_si_le_pegan_deja_la_veta_tambien_la_lagrima():
     j = lagrima().minando()
-    j.pegan = True
+    j.golpeada = True
     assert j.pasos(0.1).motivos("deja_veta") == ["le_pegan"]
 
 
