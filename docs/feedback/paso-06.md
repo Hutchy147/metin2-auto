@@ -145,6 +145,18 @@ El segundo Diamante de la primera tanda terminó agotado: 19 clics, 3 satisfacto
      (`vetas.aros`) y prueba alrededor.
   2. Un 6 leído como 8: estaba en (164, 886), al pie de la escalera, y leyó (184, 886) casi un segundo. Vio una veta que no existía y cortó el
      viaje. Ahora un 8 con el trazo del 6 no vale como lectura. En 9545 cuadros del video, ningún salto.
-  3. Al costado de la baranda (X 165 a 169) se creía en la escalera y subía contra la pared. `en_escalera` va ahora de X 158 a 164.
+  3. Al costado de la baranda (X 165 a 169) se creía en la escalera y subía contra la pared. Ver «La escalera, con las medidas de Mateo».
 - **Sin arreglar:** las tres rutas rehechas fueron por rozar `marca_8`, el carrusel del este; y calibrando se metió una vez en `sifon_izq`.
 - `tipos_extra` ya se sacó de `config.json`.
+
+### La escalera, con las medidas de Mateo (12/12)
+Las dictó y las grabó con OBS; leídas del video, coinciden: arriba (160, 868), barandas en X 158 y 163, pie (160, 883). El bot iba por X 162,
+casi contra una baranda.
+
+- **Cómo cruza ahora:** se para en el medio de una punta, (160,5, 860) o (160,5, 886), gira parado hasta apuntar a la otra y recién ahí camina,
+  sin la deriva de las rutas largas.
+- **Si hay alguien parado:** un paso atrás y uno corto al costado con más lugar, sin pasar las barandas; a las dos veces, el otro costado.
+- **Si quedó afuera de las barandas:** vuelve a la punta y entra de nuevo.
+- **Otro error corregido:** si la vuelta al medio fallaba una vez, cada 30 s la daba por imposible sin intentar caminar.
+- **Simulado:** 120 de 120 cruces, en los dos sentidos y con alguien parado en cuatro lugares; 31 de 40 viajes al azar, y en los otros 9 la
+  veta queda fuera del minimapa y espera en el medio. **Falta probarlo en el juego.**

@@ -314,14 +314,14 @@ def test_con_por_escalera_baja_o_sube_y_pica(monkeypatch, desde, veta, rumbo):
     j.hasta(lambda: j.m.estado == MINAR, tope=180)
     assert _a(j.pos, veta) <= 8 and not j.teclas
     cruces = _cruces(j.camino)
-    assert len(cruces) % 2 == 1 and all(158 <= x <= 166 for x in cruces), cruces
+    assert len(cruces) % 2 == 1 and all(156 <= x <= 165 for x in cruces), cruces
     assert "llego" in j.motivos("escalera") and "inalcanzable" not in j.motivos("camino")
 
 
 def test_con_por_escalera_vuelve_solo_al_punto_medio(monkeypatch):
     j = Templo(monkeypatch, (190, 900), por_escalera=True)
     j.hasta(lambda: "llego" in j.motivos("punto_medio"), tope=120)
-    assert _a(j.pos, (161, 849)) <= 6 and all(158 <= x <= 166 for x in _cruces(j.camino))
+    assert _a(j.pos, (161, 849)) <= 6 and all(156 <= x <= 165 for x in _cruces(j.camino))
 
 
 def test_parado_en_la_escalera_sigue_derecho_a_la_salida(monkeypatch):
@@ -357,7 +357,8 @@ def test_una_veta_adentro_de_un_carrusel_se_ignora_y_va_a_la_otra(monkeypatch, t
 
 def test_al_costado_de_la_escalera_no_es_la_escalera():
     from core.caminante import en_escalera
-    assert en_escalera((162, 875)) and not en_escalera((167, 875)) and not en_escalera((166, 880))
+    assert en_escalera((160, 875)) and en_escalera((163, 868)) and not en_escalera((167, 875)) and not en_escalera((156, 880))
+    assert seccion((160, 867)) == seccion((156, 865)) == ARRIBA and seccion((160, 883)) == ABAJO
 
 
 def test_con_un_mob_encima_encuentra_la_roca_por_el_aro(monkeypatch):
@@ -374,3 +375,28 @@ def test_con_un_mob_encima_encuentra_la_roca_por_el_aro(monkeypatch):
     monkeypatch.setattr(m.vetas, "leer_nombre", lambda _f, p: EBANO if math.hypot(p[0] - 334, p[1] - 297) <= 10 else None)      # lo que el mob no tapa
     p = j.m._buscar_roca(f)
     assert p and math.hypot(p[0] - 346, p[1] - 307) <= 22
+
+
+def _paredes(gente=()):
+    """Las barandas medidas por Mateo (X 158 y 163, de Y 868 a 881), el acantilado y `gente` parada en la escalera."""
+    def pared(a, b):
+        if seccion(a) != seccion(b) and not 157.5 < b[0] < 163.5:
+            return True
+        if 868 < b[1] < 881 and any((a[0] < x) != (b[0] < x) for x in (157.5, 163.5)):
+            return True
+        return any(_a(b, g) < 1.2 and _a(b, g) < _a(a, g) for g in gente)
+    return pared
+
+
+@pytest.mark.parametrize("gente", [(), ((160.5, 875),), ((161, 872),), ((160, 879),)])
+@pytest.mark.parametrize("desde, veta", [((160, 852), (178, 880)), ((178, 882), (204, 817))])
+def test_cruza_entre_las_barandas_y_esquiva_al_que_esta_parado(monkeypatch, desde, veta, gente):
+    j = Templo(monkeypatch, desde, (*veta, EBANO), pared=_paredes(gente), por_escalera=True, parada=3.0, llegada=1.5)
+    j.hasta(lambda: j.m.estado == MINAR, tope=180)
+    assert _a(j.pos, veta) <= 8 and all(157.5 <= x <= 163.5 for x in _cruces(j.camino)) and len(_cruces(j.camino)) % 2 == 1
+
+
+def test_si_no_pudo_volver_al_medio_espera_y_camina_de_nuevo(monkeypatch):
+    j = Templo(monkeypatch, (161, 876), rumbo=270, pared=lambda a, b: j.t < 70, por_escalera=True)      # 70 s encerrado en la escalera
+    j.hasta(lambda: "llego" in j.motivos("punto_medio"), tope=180)
+    assert "inalcanzable" in j.motivos("punto_medio")

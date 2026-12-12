@@ -19,17 +19,22 @@ from core.giro import rotacion_entre
 Punto = Tuple[float, float]
 ARRIBA, ABAJO = "arriba", "abajo"
 LINEA = ((72, 877), (113, 878), (116, 865), (209, 865), (212, 878), (244, 878))      # oeste a este, de marca_7, marca_6 y acantilado_oeste
-CABEZA, PIE = (162.0, 860.0), (162.0, 886.0)            # de la escalera, entre las barandas (X 158 y 165)
+# La escalera, medida por Mateo (12/12): empieza en (160, 868), termina en (160, 883), barandas en X 158 y 163. Para cruzar se para
+# en el medio, en una punta, y va derecho a la otra. Las puntas están un poco afuera, donde hay lugar para acomodarse.
+BARANDAS = (158.0, 163.0)
+CABEZA, PIE = (160.5, 860.0), (160.5, 886.0)
 ESCALERA_DE_TECLAS = "wads"        # en este orden: W y S seguidas lo devuelven al mismo punto trabado
 
 
 def seccion(p: Punto) -> str:
+    if 155 <= p[0] <= 166 and p[1] <= 867:                 # el descanso de arriba de la escalera pasa la línea
+        return ARRIBA
     return ARRIBA if p[1] < np.interp(p[0], [x for x, _ in LINEA], [y for _, y in LINEA]) else ABAJO
 
 
 def en_escalera(p: Punto) -> bool:
-    """Entre las barandas. Desde X 165 ya es afuera: derecho a la cabeza choca con la pared (12/12)."""
-    return 158 <= p[0] <= 164 and CABEZA[1] + 2 < p[1] < PIE[1] - 2
+    """Entre las barandas. Al costado, derecho a la cabeza choca con la pared (12/12)."""
+    return BARANDAS[0] - 1 <= p[0] <= BARANDAS[1] + 1 and CABEZA[1] + 2 < p[1] < PIE[1] - 3
 
 
 def cerrar_linea(mapa) -> None:
@@ -175,7 +180,7 @@ class Caminante:
             despues = self.largo(salida, destino)
             if not en_escalera(desde):                     # ya en la escalera no se vuelve a la entrada: choca con la baranda
                 self._resto = _distancia(entrada, salida) + despues
-                r = self._tramo(desde, entrada, 2.0)
+                r = self._tramo(desde, entrada, 1.5)
                 if r != "llego":
                     return r
             self._resto = despues
@@ -194,22 +199,56 @@ class Caminante:
         """Por dónde se entra a la escalera y por dónde se sale, según de qué lado está el destino."""
         return (CABEZA, PIE) if seccion(destino) == ABAJO else (PIE, CABEZA)
 
-    def _por_la_escalera(self, salida: Punto, intentos: int = 3) -> str:
-        """Derecho hasta la salida: el plan, con sus márgenes, da el paso por cerrado."""
-        c, r = self.camino, "trabado"
-        for _ in range(intentos):
+    def _por_la_escalera(self, salida: Punto, intentos: int = 6) -> str:
+        """Derecho hasta la salida: el plan, con sus márgenes, da el paso por cerrado. Si hay alguien parado se corre un poco al
+        costado, sin pasar las barandas, y sigue derecho por ahí; si dos veces no pasa, por el otro lado."""
+        c, baja, r, al_este = self.camino, salida is PIE, "trabado", None
+        entrada, resto = CABEZA if baja else PIE, self._resto
+        for n in range(intentos):
             pos = c._leer_estable()
             if pos is None:
                 return "abortado" if c.abortar() else "sin_posicion"
-            self.ruta, self._chico = [pos, salida], None
-            c.filtro.reiniciar()
-            r = c.recto(salida, tolerancia=3.0)
-            self.ruta = None
-            self.evento("escalera", resultado=r, mensaje="baja" if salida is PIE else "sube")
+            # Quedó afuera: por ahí hay pared, se entra de nuevo. La lectura tiene ±1, así que con 157 o 164 primero prueba derecho.
+            afuera = max(BARANDAS[0] - pos[0], pos[0] - BARANDAS[1])
+            if afuera > 1 or (afuera > 0 and n >= 2):
+                self._tramo(pos, entrada, 1.5)             # si no hay por dónde, igual prueba derecho desde donde está
+                if c.abortar():
+                    return "abortado"
+                self._resto, pos = resto, c._leer_estable() or pos
+                salida = (min(BARANDAS[1], max(BARANDAS[0], pos[0])), salida[1])
+            r = self._por_el_eje(pos, salida)
+            self.evento("escalera", resultado=r, mensaje="baja" if baja else "sube")
             if r != "trabado_directo":
                 return r
-            self.destrabar()
+            self.destrabar(0.45, 1.5, "s")                 # un paso atrás primero: rozando al que está parado no se corre
+            pos = c._leer_estable() or pos
+            lugar = {True: BARANDAS[1] - pos[0], False: pos[0] - BARANDAS[0]}      # al este y al oeste
+            if al_este is None:
+                al_este = lugar[True] >= lugar[False]
+            elif n % 2 == 0:
+                al_este = not al_este
+            if lugar[al_este] >= 1:                        # si no, ya está contra esa baranda: alcanza con seguir derecho
+                self.destrabar(min(0.45, lugar[al_este] / 7), 1.0, "a" if al_este == baja else "d")       # bajando, la A es el este
+            pos = c._leer_estable() or pos
+            salida = (min(BARANDAS[1], max(BARANDAS[0], pos[0])), salida[1])
         return "trabado"
+
+    def _por_el_eje(self, pos: Punto, salida: Punto) -> str:
+        """Gira parado hasta apuntar a la salida y recién ahí camina. Sin la deriva de las rutas largas: en cinco unidades de ancho
+        termina contra la baranda. No se mide con un paso corto: la posición viene en enteros y el ángulo sale con 15° de error."""
+        c, deriva = self.camino, (self.camino.viento_rad, self.camino.hesitacion)
+        self.ruta, self._chico = [pos, salida], None
+        c.filtro.reiniciar()
+        try:
+            c.viento_rad = c.hesitacion = 0.0
+            if c.rumbo is not None and self.reloj() - c._t_rumbo <= 15.0:
+                falta = _envolver(math.atan2(salida[1] - pos[1], salida[0] - pos[0]) - c.rumbo)
+                if abs(falta) > math.radians(5):
+                    c._girar_marcha(falta)
+            return c.recto(salida, tolerancia=3.0)
+        finally:
+            c.viento_rad, c.hesitacion = deriva
+            self.ruta = None
 
     def _tramo(self, desde: Punto, destino: Punto, tolerancia: float) -> str:
         """Un viaje sin salir de la sección."""
@@ -225,10 +264,10 @@ class Caminante:
         self.ruta = [pos] + list(ruta) if ruta else None
 
     # -- destrabe -------------------------------------------------------------------------
-    def destrabar(self, segundos: float = 0.7, alcanza: float = 3.0) -> bool:
-        """W, A, D, S hasta que algo lo mueva. Sin ESC: puede abrir el menú y dejar las teclas sin efecto."""
+    def destrabar(self, segundos: float = 0.7, alcanza: float = 3.0, teclas: str = ESCALERA_DE_TECLAS) -> bool:
+        """Las `teclas` de a una hasta que algo lo mueva. Sin ESC: puede abrir el menú y dejar las teclas sin efecto."""
         c = self.camino
-        for n, tecla in enumerate(ESCALERA_DE_TECLAS, 1):
+        for n, tecla in enumerate(teclas, 1):
             if c.abortar():
                 return False
             a, antes = c._leer_estable(), self.ver()

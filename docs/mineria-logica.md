@@ -80,7 +80,7 @@ La navegación vieja llegaba bien y se destrababa de las estructuras: se reusa. 
 - **Obstáculo aprendido** (idea de FFXIVSyraxiusBot): cuando la posición no cambia pese a caminar, la celda de adelante
   se marca bloqueada para siempre.
 - **Dos secciones, arriba y abajo** (Mateo, 12/12). El acantilado es **una línea que no se cruza**, no una zona ancha. La única
-  conexión es la escalera: pie (162, 886), cabeza (162, 860). Solo ahí se pasa de una sección a la otra.
+  conexión es la escalera: medida por Mateo (12/12), empieza en (160, 868), termina en (160, 883), barandas en X 158 y 163. Solo ahí se pasa de una sección a la otra.
   - Una veta abajo, pegada al acantilado, no se intenta desde arriba: se baja por la escalera. La distancia para elegir veta
     cuenta ese camino.
   - La línea no es recta (Y ≈ 864 en el medio, ≈ 878 en los extremos): el lado sale de la línea, no de una Y fija.

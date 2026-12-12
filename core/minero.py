@@ -646,7 +646,7 @@ class Minero:
             self._primero_al_medio = False                 # no se puede llegar: no frenar las comunes por eso
             self._mejor_distancia, self._mejoro = float("inf"), ahora
             if self.caminante is not None:
-                self._no_antes = ahora + self.cfg.reintentar_medio
+                self._no_antes = self._mejoro = ahora + self.cfg.reintentar_medio      # la espera no cuenta como no avanzar
                 return
         if self._caminar_al_medio(f):
             self._llego_al_medio()
