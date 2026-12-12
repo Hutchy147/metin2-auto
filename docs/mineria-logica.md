@@ -152,11 +152,11 @@ alcanza con mirar la línea de abajo (ajustado en el paso 2). Nada se decide por
 | Línea nueva | Significa | Transición |
 |---|---|---|
 | puntos de minería aumentaron | terminó un intento (éxito o falla) | habilita el próximo clic (con antirrebote) |
-| «La minería ha resultado satisfactoria.» | salió mineral | volver a picar ya y sumar un Z pendiente |
+| «La minería ha resultado satisfactoria.» | salió mineral | volver a picar ya (el Z ya está corriendo) |
 | mensaje de falla | no salió | volver a picar |
-| «Recibido Mineral …» | se levantó el mineral | marcar recogido; **no toca el picado** |
-| «No puedes recoger este objeto ya que no lo ganaste.» | el Z apuntó a un objeto ajeno | recogida fallida: dejar de insistir con Z sobre ese objeto |
-| «Nada para extraer aquí.» | la veta se agotó o el clic no cayó en ella | terminar Z pendientes, BUSCAR |
+| «Recibido Mineral …» | se levantó el mineral | contar en el log; **no toca el picado** |
+| «No puedes recoger este objeto ya que no lo ganaste.» | el Z apuntó a un objeto ajeno | solo se registra (`z_bloqueada_ajeno`); el Z sigue igual |
+| «Nada para extraer aquí.» | la veta se agotó o el clic no cayó en ella | BUSCAR |
 | «Minería finalizada» | el personaje queda en animación pero ya no mina | volver a picar enseguida y guardar qué hizo el bot en los 3 s anteriores (clics, Z) |
 | cualquier otra | ajena (online, grupo, eventos) | guardar el recorte; no cambia nada |
 
@@ -172,18 +172,17 @@ plantillas nuevas, porque es lento.
 
 Recoger y minar no se excluyen: puede seguir minando mientras levanta el mineral.
 
-- Tras «satisfactoria»: un Z cada ~1,5 s (no 20 seguidos rápido) mientras espera el próximo resultado.
-- Confirma solo con un «Recibido» nuevo (o, más adelante, con la clase "drop" del detector que deja de verse).
-- Tope: 6 Z; después clic directo en el mineral y 3 Z más.
-- Si no se confirma: aviso en el HUD y por Telegram, con foto en el diario.
-- Al dejar la veta, primero se terminan los Z pendientes.
-- Dato que falta: cuánto tarda el mineral en dejar de tener el nombre del jugador. Medirlo a mano.
+**Decisión de Mateo (12/12): recoger es solo spam de Z, y listo.** Mientras mina, apreta Z constante, como el bot
+de farmeo (intervalo en Config). El Z no corta la minería (probado por Mateo en el paso 2).
+
+- No hay clic sobre el mineral (un clic puede cortar la minería), ni detección del mineral en el piso, ni alerta por
+  mineral no recogido: son eventos que traban un proceso que ya es lento.
+- «Recibido» solo se cuenta en el log; no se espera ni se confirma nada.
 - **Evento conocido, «Z bloqueada por mineral ajeno»** (contado por Mateo): con mucha gente, su mineral y el de otro
   jugador pueden caer juntos. Al apretar Z el juego puede intentar primero el ajeno, que todavía tiene el nombre del
   otro, y no levantar el nuestro; se ve como «No puedes recoger este objeto…» (`no_es_tuyo`). No se puede evitar
   (haría falta que el otro esté conectado y lo levante); se registra. Cuando el ajeno pierde el nombre, el Z lo
-  levanta también y no hay problema. Ya lo cubre el tope: después de los 6 Z, clic directo sobre el mineral propio y
-  3 Z más, y si no se confirma, el aviso con foto.
+  levanta también y no hay problema. No se hace nada más: el spam de Z sigue igual.
 
 ## 8. Logs
 
@@ -196,11 +195,10 @@ distancia a la veta, personajes alrededor, resultado.
 **`vetas.csv`** (ciclo de vida): cuándo aparece cada veta en el minimapa y cuándo desaparece, para medir cuánto dura.
 Más un resumen por veta: piques, éxitos, fallas, recolecciones confirmadas.
 
-Evento con nombre propio: **`z_bloqueada_ajeno`**, cuando entra `no_es_tuyo` mientras hay un Z pendiente. Se
-anota con cuántos Z llevaba y si después se confirmó el «Recibido» (por clic directo o porque el ajeno perdió el
-nombre), para saber cuánto pasa y cuánto cuesta.
+Evento con nombre propio: **`z_bloqueada_ajeno`**, cuando entra `no_es_tuyo`. Solo registro, sin acción ni foto,
+para saber cuánto pasa.
 
-**Fotos** solo en casos raros, para no cargar el bot: «Minería finalizada», recolección sin confirmar (incluida la Z bloqueada por mineral ajeno), línea
+**Fotos** solo en casos raros, para no cargar el bot: «Minería finalizada», línea
 desconocida, más de 60 s sin resultado.
 
 Objetivo: que nunca más tarde 5–10 min en llegar a una veta sin que el log diga por qué.
@@ -209,7 +207,7 @@ Objetivo: que nunca más tarde 5–10 min en llegar a una veta sin que el log di
 
 - Detector YOLOv8n (ya existe, clases mob/jugador/propio, imgsz 800) más reglas geométricas.
 - Paso 1: validar el modelo actual. Paso 2: reentrenar sumando la clase **roca**, autoetiquetada con el cartel
-  «Veta de …». Después, la clase **drop**.
+  «Veta de …». (La clase drop se descartó: recoger es solo Z.)
 - Clonación de comportamiento con grabaciones propias: más adelante. RL descartado. Modelos de visión-lenguaje (VLM) solo
   offline o para etiquetar.
 
@@ -224,7 +222,7 @@ Objetivo: que nunca más tarde 5–10 min en llegar a una veta sin que el log di
 7. REUBICAR con el anillo de puntos.
 8. Mapa transitable.
 9. Ajustar con el diario y los logs.
-10. YOLO: validar y reentrenar con roca y drop.
+10. YOLO: validar y reentrenar con roca.
 
 Cada paso se puede probar a mano antes del siguiente.
 

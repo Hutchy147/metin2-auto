@@ -3,7 +3,7 @@
 **Objetivo:** cambiar números por datos.
 
 - Script `tools/analizar_mineria.py` que lea `eventos.csv` y `vetas.csv` de las sesiones y saque: tiempos medios de
-  cada tramo, cuántas veces salió cada clase de mensaje, recolecciones sin confirmar, «Minería finalizada» con su
+  cada tramo, cuántas veces salió cada clase de mensaje, cuántos éxitos no tuvieron «Recibido» y cuántas Z bloqueadas por mineral ajeno, «Minería finalizada» con su
   contexto, cuánto dura cada veta.
 - Con eso, proponeme cambios de Config. No los apliques sin que te diga.
 
