@@ -2044,7 +2044,10 @@ def main() -> None:
         vigia.bot = bot
         vigia.iniciar()
     if cfg.get("teclas_modo", True):          # con false, el 0/7/8/9 no hacen nada (con dos clientes abiertos, las teclas del otro lo frenaban)
+        dos_cuentas = os.getenv("M2_VENTANA_N", "").strip().isdigit()
         for key, mode_id in HOTKEYS.items():
+            if dos_cuentas and mode_id != "minar":   # lo de dos cuentas es solo minería: pesca y autocaza los maneja el bot de una cuenta
+                continue                             # (si no, con dual.py vivo, el 9 arrancaba dos pescas en la misma ventana)
             keyboard.add_hotkey(key, lambda m=mode_id: game_focused() and bot.toggle(m))   # solo con el juego en foco
         keyboard.add_hotkey(STOP_HOTKEY, lambda: game_focused() and bot.frenar())          # (Pause sigue global)
     cfg_guardia = cfg.get("guardia") if isinstance(cfg.get("guardia"), dict) else {}

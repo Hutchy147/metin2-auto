@@ -91,8 +91,10 @@ def find_window(wanted: str, indice: Optional[int] = None) -> Optional[int]:
     coincidencias = [h for h, t in list_windows() if title_matches(t, wanted)]
     if indice is not None:      # varias ventanas: solo cuentan las del juego de verdad (no el Explorador «metin2-auto», minimizado)
         coincidencias = [h for h in coincidencias if not is_minimized(h) and (client_rect(h) or {}).get("width", 0) >= 600]
-        exactas = [h for h in coincidencias if window_title(h).strip().lower() == wanted.strip().lower()]
-        coincidencias = exactas or coincidencias        # el título del juego es exactamente «METIN2»: el Explorador «metin2-auto» no
+    # Con una o varias cuentas: el título del juego es exactamente «METIN2»; el Explorador «metin2-auto» no.
+    # (Antes solo se filtraba con M2_VENTANA_N: pesca y autocaza, de una cuenta, capturaban el Explorador.)
+    exactas = [h for h in coincidencias if window_title(h).strip().lower() == wanted.strip().lower()]
+    coincidencias = exactas or coincidencias
     if indice is None:
         return coincidencias[0] if coincidencias else None
     def izquierda(h):

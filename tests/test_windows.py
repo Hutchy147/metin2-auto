@@ -46,3 +46,13 @@ def test_pide_admin_solo_si_el_juego_es_admin_y_nosotros_no(monkeypatch):
     monkeypatch.setattr(windows, "is_elevated", lambda pid=None: False)      # ninguno
     assert not windows.needs_admin_for("metin2")
     assert not windows.needs_admin_for("")
+
+
+def test_una_sola_cuenta_prefiere_el_juego_al_explorador_metin2_auto(monkeypatch):
+    """Pesca y autocaza corren sin M2_VENTANA_N: el Explorador «metin2-auto» no puede ganarle al juego."""
+    from core import windows as w
+    titulos = {1: "metin2-auto - Explorador de archivos", 2: "METIN2"}
+    monkeypatch.delenv("M2_VENTANA_N", raising=False)
+    monkeypatch.setattr(w, "list_windows", lambda: list(titulos.items()))
+    monkeypatch.setattr(w, "window_title", lambda h: titulos.get(h, ""))
+    assert w.find_window("metin2") == 2
