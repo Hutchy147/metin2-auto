@@ -1,0 +1,300 @@
+"""Paso 6: buscar en el minimapa, ir, no llegar y destrabarse, con un templo simulado (mapa de verdad, teclas y mouse falsos)."""
+import math
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from core import minero as m
+from core.caminante import ABAJO, ARRIBA, Caminante, largo, seccion
+from core.mapa import Mapa
+from core.minero import BUSCAR, EVALUAR, IR, MINAR, Config, Minero
+from core.radar import CENTRO, CURSOR_CASA
+
+MAPA = Path(__file__).resolve().parent.parent / "mapas" / "templo_hwang.json"
+EBANO, CRISTAL, LAGRIMA = "Veta de Ébano", "Veta de Cristal", "Veta de Lágrima de Cielo"
+
+
+class Templo:
+    """Personaje con rumbo propio: W y S avanzan y retroceden, A y D lo corren de costado, Q y E giran la cámara (y con ella el rumbo)."""
+
+    def __init__(self, monkeypatch, pos, *vetas, rumbo=40.0, pared=None, mapa=None, **cfg):
+        self.t, self.pos, self.rumbo, self.vetas, self.pared = 0.0, pos, math.radians(rumbo), list(vetas), pared
+        self.teclas, self.usadas, self.mouse, self.clics, self.hovers, self.camino = set(), [], (0, 0), [], [], [pos]
+        self.eventos, self.casos, self.corte, self.entra, self.ilegible = [], [], None, [], False
+        monkeypatch.setattr(m.posicion, "leer_posicion", lambda f: self._lee())
+        mapa = mapa or Mapa.cargar(MAPA)
+        self.cam = Caminante(ver=self.ver, apretar=self._apretar, soltar=self.teclas.discard, mapa=mapa, dormir=self.dormir,
+                             reloj=lambda: self.t, medir_imagen=False)
+        self.m = Minero(ver=self.ver, clic=lambda x, y: self.clics.append((x, y)), clic_der=lambda x, y: None, tecla=lambda k: None,
+                        parado=lambda: False, config=Config(**cfg), dormir=self.dormir, reloj=lambda: self.t, seguir=self._seguir,
+                        interrupcion=lambda: self.corte, evento=lambda n, **d: self.eventos.append((self.t, n, d)),
+                        caso=lambda motivo, f, **d: self.casos.append(motivo), lector=SimpleNamespace(leer=self._chat), caminante=self.cam)
+        self.m._leer_cartel = self._cartel
+        self.m._leer_canal = lambda f: 6
+        self.m._buscar_roca = lambda f: (400, 300)
+        self.m._medir_inicio = lambda f: m.GOLPEA
+
+    def _apretar(self, k):
+        self.teclas.add(k)
+        self.usadas.append(k)
+
+    def _seguir(self, x, y):
+        self.mouse = (x, y)
+
+    def _lee(self):
+        return tuple(round(v) for v in self.pos) if self.mouse == CURSOR_CASA else None
+
+    def _chat(self, f):
+        clases, self.entra = self.entra, []
+        return [SimpleNamespace(clase=c) for c in clases]
+
+    def _px(self, v):
+        return CENTRO[0] + (v[0] - self.pos[0]) / 2, CENTRO[1] + (v[1] - self.pos[1]) / 2
+
+    def _cartel(self, f, punto):
+        self.hovers.append(punto)
+        v = next((v for v in self.vetas if math.hypot(self._px(v)[0] - punto[0], self._px(v)[1] - punto[1]) <= 3), None)
+        return None if v is None or self.ilegible else {"nombre": v[2], "x": v[0], "y": v[1]}
+
+    def ver(self):
+        f = np.zeros((600, 800, 3), np.uint8)
+        for v in self.vetas:
+            x, y = (round(c) for c in self._px(v))
+            if math.hypot(x - CENTRO[0], y - CENTRO[1]) <= 51 and math.hypot(x - CENTRO[0], y - CENTRO[1]) > 4:
+                f[y - 1:y + 2, x - 1:x + 2] = (20, 240, 20)
+        if self.mouse == CURSOR_CASA:
+            f[68:84, 640:731] = 0                          # el cartel de la posición tapa los puntos de la izquierda
+        return f
+
+    def dormir(self, s):
+        while s > 1e-9:
+            dt = min(0.05, s)
+            s, self.t = s - dt, self.t + dt
+            self.rumbo += math.radians(50) * dt * (("e" in self.teclas) - ("q" in self.teclas))
+            ad, co = ("w" in self.teclas) - ("s" in self.teclas), ("d" in self.teclas) - ("a" in self.teclas)
+            if ad or co:
+                q = (self.pos[0] + 7 * dt * (math.cos(self.rumbo) * ad - math.sin(self.rumbo) * co),
+                     self.pos[1] + 7 * dt * (math.sin(self.rumbo) * ad + math.cos(self.rumbo) * co))
+                if not (self.pared and self.pared(self.pos, q)):
+                    self.pos = q
+                    self.camino.append(q)
+
+    def hasta(self, condicion, tope=120.0):
+        fin = self.t + tope
+        while not condicion():
+            assert self.t < fin, f"estado {self.m.estado}, en {self.pos}, últimos {[(round(t), n, d['resultado'], d['mensaje']) for t, n, d in self.eventos[-8:]]}"
+            self.m.paso()
+            self.dormir(0.1)
+        return self
+
+    def motivos(self, nombre):
+        return [d["resultado"] for _, n, d in self.eventos if n == nombre]
+
+
+def _a(p, q):
+    return math.hypot(p[0] - q[0], p[1] - q[1])
+
+
+# -- buscar ---------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("rumbo", [0, 90, 200, 300])
+def test_lee_el_cartel_va_a_la_veta_y_la_pica(monkeypatch, rumbo):
+    j = Templo(monkeypatch, (165, 846), (216, 846, EBANO), rumbo=rumbo)
+    j.hasta(lambda: j.m.estado == MINAR)
+    assert _a(j.pos, (216, 846)) <= 11 and j.clics and not j.teclas
+    assert len(j.hovers) == 1                              # la caché: no se vuelve a pasar el mouse por la misma
+    assert j.motivos("veta_identificada") == ["216,846"] and j.motivos("llegada") == [""]
+    assert not {"a", "d"} & set(j.usadas)                  # para girar, solo Q/E
+
+
+def test_una_veta_que_no_sirve_no_se_elige_salvo_que_se_la_pida_para_una_prueba(monkeypatch):
+    j = Templo(monkeypatch, (161, 849), (200, 849, CRISTAL))
+    for _ in range(60):
+        j.m.paso()
+        j.dormir(0.1)
+    assert j.m.estado == BUSCAR and "elegida" not in j.motivos("estado")
+    j = Templo(monkeypatch, (161, 849), (200, 849, CRISTAL), tipos_extra="cristal")
+    j.hasta(lambda: j.m.estado == MINAR)
+
+
+def test_un_punto_ilegible_se_prueba_tres_veces_y_no_frena_al_bot(monkeypatch):
+    j = Templo(monkeypatch, (185, 849), (215, 849, EBANO))
+    j.ilegible = True
+    j.hasta(lambda: "llego" in j.motivos("punto_medio"))
+    assert len(j.hovers) == 3 and j.casos == ["veta_sin_nombre"]
+
+
+def test_un_destello_no_es_una_veta(monkeypatch):
+    j = Templo(monkeypatch, (161, 849), (200, 849, EBANO))
+    j.hasta(lambda: j.m.vetas)
+    j.vetas = []
+    for _ in range(50):
+        j.m.paso()
+        j.dormir(0.1)
+    assert j.hovers == [] and j.m.vetas == []
+
+
+def test_la_veta_bajo_la_flecha_o_bajo_el_cartel_de_la_posicion_no_desaparecio(monkeypatch):
+    j = Templo(monkeypatch, (161, 849), (120, 852, EBANO))            # a la izquierda: con el mouse en la flecha no se ve
+    j.hasta(lambda: j.m.estado == MINAR)
+    for _ in range(80):                                    # y pegado a ella la tapa la flecha
+        j.m.paso()
+        j.dormir(0.1)
+    assert j.m.estado == MINAR and j.motivos("deja_veta") == []
+
+
+# -- punto medio ------------------------------------------------------------------------------
+
+def test_sin_vetas_va_al_punto_medio_y_espera_mirando_con_el_mouse_lejos(monkeypatch):
+    j = Templo(monkeypatch, (215, 846))
+    j.hasta(lambda: "llego" in j.motivos("punto_medio"))
+    assert _a(j.pos, (161, 849)) <= 8
+    for _ in range(10):
+        j.m.paso()
+        j.dormir(0.1)
+    assert j.mouse == j.m.cfg.reposo and not j.teclas
+    donde = j.pos
+    j.vetas = [(125, 850, EBANO)]                          # nace del lado que tapa el cartel
+    j.hasta(lambda: j.m.estado == IR, tope=5)
+    assert j.pos == donde
+
+
+def test_si_aparece_una_veta_camino_al_medio_va_a_ella(monkeypatch):
+    j = Templo(monkeypatch, (225, 846))
+    dormir = j.dormir
+    j.cam.camino.dormir = lambda s: (j.vetas or (j.t > 8 and j.vetas.append((215, 856, EBANO))), dormir(s))
+    j.hasta(lambda: j.m.estado == MINAR)
+    assert "punto_nuevo" in j.motivos("camino") and "llego" not in j.motivos("punto_medio")
+
+
+def test_una_lagrima_que_aparece_en_el_camino_va_primero(monkeypatch):
+    j = Templo(monkeypatch, (165, 846), (235, 846, EBANO))
+    dormir = j.dormir
+    j.cam.camino.dormir = lambda s: (len(j.vetas) == 1 and j.pos[0] > 180 and j.vetas.append((190, 820 + 35, LAGRIMA)), dormir(s))
+    j.hasta(lambda: j.m.estado == MINAR)
+    assert j.m.veta.tipo == LAGRIMA and j.motivos("deja_veta") == ["aparecio_lagrima"]
+
+
+def test_si_no_puede_leer_la_posicion_avisa_una_vez_y_no_se_mueve(monkeypatch):
+    j = Templo(monkeypatch, (161, 849))
+    j._lee = lambda: None
+    for _ in range(300):
+        j.m.paso()
+        j.dormir(0.1)
+    assert j.motivos("aviso") == ["no_puedo_leer_la_posicion"] and j.casos == ["sin_posicion"] and j.usadas == []
+
+
+# -- acantilado (provisional hasta el 5b) --------------------------------------------------------
+
+def test_la_seccion_sale_de_la_linea_y_no_de_una_y_fija():
+    assert [seccion(p) for p in ((161, 849), (180, 862), (130, 868), (90, 870), (162, 886))] == [ARRIBA, ARRIBA, ABAJO, ARRIBA, ABAJO]
+
+
+def test_una_veta_del_otro_lado_del_acantilado_no_se_elige_y_queda_anotada(monkeypatch):
+    j = Templo(monkeypatch, (161, 849), (190, 880, EBANO))
+    for _ in range(80):
+        j.m.paso()
+        j.dormir(0.1)
+    assert j.m.estado == BUSCAR and len(j.motivos("otra_seccion")) == 1
+    assert all(seccion(p) == ARRIBA for p in j.camino)
+
+
+def test_abajo_no_intenta_subir_al_punto_medio(monkeypatch):
+    j = Templo(monkeypatch, (162, 895))
+    for _ in range(80):
+        j.m.paso()
+        j.dormir(0.1)
+    assert j.motivos("punto_medio") == ["otra_seccion"] and j.usadas == []
+
+
+@pytest.mark.parametrize("veta", [(130, 860), (200, 858), (180, 862)])
+def test_caminando_no_cruza_la_linea_ni_para_una_veta_pegada(monkeypatch, veta):
+    j = Templo(monkeypatch, (161, 835), (*veta, EBANO))
+    j.hasta(lambda: j.m.estado == MINAR)
+    assert all(seccion(p) == ARRIBA for p in j.camino)
+
+
+def test_ninguna_ruta_pasa_por_el_agujero_ni_por_los_extremos():
+    mapa = Mapa.cargar(MAPA)
+    cam = Caminante(ver=lambda: None, apretar=None, soltar=None, mapa=mapa, dormir=None, reloj=lambda: 0.0)
+    for a, b in (((171, 848), (171, 895)), ((100, 860), (100, 890)), ((235, 860), (235, 890)), ((161, 849), (162, 890))):
+        assert cam.largo(a, b) == float("inf")
+
+
+# -- no llegar ------------------------------------------------------------------------------------
+
+def _encerrado(x):
+    return lambda a, b: (a[0] < x) != (b[0] < x)           # una pared que el mapa no conoce
+
+
+def test_inalcanzable_a_los_20_segundos_sin_mejorar_se_descarta_la_comun(monkeypatch):
+    j = Templo(monkeypatch, (165, 846), (235, 846, EBANO), rumbo=0, pared=_encerrado(200))
+    j.hasta(lambda: "inalcanzable" in j.motivos("deja_veta"))
+    assert 15 <= j.t <= 60 and not j.teclas
+    assert j.m._descartadas
+
+
+def test_la_lagrima_inalcanzable_se_reintenta_desde_otro_lado(monkeypatch):
+    j = Templo(monkeypatch, (165, 846), (235, 846, LAGRIMA), rumbo=0, pared=_encerrado(200))
+    j.hasta(lambda: len(j.motivos("inalcanzable")) == 3, tope=200)
+    assert j.m._lado == 3 and j.motivos("deja_veta") == []
+    destinos = [d["mensaje"].split()[0] for _, n, d in j.eventos if n == "camino"]
+    assert len(set(destinos)) >= 2
+
+
+def test_el_destrabe_prueba_w_a_d_s_sin_esc_y_anota_cada_intento(monkeypatch):
+    j = Templo(monkeypatch, (165, 846), rumbo=0, pared=lambda a, b: "s" not in j.teclas)       # solo se sale retrocediendo
+    j.mouse = CURSOR_CASA
+    j.cam.usar(j._lee, lambda: False, lambda n, **d: j.eventos.append((j.t, n, d)))
+    assert j.cam.destrabar()
+    assert j.usadas == ["w", "a", "d", "s"] and j.motivos("destrabe") == ["sigue"] * 3 + ["salio"]
+    assert [d["mensaje"].split()[1] for _, _, d in j.eventos] == ["tecla=w", "tecla=a", "tecla=d", "tecla=s"]
+
+
+def test_si_quedo_adentro_de_una_zona_ya_pisada_sale_y_sigue(monkeypatch):
+    mapa = Mapa.cargar(MAPA)
+    mapa.visitar(199, 834)                                 # adentro de marca_8
+    j = Templo(monkeypatch, (199, 834), (235, 849, EBANO), mapa=mapa)
+    j.hasta(lambda: j.m.estado == MINAR)
+    assert j.motivos("deja_veta") == []
+
+
+def test_lo_que_falta_se_mide_por_la_ruta():
+    cam = Caminante(ver=lambda: None, apretar=None, soltar=None, mapa=Mapa("x"), dormir=None, reloj=lambda: 0.0)
+    assert cam.falta((0, 0)) is None
+    cam.ruta = [(0, 0), (10, 0), (10, 10)]
+    assert cam.falta((0, 0)) == 20 and cam.falta((5, 2)) == 17 and cam.falta((10, 10)) == 0
+    assert largo(cam.ruta) == 20
+
+
+# -- mientras camina sigue mirando ------------------------------------------------------------------
+
+def test_caminando_no_pierde_el_chat_y_una_interrupcion_lo_frena(monkeypatch):
+    j = Templo(monkeypatch, (165, 846), (235, 846, EBANO))
+    dormir = j.dormir
+
+    def muere(s):
+        if j.pos[0] > 190 and j.corte is None:
+            j.corte, j.entra = "muerte", ["satisfactoria"]
+        dormir(s)
+    j.cam.camino.dormir = muere
+    j.hasta(lambda: j.corte is not None)
+    assert j.motivos("deja_veta") == ["muerte"] and j.m.estado == BUSCAR and not j.teclas
+    assert any(n == "chat" and d["mensaje"] == "satisfactoria" for _, n, d in j.eventos)
+    donde = j.pos
+    for _ in range(20):
+        j.m.paso()
+        j.dormir(0.1)
+    assert j.pos == donde
+
+
+def test_terminada_una_veta_sigue_con_la_otra_sin_volver_a_calibrar(monkeypatch):
+    j = Templo(monkeypatch, (161, 849), (200, 849, EBANO), (135, 849, EBANO))
+    j.hasta(lambda: j.m.estado == MINAR)
+    primera = j.m.veta
+    j.vetas = [v for v in j.vetas if abs(v[0] - primera.x) > 5]
+    j.entra = ["nada"]
+    j.hasta(lambda: j.m.estado == MINAR and j.m.veta is not primera)
+    assert len(j.motivos("calibracion")) == 1

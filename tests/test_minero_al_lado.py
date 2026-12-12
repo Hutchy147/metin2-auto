@@ -175,11 +175,12 @@ def test_frenarlo_corta_sin_mas_clics():
 # -- cableado en el bot ------------------------------------------------------------------------
 
 @pytest.fixture
-def bot(monkeypatch, tmp_path):
+def bot(monkeypatch, tmp_path, request):
+    al_lado = getattr(request, "param", True)
     from auto_m2 import automatizador as auto
     from auto_m2 import mouse
     monkeypatch.setattr(auto, "BASE_DIR", str(tmp_path))
-    monkeypatch.setattr(auto, "load_config", lambda: {"mineria": {"z_cada": 0.05, "espera_cartel": 0.01, "min_minado": 0.0,
+    monkeypatch.setattr(auto, "load_config", lambda: {"mineria": {"al_lado": al_lado, "z_cada": 0.05, "espera_cartel": 0.01, "min_minado": 0.0,
                                                                    "confirmar": 0.1, "antirrebote": 0.0, "cada": 0.02}})
     j = Juego(["fallo", "nada"], tarda=0.6)
     import time
@@ -230,6 +231,15 @@ def test_sin_foco_espera_sin_tocar_nada(bot):
     assert bot.juego.clics == [] and bot.juego.zetas == [] and bot.active == "Minar"
     bot.foco.set()
     _esperar(lambda: bot.juego.clics)
+
+
+@pytest.mark.parametrize("bot", [False], indirect=True)
+def test_por_defecto_busca_y_sin_vetas_espera_en_el_punto_medio(bot, monkeypatch):
+    monkeypatch.setattr(posicion, "leer_posicion", lambda f: (161, 849))
+    bot.toggle("minar")
+    eventos = lambda: "".join(p.read_text(encoding="utf-8") for p in bot.carpeta.rglob("eventos.csv"))
+    _esperar(lambda: "punto_medio" in eventos())
+    assert "llego" in eventos() and bot.juego.clics == [] and bot.active == "Minar"
 
 
 def test_despues_de_morir_no_retoma_la_mineria(bot):

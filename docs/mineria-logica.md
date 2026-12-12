@@ -68,7 +68,8 @@ en el minimapa.
   permitida, va a ella.
 - **Al entrar a un canal**, primero va al punto medio, salvo que ya vea una Lágrima. Si no puede llegar, no deja de minar por eso.
 - El punto medio está en la sección de arriba: si el bot está abajo, sube por la escalera (sección 5, «Dos secciones»).
-- La decisión ya está en `core/minero.py`; caminar hasta ahí es del paso 6.
+- Espera con el mouse lejos del minimapa: sobre la flecha, el cartel de la posición tapa los puntos de la izquierda.
+- Hasta el paso 5b no cruza el acantilado: si está abajo, se queda ahí (paso 6).
 
 ## 5. Movimiento y mapa transitable ("tipo aspiradora")
 

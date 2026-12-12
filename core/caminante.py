@@ -1,0 +1,215 @@
+"""Lleva al personaje de un punto a otro para la minería: calibra, traza la ruta, camina y se destraba.
+
+Envuelve `core/camino.py` (rescatado) en su modo «ruta primero»: W apretada y Q/E para girar la cámara, nunca A/D para girar.
+Lo propio de acá es la escalera de destrabe (W, A, D, S, sin ESC), la distancia que falta por la ruta y la línea del
+acantilado. Diseño: docs/mineria-logica.md, sección 5.
+
+PROVISIONAL hasta el paso 5b: el acantilado no se cruza nunca, ni por la escalera. La línea sale de las zonas dibujadas del mapa y
+Mateo todavía no la aprobó.
+"""
+import math
+from typing import Callable, List, Optional, Tuple
+
+import cv2
+import numpy as np
+
+from core.camino import Camino, _envolver
+from core.giro import rotacion_entre
+
+Punto = Tuple[float, float]
+ARRIBA, ABAJO = "arriba", "abajo"
+LINEA = ((72, 877), (113, 878), (116, 865), (209, 865), (212, 878), (244, 878))      # oeste a este, de marca_7, marca_6 y acantilado_oeste
+ESCALERA_DE_TECLAS = "wads"        # en este orden: W y S seguidas lo devuelven al mismo punto trabado
+
+
+def seccion(p: Punto) -> str:
+    return ARRIBA if p[1] < np.interp(p[0], [x for x, _ in LINEA], [y for _, y in LINEA]) else ABAJO
+
+
+def cerrar_linea(mapa) -> None:
+    """La línea entera como zona prohibida, con los extremos estirados. Solo en memoria: el mapa no se guarda."""
+    pts = [(LINEA[0][0] - 60, LINEA[0][1]), *LINEA, (LINEA[-1][0] + 60, LINEA[-1][1])]
+    mapa.zonas["marca_linea"] = pts + [(x, y + 4) for x, y in reversed(pts)]
+
+
+def _distancia(a: Punto, b: Punto) -> float:
+    return math.hypot(b[0] - a[0], b[1] - a[1])
+
+
+def largo(ruta: List[Punto]) -> float:
+    return sum(_distancia(a, b) for a, b in zip(ruta, ruta[1:]))
+
+
+class Caminante:
+    def __init__(self, *, ver: Callable[[], np.ndarray], apretar: Callable[[str], None], soltar: Callable[[str], None], mapa,
+                 dormir: Callable[[float], None], reloj: Callable[[], float], foco: Callable[[], bool] = lambda: True,
+                 aviso: Callable[[str], None] = lambda t: None, medir_imagen: bool = True) -> None:
+        self.ver, self.dormir, self.reloj = ver, dormir, reloj
+        self._apretar, self._soltar = apretar, soltar
+        self._leer: Callable[[], Optional[Tuple[int, int]]] = lambda: None
+        self._abortar: Callable[[], bool] = lambda: False
+        self.evento: Callable[..., None] = lambda nombre, **d: None
+        self.ruta: Optional[List[Punto]] = None            # la que se está caminando, con la salida adelante
+        self._chico = None
+        cerrar_linea(mapa)
+        c = self.camino = Camino(lambda: self._leer(), apretar, soltar, mapa, dormir=dormir, reloj=reloj,
+                                 abortar=lambda: self._abortar() or not foco(), avisar=aviso)
+        c.humano = c.ruta_primero = c.solo_marcha = True
+        c.al_planear, c.destrabe, c.vale = self._planeo, self.destrabar, lambda p: seccion(p) == self._de
+        self._de = ARRIBA                                  # la sección donde arrancó el viaje: no se sale de ella
+        if medir_imagen:
+            c.medir_giro, c.medir_imagen, c.traba_por_imagen = self._medir_giro, self._cambio_de_imagen, 6.0
+
+    def usar(self, leer: Callable, abortar: Callable[[], bool], evento: Callable[..., None]) -> None:
+        """Los ojos y el freno los pone el minero: cada lectura también mira el chat, el minimapa y las interrupciones."""
+        self._leer, self._abortar, self.evento = leer, abortar, evento
+
+    # -- calibrar ---------------------------------------------------------------------
+    @property
+    def listo(self) -> bool:
+        return self.camino._marcha_lista()
+
+    def calibrar(self) -> bool:
+        """Cuánto avanza y hacia dónde mira con W; la primera vez, además, cuánto gira con E. Todavía no sabe para dónde va, así que
+        cada tramo es corto y se desanda con S: caminando a ciegas podía terminar abajo del acantilado."""
+        c = self.camino
+        if not self._medir_rumbo():
+            return False
+        if not c.teclas_marcha:
+            antes = c.rumbo
+            apretada = 0.9                                 # lo que aprieta E `calibrar_giro_imagen`: 0,3 y 0,6 s
+            por_imagen = c.calibrar_giro_imagen()
+            if por_imagen:
+                c._mantener({"s"}, 1.0)                    # desanda su último tramo
+            else:
+                apretada = 0.8
+                antes = antes if c.medir_giro is None or self._medir_rumbo() else None
+                if antes is None:
+                    return False
+                antes = c.rumbo
+                c._mantener({"e"}, apretada)
+                if not self._medir_rumbo():
+                    return False
+            giro = _envolver(c.rumbo - antes)
+            if not por_imagen or (abs(giro) > math.radians(15) and giro * c.giro_marcha < 0):      # la posición manda en el sentido
+                if abs(giro) < math.radians(8):
+                    return False
+                c.teclas_marcha, c.giro_marcha = ("e", "q"), giro / apretada
+        return self.listo
+
+    def _medir_rumbo(self) -> bool:
+        """Con W; si tiene algo adelante, retrocediendo con S; si tampoco, gira la cámara y prueba de nuevo."""
+        c = self.camino
+        for _ in range(3):
+            if c.abortar():
+                return False
+            if c.calibrar_solo_w(1.0):
+                c._mantener({"s"}, 1.0)
+                return True
+            a = c._leer_estable()
+            c._mantener({"s"}, 1.0)
+            self.dormir(0.2)
+            b = c._leer_estable()
+            if a and b and _distancia(a, b) >= 4:
+                c.rumbo, c._t_rumbo, c.velocidad = math.atan2(a[1] - b[1], a[0] - b[0]), self.reloj(), _distancia(a, b)
+                return True
+            c._mantener({"e"}, 1.5)
+        return False
+
+    def olvidar_rumbo(self) -> None:
+        """Lo movió otra cosa (el clic en la roca): antes de caminar se mide de nuevo, con un paso corto."""
+        self.camino._t_rumbo = float("-inf")
+
+    # -- rutas --------------------------------------------------------------------------
+    def libre(self, p: Punto) -> bool:
+        c = self.camino
+        return c._celda_libre(int(p[0] // c.mapa.celda), int(p[1] // c.mapa.celda))
+
+    def largo(self, a: Punto, b: Punto) -> float:
+        """Unidades por la ruta. Infinito si no hay."""
+        self._de = seccion(a)
+        ruta = self.camino._trazar(a, b)
+        return largo([a] + ruta) if ruta else float("inf")
+
+    def parada(self, desde: Punto, veta: Punto, separacion: float, lado: int = 0) -> Optional[Punto]:
+        """Dónde pararse junto a la veta: del lado de donde viene, o girado `lado` cuartos de vuelta. Encima de la roca no."""
+        base = math.atan2(desde[1] - veta[1], desde[0] - veta[0]) + lado * math.pi / 2
+        for r in (separacion, separacion + 2, separacion + 4, separacion + 7):
+            for k in range(25):                             # 0, +15°, -15°, +30°…: el ángulo más parecido al pedido
+                a = base + (k + 1) // 2 * math.pi / 12 * (1 if k % 2 else -1)
+                q = (veta[0] + math.cos(a) * r, veta[1] + math.sin(a) * r)
+                if self.libre(q) and seccion(q) == seccion(desde):
+                    return q
+        return None
+
+    def falta(self, pos: Optional[Punto]) -> Optional[float]:
+        """Unidades que quedan por la ruta, contando lo que se apartó de ella. None sin ruta o sin posición."""
+        if not self.ruta or len(self.ruta) < 2 or pos is None:
+            return None
+        mejor = (float("inf"), 0.0)                        # (cuánto se apartó, total): manda el tramo más cercano
+        for i, (a, b) in enumerate(zip(self.ruta, self.ruta[1:])):
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            t = min(1.0, max(0.0, ((pos[0] - a[0]) * dx + (pos[1] - a[1]) * dy) / ((dx * dx + dy * dy) or 1.0)))
+            q = (a[0] + dx * t, a[1] + dy * t)
+            aparte = _distancia(pos, q)
+            mejor = min(mejor, (aparte, aparte + largo([q] + self.ruta[i + 1:])))
+        return mejor[1]
+
+    def ir(self, desde: Punto, destino: Punto, tolerancia: float) -> str:
+        """Lo que devuelve `Camino.viajar`. Al volver no queda ninguna tecla apretada."""
+        self.ruta, self._chico, self._de = None, None, seccion(desde)
+        self.camino.filtro.reiniciar()
+        try:
+            return self.camino.ir_a(destino, tolerancia=tolerancia)
+        finally:
+            self.camino.soltar_todo()
+            self.ruta = None
+
+    def _planeo(self, pos: Punto, ruta: List[Punto]) -> None:
+        self.ruta = [pos] + list(ruta) if ruta else None
+
+    # -- destrabe -------------------------------------------------------------------------
+    def destrabar(self, segundos: float = 0.7, alcanza: float = 3.0) -> bool:
+        """W, A, D, S hasta que algo lo mueva. Sin ESC: puede abrir el menú y dejar las teclas sin efecto."""
+        c = self.camino
+        for n, tecla in enumerate(ESCALERA_DE_TECLAS, 1):
+            if c.abortar():
+                return False
+            a, antes = c._leer_estable(), self.ver()
+            c._mantener({tecla}, segundos)
+            self.dormir(0.2)
+            b, giro = c._leer_estable(), self._giro(antes, self.ver())
+            movio = _distancia(a, b) if a and b else None
+            salio = movio is not None and movio >= alcanza
+            self.evento("destrabe", resultado="salio" if salio else "sigue", mensaje=f"intento={n} tecla={tecla} "
+                        f"movio={'?' if movio is None else round(movio)} giro={'?' if giro is None else round(math.degrees(giro))}")
+            if c.rumbo is not None and (tecla != "w" or not salio):        # correrse no cambia hacia dónde mira, salvo que se vea girar
+                c.rumbo, c._t_rumbo = _envolver(c.rumbo + (giro or 0.0)), self.reloj()
+            elif salio:
+                c.rumbo, c._t_rumbo = math.atan2(b[1] - a[1], b[0] - a[0]), self.reloj()
+            if salio:
+                return True
+        return False
+
+    # -- imagen ---------------------------------------------------------------------------
+    @staticmethod
+    def _giro(antes, despues) -> Optional[float]:
+        """Cuánto giró la vista, en radianes (la imagen gira al revés que el personaje)."""
+        if not isinstance(antes, np.ndarray) or not isinstance(despues, np.ndarray):
+            return None
+        r = rotacion_entre(antes, despues)
+        return None if r is None else -r
+
+    def _medir_giro(self, tecla: str, segundos: float) -> Optional[float]:
+        if self.camino.abortar():
+            return None
+        antes = self.ver()
+        self.camino._mantener({tecla}, segundos)
+        self.dormir(0.3)
+        return self._giro(antes, self.ver())
+
+    def _cambio_de_imagen(self) -> float:
+        """Diferencia media (0 a 255) con el cuadro anterior, sin interfaz. Caminando 20 a 45; contra una pared 0 a 4."""
+        g = cv2.resize(cv2.cvtColor(self.ver()[120:520, 0:640], cv2.COLOR_BGR2GRAY), (80, 50)).astype("float32")
+        antes, self._chico = self._chico, g
+        return 255.0 if antes is None else float(abs(g - antes).mean())

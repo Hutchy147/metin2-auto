@@ -3,9 +3,9 @@
     BUSCAR -> IR -> EVALUAR -> PICAR -> CONFIRMAR_INICIO -> MINAR
                        \\-> REUBICAR -> PICAR
 
-Diseño: docs/mineria-logica.md, secciones 2, 3, 7 y 8. Hoy (paso 4) pica de verdad con `al_lado=True`: el personaje ya está
-parado al lado de la veta, se trabaja esa sola y al dejarla termina. Los sentidos y movimientos que faltan (al final de la
-clase) devuelven «no sé» y los completan los pasos 5 a 8.
+Diseño: docs/mineria-logica.md, secciones 2 a 8. Con un `caminante` (`core/caminante.py`) busca las vetas en el minimapa y va
+solo; con `al_lado=True` el personaje ya está parado junto a la veta, se trabaja esa sola y al dejarla termina. Los sentidos y
+movimientos que faltan (al final de la clase) devuelven «no sé» y los completan los pasos 7 y 8.
 
 En cada paso, en este orden: se lee el chat (nunca se pierde una línea), se revisan las interrupciones y la regla de
 veta, y recién ahí actúa el estado.
@@ -20,8 +20,9 @@ from typing import Callable, Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
-from core import canal, chat, posicion, vetas, vista
-from core.radar import CURSOR_CASA, _plano, valor_de
+from core import canal, cartel, chat, posicion, vetas, vista
+from core.caminante import seccion
+from core.radar import CENTRO, CURSOR_CASA, UNIDADES_POR_PX, _plano, a_mundo, puntos_verdes, valor_de
 
 BUSCAR, IR, EVALUAR, PICAR = "buscar", "ir", "evaluar", "picar"
 CONFIRMAR_INICIO, REUBICAR, MINAR = "confirmar_inicio", "reubicar", "minar"
@@ -41,14 +42,25 @@ class Config:
     # 4. minimapa
     misma_veta: float = 14.0           # unidades: dos lecturas más cerca que esto son la misma veta
     alcance: float = 90.0              # unidades: más cerca que esto el punto tiene que verse en el minimapa (el radio es 104)
+    borde: float = 49.0                # px desde el centro: más afuera el punto sale cortado por el borde y no se lee
+    veta_nueva: float = 0.5            # s que un punto tiene que seguir ahí para ir a leerlo (un destello no es una veta)
+    max_lecturas: int = 3              # veces que se pasa el mouse por un punto antes de dejarlo sin nombre
+    releer_cartel: float = 2.0         # s entre una lectura fallida y la próxima
+    espera_nombre: float = 0.55        # s con el mouse sobre el punto hasta que sale el cartel
+    tipos_extra: str = ""              # solo para pruebas: otros tipos que se minan («cristal, cobre»), con la menor prioridad
     veta_ausente: float = 3.0          # s sin ver el punto, estando a la vista, para darla por desaparecida
     # 5. camino
     inalcanzable: float = 20.0         # s sin mejorar la mejor distancia lograda
     punto_base: Tuple[int, int] = (161, 849)       # el punto medio: desde acá se ve todo el terreno y cualquier veta nueva
     tolerancia_base: float = 3.0
-    escalera_pie: Tuple[int, int] = (162, 886)     # la línea del acantilado solo se cruza por la escalera (la usa el paso 6)
+    reposo: Tuple[int, int] = (400, 330)           # dónde espera el mouse en el punto medio: sobre la flecha, el cartel tapa vetas
+    releer_posicion: float = 20.0      # s entre lecturas de la posición mientras espera quieto
+    sin_posicion: float = 10.0         # s sin poder leer la posición antes de avisar (sin ella no se mueve)
+    reintentar_medio: float = 30.0     # s antes de volver a intentar el punto medio si no se pudo llegar
+    parada: float = 5.0                # unidades de la veta donde se para; el clic en la roca hace el resto
+    llegada: float = 4.0               # tolerancia de esa parada
+    escalera_pie: Tuple[int, int] = (162, 886)     # la línea del acantilado solo se cruza por la escalera (paso 5b)
     escalera_cabeza: Tuple[int, int] = (162, 860)
-    escalera_cruce_y: float = 872.0
     # 6. lugar alrededor de la veta
     puntos_anillo: int = 16
     tras_moverse: float = 1.5          # s entre el clic en el punto libre y el clic en la roca
@@ -101,6 +113,9 @@ class Veta:
     exitos: int = 0
     fallas: int = 0
     recolecciones: int = 0             # «Recibido Mineral» confirmados
+    lecturas: int = 0                  # veces que se pasó el mouse por su punto sin leer el nombre
+    releer: float = float("-inf")      # desde cuándo se puede volver a probar
+    otra_seccion: bool = False         # ya se anotó que queda del otro lado del acantilado
 
     @property
     def lagrima(self) -> bool:
@@ -128,7 +143,7 @@ class Minero:
                  seguir: Callable[[int, int], None] = _nada,
                  interrupcion: Callable[[], Optional[str]] = _nada,
                  evento: Callable[..., None] = _nada, caso: Callable[..., None] = _nada,
-                 ciclo_veta: Callable[..., None] = _nada, lector=None, al_lado: bool = False,
+                 ciclo_veta: Callable[..., None] = _nada, lector=None, al_lado: bool = False, caminante=None,
                  pegan: Callable[[], bool] = lambda: False, aviso: Callable[[str], None] = _nada, rng=random) -> None:
         self.ver, self.parado, self.cfg, self.mapa = ver, parado, config or Config(), mapa
         self._clic, self._clic_der, self._tecla = clic, clic_der, tecla
@@ -155,6 +170,14 @@ class Minero:
         self._acciones: deque = deque(maxlen=400)  # (reloj, qué) de cada clic y tecla
         self._ultimo_clic = self._ultimo_fin = float("-inf")
         self.al_lado = al_lado                     # ya está parado junto a la veta: se trabaja esa y termina
+        self.caminante = caminante                 # core.caminante.Caminante; sin él no se mueve
+        self._corte_viaje: Optional[str] = None    # por qué se cortó la caminata en curso
+        self._viaje_de: Optional[Veta] = None
+        self._leida_ahora = False                  # la posición salió de este cuadro (o está quieto donde se leyó)
+        self._quieto = False                       # esperando en el punto medio: la última posición sigue valiendo
+        self._aviso_posicion = False
+        self._no_antes = float("-inf")             # cuándo se puede volver a intentar el punto medio
+        self._elegida_en = 0.0
         self.terminado: Optional[str] = None       # por qué terminó
         self.pegan, self.aviso, self.rng = pegan, aviso, rng
         self._pegaban = False
@@ -225,6 +248,7 @@ class Minero:
         self._sin_picar_desde: Optional[float] = None      # None: todavía no llegó, o está picando
         self._ultimo_aviso = float("-inf")
         self._mejor_distancia, self._mejoro = float("inf"), self.reloj()
+        self._lado = 0                                     # desde qué lado se intenta llegar (cuartos de vuelta)
         self._clics_sin_golpe = 0
         self._hubo_resultado()
         self._releer = float("-inf")
@@ -249,7 +273,8 @@ class Minero:
         self._entrar(BUSCAR, motivo)
 
     # -- un paso ------------------------------------------------------------------
-    def paso(self) -> None:
+    def _mirar(self):
+        """Todo lo que se lee de un cuadro, en el orden del encabezado. También corre en cada lectura mientras camina."""
         self.frame = f = self.ver()
         lineas = self.lector.leer(f)
         self._seguir_canal(f)
@@ -259,6 +284,10 @@ class Minero:
         self.gente = self._contar_gente(f)
         for linea in lineas:                               # de arriba hacia abajo: pueden entrar varias juntas
             self._mensaje(linea.clase)
+        return f
+
+    def paso(self) -> None:
+        f = self._mirar()
         if self._interrumpido(f) or self._regla_de_veta() or self.terminado:
             return
         getattr(self, f"_en_{self.estado}")(f)
@@ -421,6 +450,8 @@ class Minero:
                 self.vetas.append(v)
                 self._anotar("veta_aparece", veta=v)
             v.visto, v.ausente_desde, v.tipo = ahora, None, tipo or v.tipo
+            if not v.tipo:                                 # andando la primera lectura erra: hasta leer el cartel, vale la última
+                v.x, v.y = x, y
             a_la_vista.append(v)
         for v in [v for v in self.vetas if v not in a_la_vista]:
             d = self.distancia(v)
@@ -444,54 +475,204 @@ class Minero:
     def _elegir(self) -> Optional[Veta]:
         """La de tipo con más prioridad y, entre iguales, la más cercana. Solo tipos permitidos, sin agotadas ni descartadas."""
         ahora = self.reloj()
-        sirven = [v for v in self.vetas if v.ausente_desde is None and not v.agotada and prioridad(v.tipo) > 0
-                  and self._descartadas.get(v.id, 0.0) <= ahora]
-        # TODO paso 6: la distancia tiene que ser por camino, no en línea recta.
-        return min(sirven, key=lambda v: (-prioridad(v.tipo), self.distancia(v) or 0.0), default=None)
+        sirven = [v for v in self.vetas if v.ausente_desde is None and not v.agotada and self._prioridad(v.tipo) > 0
+                  and self._descartadas.get(v.id, 0.0) <= ahora and self._de_este_lado(v)]
+        if not sirven:
+            return None
+        mejor = max(self._prioridad(v.tipo) for v in sirven)
+        sirven = [v for v in sirven if self._prioridad(v.tipo) == mejor]
+        return sirven[0] if len(sirven) == 1 else min(sirven, key=self._lejos)
+
+    def _prioridad(self, tipo: str) -> float:
+        extra = [t for t in (_plano(t).strip() for t in self.cfg.tipos_extra.split(",")) if t]
+        return prioridad(tipo) or (0.5 if any(t in _plano(tipo) for t in extra) else 0.0)
+
+    def _lejos(self, v: Veta) -> float:
+        """Distancia por el camino. Sin caminante o sin posición, en línea recta."""
+        if self.caminante is None or self.posicion is None:
+            return self.distancia(v) or 0.0
+        p = self.caminante.parada(self.posicion, (v.x, v.y), self.cfg.parada)
+        return self.caminante.largo(self.posicion, p) if p else float("inf")
+
+    def _de_este_lado(self, v: Veta) -> bool:
+        """PROVISIONAL hasta el paso 5b: una veta del otro lado del acantilado no se elige, porque todavía no usa la escalera."""
+        if self.caminante is None or self.posicion is None or seccion((v.x, v.y)) == seccion(self.posicion):
+            return True
+        if not v.otra_seccion:
+            v.otra_seccion = True
+            self._anotar("otra_seccion", veta=v)
+        return False
 
     # -- estados ----------------------------------------------------------------------
     def _en_buscar(self, f) -> None:
+        if self._leer_nombres():
+            return                                         # primero saber qué hay
         v = self._elegir()
         if v is not None and (v.lagrima or not self._primero_al_medio):
             self._nueva_veta(v)
             self._primero_al_medio, self._en_medio = False, None
+            self._elegida_en, self._quieto = self.reloj(), False
+            self._mouse_a_casa()
             self._entrar(IR, "elegida")
             return
         self._al_punto_medio(f)
 
+    # -- nombres de las vetas (4) ---------------------------------------------------------
+    def _sin_nombre(self) -> List[Veta]:
+        return [v for v in self.vetas if not v.tipo and not v.agotada and v.ausente_desde is None and v.lecturas < self.cfg.max_lecturas]
+
+    def _para_leer(self) -> Optional[Veta]:
+        """Un punto sin nombre que sigue ahí hace rato y se puede leer ya."""
+        ahora = self.reloj()
+        return next((v for v in self._sin_nombre() if ahora - v.aparecio >= self.cfg.veta_nueva and ahora >= v.releer), None)
+
+    def _leer_nombres(self) -> bool:
+        """Pasa el mouse por un punto sin nombre. True si hay alguno por leer o por confirmar (y entonces no se elige todavía)."""
+        if self.caminante is None or self.posicion is None:
+            return False
+        v = self._para_leer()
+        if v is None:
+            return any(v.lecturas == 0 for v in self._sin_nombre())
+        punto = tuple(round(c + (a - b) / UNIDADES_POR_PX) for c, a, b in zip(CENTRO, (v.x, v.y), self.posicion))
+        self.seguir(*punto)
+        self.dormir(self.cfg.espera_nombre)
+        cuadro = self.ver()
+        leido = self._leer_cartel(cuadro, punto)
+        self._mouse_a_casa()
+        self.dormir(self.cfg.espera_cartel)
+        cerca = leido is not None and math.hypot(leido["x"] - v.x, leido["y"] - v.y) <= self.cfg.misma_veta
+        if cerca:
+            v.x, v.y = leido["x"], leido["y"]              # la del cartel es exacta
+        if cerca and leido["nombre"]:
+            v.tipo = leido["nombre"]
+            self._anotar("veta_identificada", veta=v, mensaje="cartel", resultado=f"{v.x},{v.y}")
+            return True
+        v.lecturas, v.releer = v.lecturas + 1, self.reloj() + self.cfg.releer_cartel
+        if v.lecturas >= self.cfg.max_lecturas:
+            self._anotar("veta_sin_nombre", veta=v)
+            self.caso("veta_sin_nombre", cuadro, veta=v.id, punto=punto)
+        return True
+
+    # -- caminar (5) ------------------------------------------------------------------------
+    def _viajar(self, destino: Tuple[float, float], tolerancia: float) -> str:
+        """Camina hasta `destino` sin dejar de mirar. Devuelve cómo terminó el viaje, o por qué lo cortó."""
+        self._quieto, self._corte_viaje, self._viaje_de = False, None, self.veta
+        t0, cam = self.reloj(), self.caminante
+        self._mouse_a_casa()
+        self.dormir(self.cfg.espera_cartel)
+        cam.usar(self._leer_andando, lambda: self._corte_viaje is not None or self.parado(), self._anotar)
+        if not cam.listo:
+            calibro = cam.calibrar()
+            self._anotar("calibracion", resultado="lista" if calibro else self._corte_viaje or "no_pudo", mensaje=f"tardo={self.reloj() - t0:.1f}s")
+            if not calibro:
+                return self._corte_viaje or "sin_calibrar"
+            self._mejoro = self.reloj()                    # lo que tardó en calibrar no es no avanzar
+        resultado = cam.ir(self.posicion or self._pos_leida[1], destino, tolerancia)
+        resultado = self._corte_viaje or resultado
+        self._anotar("camino", resultado=resultado, mensaje=f"a={destino[0]:.0f},{destino[1]:.0f} tardo={self.reloj() - t0:.1f}s")
+        return resultado
+
+    def _leer_andando(self) -> Optional[Tuple[int, int]]:
+        """Los ojos del caminante: un cuadro entero, para no perder el chat ni una interrupción. Devuelve la posición de ese cuadro."""
+        f = self._mirar()
+        if self._corte_viaje is None:
+            self._corte_viaje = self._por_que_cortar(f)
+        return self.posicion if self._leida_ahora else None
+
+    def _por_que_cortar(self, f) -> Optional[str]:
+        if self._interrumpido(f) or self._regla_de_veta() or self.terminado or self.veta is not self._viaje_de:
+            return "interrumpido"
+        if self._para_leer() is not None:                  # puede ser una Lágrima
+            return "punto_nuevo"
+        if self.veta is None:
+            v = self._elegir()
+            if v is not None and (v.lagrima or not self._primero_al_medio):
+                return "aparecio_veta"
+        falta, ahora = self.caminante.falta(self.posicion), self.reloj()
+        if falta is not None and falta < self._mejor_distancia - 1.0:      # la lectura tiene ±1
+            self._mejor_distancia, self._mejoro = falta, ahora
+        elif ahora - self._mejoro >= self.cfg.inalcanzable:
+            return "inalcanzable"
+        return None
+
     def _al_punto_medio(self, f) -> None:
         """Nada para hacer: ir al punto medio y esperar ahí mirando el minimapa."""
         ahora, d = self.reloj(), float("inf")
+        if self.caminante is not None and self.posicion is None:
+            self._mouse_a_casa()                           # primero saber dónde está
+            if ahora - max(self._desde, self._pos_leida[0]) >= self.cfg.sin_posicion and not self._aviso_posicion:
+                self._aviso_posicion = True
+                self.caso("sin_posicion", self.frame)
+                self._avisar("no_puedo_leer_la_posicion")
+            return
+        self._aviso_posicion = False
         if self.posicion is not None:
             d = math.hypot(self.cfg.punto_base[0] - self.posicion[0], self.cfg.punto_base[1] - self.posicion[1])
-        if d <= self.cfg.tolerancia_base:
-            if self._en_medio is not True:
-                self._en_medio = True
-                self._anotar("punto_medio", resultado="llego")
+        if d <= self.cfg.tolerancia_base * (3 if self._en_medio else 1):       # ya llegó: no se acomoda por un paso
+            self._llego_al_medio()
+            self._esperar_mirando()
+            return
+        if self.caminante is not None and self.posicion is not None and \
+                (ahora < self._no_antes or seccion(self.posicion) != seccion(self.cfg.punto_base)):
+            if self._en_medio is not False and ahora >= self._no_antes:
+                self._en_medio = False
+                self._anotar("punto_medio", resultado="otra_seccion")
             self._primero_al_medio = False
+            self._esperar_mirando()
             return
         if self._en_medio is not False:
             self._en_medio = False
             self._mejor_distancia, self._mejoro = float("inf"), ahora
             self._anotar("punto_medio", resultado="va")
-        if d < self._mejor_distancia:
+        if self.caminante is None and d < self._mejor_distancia:       # con caminante se mide en el viaje, por la ruta
             self._mejor_distancia, self._mejoro = d, ahora
         elif ahora - self._mejoro >= self.cfg.inalcanzable:
             self._anotar("punto_medio", resultado="inalcanzable")
             self._primero_al_medio = False                 # no se puede llegar: no frenar las comunes por eso
             self._mejor_distancia, self._mejoro = float("inf"), ahora
-        self._caminar_al_medio(f)
+            if self.caminante is not None:
+                self._no_antes = ahora + self.cfg.reintentar_medio
+                return
+        if self._caminar_al_medio(f):
+            self._llego_al_medio()
+
+    def _llego_al_medio(self) -> None:
+        if self._en_medio is not True:
+            self._en_medio = True
+            self._anotar("punto_medio", resultado="llego")
+        self._primero_al_medio = False
+
+    def _esperar_mirando(self) -> None:
+        """Quieto, con el mouse lejos del minimapa: sobre la flecha, el cartel de la posición tapa los puntos de la izquierda."""
+        if self.caminante is None or self.posicion is None:
+            return
+        self._quieto = True
+        if self.reloj() - self._pos_leida[0] >= self.cfg.releer_posicion:
+            self._mouse_a_casa()
+        else:
+            self.seguir(*self.cfg.reposo)
 
     def _en_ir(self, f) -> None:
-        ahora, d = self.reloj(), self.distancia(self.veta)
-        if self._caminar(f):
+        v = self.veta
+        if self._leer_nombres():                           # un punto nuevo: si es una Lágrima, va primero
+            mejor = self._elegir()
+            if mejor is not None and mejor.lagrima and not v.lagrima:
+                self._dejar("aparecio_lagrima")
+            return
+        llego = self._caminar(f)
+        if self.veta is not v:                             # la dejó mientras caminaba
+            return
+        ahora, d = self.reloj(), self.distancia(v)
+        if llego:
             self._sin_picar_desde = ahora
+            self._anotar("llegada", mensaje=f"elegir_llegar={ahora - self._elegida_en:.1f}s")
             self._entrar(EVALUAR, "llego")
             return
-        if d is not None and d < self._mejor_distancia:
+        if self.caminante is None and d is not None and d < self._mejor_distancia:
             self._mejor_distancia, self._mejoro = d, ahora
         elif ahora - self._mejoro >= self.cfg.inalcanzable:
-            if self.veta.lagrima:                          # TODO paso 6: reintentar desde otro lado
+            if self.veta.lagrima:
+                self._lado += 1                            # la próxima, desde otro lado
                 self._anotar("inalcanzable", resultado="reintenta")
                 self._mejor_distancia, self._mejoro = float("inf"), ahora
             else:
@@ -508,6 +689,8 @@ class Minero:
         if roca is not None:
             self.clic(*roca)
             self._ultimo_clic = self.reloj()
+            if self.caminante is not None:
+                self.caminante.olvidar_rumbo()             # el clic lo hace girar
             self._gris = None
             self._muestras.clear()
             self._mouse_a_casa()
@@ -592,10 +775,29 @@ class Minero:
         pos, ahora = posicion.leer_posicion(f), self.reloj()
         if pos is not None:
             self._pos_leida = (ahora, pos)
-        return self._pos_leida[1] if ahora - self._pos_leida[0] <= self.cfg.vale_posicion else None
+        self._leida_ahora = pos is not None or self._quieto
+        return self._pos_leida[1] if self._quieto or ahora - self._pos_leida[0] <= self.cfg.vale_posicion else None
 
     def _leer_vetas(self, f) -> Optional[List[Tuple[int, int, str]]]:
-        """Puntos verdes del minimapa con su tipo, o None si no se pudo leer (paso 6)."""
+        """Puntos verdes del minimapa en coordenadas del mapa, o None si en este cuadro no se sabe dónde está parado. El tipo va
+        vacío: lo pone el cartel (`_leer_nombres`). Las vetas conocidas que la flecha o su cartel están tapando cuentan como vistas."""
+        if self.caminante is None or not self._leida_ahora or self.posicion is None or not isinstance(f, np.ndarray):
+            return None
+        vistas = [a_mundo(self.posicion, p) for p in puntos_verdes(f) if math.hypot(p[0] - CENTRO[0], p[1] - CENTRO[1]) <= self.cfg.borde]
+        con_cartel = posicion.leer_posicion(f) is not None
+        tapadas = [(v.x, v.y) for v in self.vetas if not v.agotada and self._tapada(v, con_cartel)
+                   and all(math.hypot(v.x - x, v.y - y) > self.cfg.misma_veta for x, y in vistas)]
+        return [(x, y, "") for x, y in vistas + tapadas]
+
+    def _tapada(self, v: Veta, con_cartel: bool) -> bool:
+        dx, dy = ((a - b) / UNIDADES_POR_PX for a, b in zip((v.x, v.y), self.posicion))
+        x0, y0, ancho, alto = posicion.ROI
+        x, y = CENTRO[0] + dx, CENTRO[1] + dy
+        return math.hypot(dx, dy) <= 6 or (con_cartel and x0 - 2 <= x <= x0 + ancho + 2 and y0 - 2 <= y <= y0 + alto + 2)
+
+    def _leer_cartel(self, f, punto: Tuple[int, int]) -> Optional[dict]:
+        """El cartel «Veta de …(x, y)» que sale con el mouse sobre `punto`, en el minimapa."""
+        return cartel.leer_cartel(f[0:160, 400:800], (punto[0] - 400, punto[1]))
 
     def _contar_gente(self, f) -> Optional[int]:
         """Personajes alrededor de la veta actual (paso 7)."""
@@ -605,11 +807,31 @@ class Minero:
         return bool(self.pegan())
 
     def _caminar(self, f) -> bool:
-        """Avanza hacia la veta. True cuando llegó (paso 6)."""
-        return False
+        """Camina hasta quedar al lado de la veta. True cuando llegó. Bloquea, pero sigue mirando (`_leer_andando`)."""
+        cam, v, cfg = self.caminante, self.veta, self.cfg
+        if cam is None:
+            return False
+        if self.posicion is None:                          # el mouse no está en la flecha
+            self._mouse_a_casa()
+            return False
+        if self.distancia(v) <= cfg.parada + cfg.llegada:
+            return True
+        destino = cam.parada(self.posicion, (v.x, v.y), cfg.parada, self._lado)
+        resultado = self._viajar(destino, cfg.llegada) if destino else "ruta_prohibida"
+        if resultado == "ruta_prohibida":
+            self._mejoro = float("-inf")                   # no hay por dónde: no se esperan los 20 s
+            if v.lagrima:
+                self.dormir(cfg.releer_sin_lugar)
+        return resultado == "llego"
 
-    def _caminar_al_medio(self, f) -> None:
-        """Avanza hacia `punto_base`, por la escalera si hay que cruzar `escalera_cruce_y` (paso 6)."""
+    def _caminar_al_medio(self, f) -> bool:
+        """Camina al punto medio. True cuando llegó. Se corta si en el camino aparece una veta que sirve."""
+        if self.caminante is None:
+            return False
+        resultado = self._viajar(self.cfg.punto_base, self.cfg.tolerancia_base)
+        if resultado == "ruta_prohibida":
+            self._mejoro = float("-inf")
+        return resultado == "llego"
 
     def _hay_lugar(self, f) -> Optional[bool]:
         """¿El lugar donde está parado sirve? None = sin detector (paso 7)."""

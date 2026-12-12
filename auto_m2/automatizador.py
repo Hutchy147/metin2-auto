@@ -2,7 +2,7 @@
 
 Tres secciones, una por actividad, cada una definida como datos (ver MODES):
   8  Autocaza (EXP). Enciende el auto caza (K), Z, habilidades y pociones por tiempo.
-  7  Minar (core/minero.py). Hoy: con el personaje ya parado al lado de una veta, la pica hasta que se agota y junta con Z.
+  7  Minar (core/minero.py). Busca vetas en el minimapa, va caminando, las pica hasta que se agotan y junta con Z.
   9  Pesca. Pone el cebo, lanza y juega el minijuego (core/pescador.py); frena sin cebo o tras varias rondas perdidas.
   0  Frena el modo activo. Cerrar la ventana cierra el programa.
 
@@ -71,7 +71,7 @@ MODES = {
     ),
     "pesca": Mode("Pesca", "9", "Cebo (clic der.) → ESPACIO → 3 toques al pez cuando el círculo se pone rosado, en bucle",
                   zps=(1,), jitter=(1.0, 1.0), pesca=True),
-    "minar": Mode("Minar", "7", "Parate al lado de una veta: la pica hasta que se agota y junta el mineral con Z",
+    "minar": Mode("Minar", "7", "Busca vetas en el minimapa, va, las pica hasta que se agotan y junta con Z. Arrancá arriba del acantilado",
                   zps=(1,), jitter=(1.0, 1.0), mineria=True),
 }
 
@@ -394,6 +394,7 @@ class Bot:
         def ver():
             if not game_focused():
                 t0 = time.monotonic()
+                soltar_todo()                              # si venía caminando, la W no puede quedar apretada en otra ventana
                 while not game_focused() and not run.stop.wait(0.1):
                     pass
                 pausado[0] += time.monotonic() - t0
@@ -411,12 +412,23 @@ class Bot:
                 with self._lock:
                     self._tap(k)
 
+        def reloj() -> float:
+            return time.monotonic() - pausado[0]
+
+        al_lado, caminante = bool(cfg.get("al_lado", False)), None      # true: ya estás parado junto a la veta, pica esa y termina
+        if not al_lado:
+            from core.caminante import Caminante
+            from core.mapa import Mapa
+            mapa = Mapa.cargar(Path(BASE_DIR) / "mapas" / "templo_hwang.json", "templo_hwang")
+            caminante = Caminante(ver=ver, apretar=lambda k: key_down(k) if self._send_keys and listo() else None,
+                                  soltar=lambda k: self._release(k), mapa=mapa, dormir=lambda s: run.stop.wait(s), reloj=reloj,
+                                  foco=listo, aviso=lambda t: log.info("Minar: %s", t))
         diario = nueva_sesion(str(Path(BASE_DIR) / "vetas" / "mineria"), conservar=30, clase=DiarioMineria)
         self._diario_actual = diario
         self.golpes.olvidar()
         m = Minero(ver=ver, clic=lambda x, y: en_juego(mouse.clic, x, y), clic_der=lambda x, y: en_juego(mouse.clic_derecho, x, y),
                    tecla=tecla, seguir=lambda x, y: en_juego(mouse.mover, x, y), parado=run.stop.is_set, config=conf,
-                   dormir=lambda s: run.stop.wait(s), reloj=lambda: time.monotonic() - pausado[0], al_lado=True,
+                   dormir=lambda s: run.stop.wait(s), reloj=reloj, al_lado=al_lado, caminante=caminante,
                    pegan=self.golpes.bajo_ataque, evento=diario.evento, caso=diario.caso, ciclo_veta=diario.ciclo_veta,
                    aviso=lambda t: self.vigia.avisar("mineria", f"⛏️ Minar: {t.replace('_', ' ')}.", cooldown=0))
         log.info("Minar prendido · registro en %s", os.path.dirname(diario.carpeta))
@@ -426,6 +438,9 @@ class Bot:
             log.exception("Se cortó la minería")
             self.parar("minar: error, ver el log")
             return
+        finally:
+            if caminante:
+                caminante.camino.soltar_todo()
         if m.terminado and not run.stop.is_set():
             self.vigia.avisar("mineria", f"⛏️ Minar terminó: {m.terminado.replace('_', ' ')}.", cooldown=0)
             self.stop()
