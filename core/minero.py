@@ -56,10 +56,8 @@ class Config:
     sin_resultado: float = 60.0        # s minando sin que termine el intento: foto y otro pique
     max_sin_resultado: int = 3         # veces seguidas de lo anterior antes de descartar una común
     contexto: float = 3.0              # s de clics y teclas que se guardan con «Minería finalizada»
-    # 7.3 recolección (la usa el paso 4)
+    # 7.3 recoger es solo apretar Z mientras mina (lo hace el paso 4)
     z_cada: float = 1.5
-    max_z: int = 6
-    max_z_tras_clic: int = 3
 
 
 @dataclass
@@ -120,7 +118,6 @@ class Minero:
         self._corte: Optional[str] = None
         self._acciones: deque = deque(maxlen=50)   # (reloj, qué) de cada clic y tecla
         self._ultimo_clic = self._ultimo_fin = float("-inf")
-        self.z_pendientes = 0
         self._nueva_veta(None)
 
     # -- acciones, anotadas para saber qué se hizo antes de un corte --------------
@@ -180,14 +177,10 @@ class Minero:
         """Termina con la veta actual y vuelve a BUSCAR. Una Lágrima no se descarta nunca."""
         v = self.veta
         if v is not None:
-            # TODO paso 4: antes de irse, terminar los Z pendientes (7.3).
-            if self.z_pendientes:
-                self.caso("recoleccion_sin_confirmar", self.frame, veta=v.id, pendientes=self.z_pendientes)
             self._anotar("deja_veta", resultado=motivo)
             if descartar and not v.lagrima:
                 self._descartadas[v.id] = self.reloj() + self.cfg.descarte
             self._ultima = v
-        self.z_pendientes = 0
         self._nueva_veta(None)
         self._entrar(BUSCAR, motivo)
 
@@ -255,18 +248,12 @@ class Minero:
     # -- chat (7.2) -----------------------------------------------------------------
     def _mensaje(self, clase: str) -> None:
         v, ahora, resultado = self.veta or self._ultima, self.reloj(), ""
-        if clase == chat.SATISFACTORIA:
-            self.z_pendientes += 1                         # los Z los aprieta el paso 4
-            if v:
-                v.exitos += 1
+        if clase == chat.SATISFACTORIA and v:
+            v.exitos += 1
         elif clase == chat.FALLO and v:
             v.fallas += 1
-        elif clase == chat.RECIBIDO:                       # nunca toca el picado
-            self.z_pendientes = max(0, self.z_pendientes - 1)
-            if v:
-                v.recolecciones += 1
-        elif clase == chat.NO_ES_TUYO:                     # ese objeto no es nuestro: no insistir
-            self.z_pendientes = max(0, self.z_pendientes - 1)
+        elif clase == chat.RECIBIDO and v:                 # solo se cuenta: nunca toca el picado
+            v.recolecciones += 1
         elif clase == chat.PUNTOS:
             if ahora - self._ultimo_clic < self.cfg.min_minado:
                 resultado = "del_intento_anterior"
@@ -275,7 +262,8 @@ class Minero:
             else:
                 resultado = "fin_de_intento"
                 self._ultimo_fin = ahora
-        self._anotar("chat", mensaje=clase, resultado=resultado, veta=v)
+        # el Z apuntó a un mineral ajeno: solo se registra, para saber cuánto pasa
+        self._anotar("z_bloqueada_ajeno" if clase == chat.NO_ES_TUYO else "chat", mensaje=clase, resultado=resultado, veta=v)
         if self.estado not in PICANDO:
             return
         if resultado == "fin_de_intento":

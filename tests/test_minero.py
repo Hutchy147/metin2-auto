@@ -168,7 +168,7 @@ def test_el_esqueleto_sin_sentidos_se_queda_buscando_y_no_toca_nada():
 def test_resultado_y_puntos_en_el_mismo_cuadro(salida, exitos, fallas):
     j = comun().minando()
     j.pasos(0.3, salida, "puntos")
-    assert (j.veta.exitos, j.veta.fallas, j.z_pendientes) == (exitos, fallas, exitos)
+    assert (j.veta.exitos, j.veta.fallas) == (exitos, fallas)
     assert len(j.clics) == 2 and j.veta.piques == 2               # volvió a picar, una sola vez
 
 
@@ -179,7 +179,7 @@ def test_recibido_en_medio_de_una_mineria_no_la_toca():
     antes = len(j.clics)
     j.pasos(5, "recibido")
     assert j.estado == MINAR and len(j.clics) == antes
-    assert j.z_pendientes == 0 and j.veta.recolecciones == 1
+    assert j.veta.recolecciones == 1
 
 
 @pytest.mark.parametrize("clase", ["ajena", "no_es_tuyo", "satisfactoria", "fallo"])
@@ -219,10 +219,10 @@ def test_nada_para_extraer_deja_la_veta():
     assert j.estado == BUSCAR and j.motivos("deja_veta") == ["nada"]
 
 
-def test_irse_con_mineral_sin_confirmar_queda_con_foto():
+def test_un_mineral_ajeno_solo_se_registra():
     j = comun().minando()
-    j.pasos(0.1, "satisfactoria", "nada")
-    assert [c[0] for c in j.casos] == ["recoleccion_sin_confirmar"]
+    j.pasos(0.1, "no_es_tuyo")
+    assert j.eventos[-1][0] == "z_bloqueada_ajeno" and j.casos == [] and j.estado == MINAR
 
 
 def test_un_minuto_sin_resultado_guarda_foto_y_pica_de_nuevo():
