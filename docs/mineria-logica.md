@@ -267,6 +267,7 @@ No frenan la validación del paso 4: la veta de la prueba no tenía gente ni era
 gente o salga una Lágrima.
 
 - [ ] **Con otros jugadores al lado:** el clic sigue yendo a la roca aunque la tapen, y la minería no se corta.
+- [ ] **Otro jugador picando pegado al personaje** (paso 5): no confunde el golpe del otro con el propio.
 - [ ] **Mineral ajeno:** «no es tuyo» queda como `z_bloqueada_ajeno` en `eventos.csv` y no dispara nada.
 - [ ] **Lágrima de Cielo:** la reconoce por el cartel, la pica hasta agotarla y levanta el mineral.
 - [ ] **Lágrima sin resultado en un minuto:** vuelve a picar, no la deja; a los 10 min sin picar, avisa.

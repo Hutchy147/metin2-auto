@@ -4,7 +4,7 @@ Fecha: 12/12/2026. Commit: `2edd6be`. Prompt: `docs/prompts/paso-04.md`, con `no
 
 ## Resultado
 El modo 7 pica la veta que está junto al personaje hasta que se agota, aprieta Z todo el tiempo que mina, avisa y se apaga.
-Tests en verde y probado en el juego el 12/12 con una veta completa. Falta que Mateo lo dé por validado.
+Tests en verde y probado en el juego el 12/12 con dos vetas completas. Validado por Mateo el 12/12.
 
 ## Qué se tocó
 
