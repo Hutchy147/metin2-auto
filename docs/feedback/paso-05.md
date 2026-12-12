@@ -4,7 +4,7 @@ Fecha: 12/12/2026. Commit: `de95758`. Prompt: `docs/prompts/paso-05.md`. Mateo v
 
 ## Resultado
 Después de cada clic, el bot mira entre 1 y 2,5 s si el personaje está picando, caminando o parado, y decide. Reconoce bien los 43
-clics de las dos pruebas del paso 4, pasados por el código desde los videos, y los 30 de dos pruebas en vivo. Falta que Mateo lo dé por validado.
+clics de las dos pruebas del paso 4, pasados por el código desde los videos, y los 30 de dos pruebas en vivo. Validado por Mateo el 12/12.
 
 ## Qué se tocó
 

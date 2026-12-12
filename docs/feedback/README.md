@@ -14,5 +14,5 @@ qué quedó sin comprobar y qué hay que decidir.
 | [paso-03.md](paso-03.md) | Esqueleto del Minero y logs | Hecho y validado por Mateo, con ajustes |
 | [notas-para-paso-04.md](notas-para-paso-04.md) | Recoger pasa a ser solo spam de Z | Leer antes del paso 4 |
 | [paso-04.md](paso-04.md) | Picar al lado de la veta, con Z constante | Hecho, probado en el juego y validado por Mateo |
-| [paso-05.md](paso-05.md) | Confirmar si está picando | Hecho y probado en el juego; falta la validación de Mateo |
+| [paso-05.md](paso-05.md) | Confirmar si está picando | Hecho, probado en el juego y validado por Mateo |
 | [pendientes-finales.md](pendientes-finales.md) | Para el final: limpiar historial y chiste del README | Esperando al final |
