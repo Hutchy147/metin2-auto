@@ -15,7 +15,7 @@ en contexto; todavía no escribas código.
    resultado (`_esperar_resultado`) NO se rescatan.
 5. Las ideas de otros bots están en la rama `referencias-bots` (`referencias/BOTS.md`). Respetá la licencia que cita el
    diseño: de los MIT se puede copiar citando; de los demás, solo la idea, escrita de nuevo.
-6. Los prompts de cada paso están en `docs/prompts/paso-01.md` a `paso-11.md`. Hacé **uno por vez, en orden**.
+6. Los prompts de cada paso están en `docs/prompts/paso-01.md` a `paso-11.md` (el 5b va entre el 5 y el 6). Hacé **uno por vez, en orden**.
 
 Reglas para todos los pasos:
 - Sin inyección: solo captura de pantalla y teclado/mouse. Juego a 800×600.

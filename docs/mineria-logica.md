@@ -67,9 +67,7 @@ en el minimapa.
 - **Sin nada para hacer**, el bot va al punto medio y espera ahí mirando el minimapa. Si en el camino aparece una veta
   permitida, va a ella.
 - **Al entrar a un canal**, primero va al punto medio, salvo que ya vea una Lágrima. Si no puede llegar, no deja de minar por eso.
-- La línea del acantilado (`escalera_cruce_y` = 872) solo se cruza por la escalera: `escalera_pie` (162, 886) y
-  `escalera_cabeza` (162, 860). Para subir se pasa primero por el **pie**: yendo directo a la cabeza, el bot viejo rodeaba el
-  acantilado y se trababa. Si ya está sobre la escalera, sigue derecho: volver al pie choca con la baranda.
+- El punto medio está en la sección de arriba: si el bot está abajo, sube por la escalera (sección 5, «Dos secciones»).
 - La decisión ya está en `core/minero.py`; caminar hasta ahí es del paso 6.
 
 ## 5. Movimiento y mapa transitable ("tipo aspiradora")
@@ -80,6 +78,14 @@ La navegación vieja llegaba bien y se destrababa de las estructuras: se reusa. 
 - **Se llena caminando** (idea de Auto-Maple): cada posición leída del minimapa marca su celda como transitable.
 - **Obstáculo aprendido** (idea de FFXIVSyraxiusBot): cuando la posición no cambia pese a caminar, la celda de adelante
   se marca bloqueada para siempre.
+- **Dos secciones, arriba y abajo** (Mateo, 12/12). El acantilado es **una línea que no se cruza**, no una zona ancha. La única
+  conexión es la escalera: pie (162, 886), cabeza (162, 860). Solo ahí se pasa de una sección a la otra.
+  - Una veta abajo, pegada al acantilado, no se intenta desde arriba: se baja por la escalera. La distancia para elegir veta
+    cuenta ese camino.
+  - La línea no es recta (Y ≈ 864 en el medio, ≈ 878 en los extremos): el lado sale de la línea, no de una Y fija.
+  - Para subir se pasa primero por el **pie**: yendo directo a la cabeza, el bot viejo rodeaba el acantilado y se trababa. Si ya
+    está sobre la escalera, sigue derecho: volver al pie choca con la baranda.
+  - Se hace en el paso 5b, antes de mover al personaje.
 - **A\*** sobre la grilla para ir a la veta; si no hay camino conocido, se usa la navegación vieja y se aprende de lo que pasa.
 - Se guarda en `mapas/<mapa>.npy` (o similar) y se recarga al iniciar.
 - **Inalcanzable** (idea de Xian55/WowClassicGrindBot, `StuckDetector`): se compara con la **mejor distancia lograda**
@@ -245,6 +251,7 @@ Objetivo: que nunca más tarde 5–10 min en llegar a una veta sin que el log di
 2. Esqueleto de `Minero` con topes de tiempo.
 3. PICAR/MINAR empezando al lado de una veta, con el chat por línea nueva y la recolección en paralelo.
 4. CONFIRMAR_INICIO.
+   - Después, y antes de caminar: dividir el templo en dos secciones (`docs/prompts/paso-05b.md`).
 5. IR + PICAR con abandono por tope (solo comunes).
 6. EVALUAR + vetas descartadas.
 7. REUBICAR con el anillo de puntos.

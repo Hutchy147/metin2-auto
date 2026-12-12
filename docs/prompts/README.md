@@ -9,6 +9,7 @@ Empezar por `00-general.md` (se pega en Claude Code). Después, en la misma term
 | paso-03 | 2. Esqueleto del Minero, más logs |
 | paso-04 | 3. Picar/minar con recolección en paralelo |
 | paso-05 | 4. Confirmar inicio |
+| paso-05b | Dividir el templo en dos secciones (arriba y abajo), antes de mover al personaje |
 | paso-06 | 5. Ir + abandono por tope, inalcanzable y destrabe |
 | paso-07 | 6. Evaluar + vetas descartadas |
 | paso-08 | 7. Reubicar |
