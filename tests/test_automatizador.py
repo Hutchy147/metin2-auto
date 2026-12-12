@@ -46,22 +46,6 @@ def test_pesca_esta_armada_y_corre_su_bucle_sin_atacar(bot, monkeypatch):
     assert llamado == ["Pesca"]
 
 
-@pytest.mark.parametrize("modo,esperado", [("mapear", "mapeo"), ("explorar", "explorar"), ("radar", "radar")])
-def test_minar_corre_su_bucle_y_no_ataca_ni_manda_teclas(bot, monkeypatch, modo, esperado):
-    llamadas = []
-    real = auto.load_config
-    monkeypatch.setattr(auto, "load_config", lambda: {**real(), "minar_modo": modo})
-    for nombre, marca in (("_mapeo_loop", "mapeo"), ("_explorar_loop", "explorar"), ("_radar_loop", "radar")):
-        monkeypatch.setattr(bot, nombre, lambda run, m=marca: llamadas.append(m))
-    monkeypatch.setattr(bot, "_attack_loop", lambda run: llamadas.append("ataque"))
-    monkeypatch.setattr(bot, "_start_actions", lambda run: llamadas.append("acciones"))
-    bot.toggle("minar")
-    time.sleep(0.2)
-    assert auto.MODES["minar"].listo and auto.MODES["minar"].radar
-    assert llamadas == [esperado]
-    bot.stop()
-
-
 def test_apagar_y_prender_rapido_no_revive_timers_viejos(bot, monkeypatch):
     acciones = []
     monkeypatch.setattr(bot, "_do", lambda run, action: acciones.append((run, action)))
@@ -81,7 +65,7 @@ def test_cada_modo_tiene_su_tecla_y_no_se_pisan():
     assert auto.STOP_HOTKEY not in teclas
     assert auto.SAMPLE_HOTKEY not in teclas + [auto.STOP_HOTKEY]
     assert all(m.desc for m in auto.MODES.values()), "el HUD muestra la descripción de cada modo"
-    assert auto.HOTKEYS == {"8": "exp", "7": "minar", "9": "pesca"}
+    assert auto.HOTKEYS == {"8": "exp", "9": "pesca"}
 
 
 def test_a_pie_enciende_el_autocaza_al_arrancar_y_despues_sigue_con_las_teclas(monkeypatch):

@@ -134,9 +134,9 @@ def test_parar_anota_suelta_y_frena(monkeypatch, tmp_path):
     monkeypatch.setattr(auto.keyboard, "release", lambda k: None)
     monkeypatch.setattr(auto.keyboard, "press", lambda k: None)
     bot = auto.Bot(send_keys=False)
-    bot._run = auto.Run(auto.MODES["minar"], "minar")
+    bot._run = auto.Run(auto.MODES["pesca"], "pesca")
     auto.key_down("w")
     bot.parar("prueba")
-    assert anotadas == [("prueba", "Minar")]
+    assert anotadas == [("prueba", "Pesca")]
     assert bot.active is None
     assert auto.apretadas() == set()
