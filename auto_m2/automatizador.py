@@ -63,10 +63,11 @@ class Mode:
 MODES = {
     "exp": Mode(
         "Autocaza", "8",
-        "Enciende el auto caza (K) · Z sin parar · F4 según la vida · 3 cada 15 s · F3 y 1 cada 60 s · 2 cada 113 s",
+        "Enciende el auto caza (K) · Z sin parar · F4 según la vida · 4 cada 12 s · 3 cada 15 s · F3 cada 60 s · 1 cada 62 s · 2 cada 113 s · F2 cada 30 min",
         zps=(2, 3, 4), jitter=(0.7, 1.3),
         on_start=[("autocaza", "k"), ("tecla", "1"), ("espera", 2), ("tecla", "2")],
-        timers=[(60, ("tecla", "1")), (113, ("tecla", "2")), (2, ("tecla", "f4")), (60, ("tecla", "f3")), (15, ("tecla", "3"))],
+        timers=[(62, ("tecla", "1")), (113, ("tecla", "2")), (2, ("tecla", "f4")), (60, ("tecla", "f3")), (15, ("tecla", "3")),
+                (12, ("tecla", "4")), (1800, ("tecla", "f2"))],
     ),
     "pesca": Mode("Pesca", "9", "Cebo (clic der.) → ESPACIO → 3 toques al pez cuando el círculo se pone rosado, en bucle",
                   zps=(1,), jitter=(1.0, 1.0), pesca=True),
