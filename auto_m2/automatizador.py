@@ -384,6 +384,7 @@ class Bot:
         cfg = load_config().get("mineria", {})
         cfg = cfg if isinstance(cfg, dict) else {}
         base = Config()
+        cfg = {"ritmo": True, **cfg}                      # `"ritmo": false` en config.json lo apaga
         conf = Config(**{c.name: type(getattr(base, c.name))(cfg[c.name]) for c in fields(Config) if c.name in cfg})
         cap, rev = self.vigia.capture, self.vigia.reviver()
         pausado = [0.0]                                   # s sin foco: no cuentan para los topes

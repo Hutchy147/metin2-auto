@@ -73,7 +73,10 @@ def _con_gente(j, *gente, roca=(400, 210)):
     del_bot = m.Minero
     j.ver = lambda: np.zeros((600, 800, 3), np.uint8)
     j._roca = roca
-    j._buscar_roca = lambda f: j._roca
+    def busca(f):
+        j._roca = j._roca or roca
+        return j._roca
+    j._buscar_roca = busca
     j._hay_lugar = lambda f: del_bot._hay_lugar(j, f)
     j._ir_a_otro_lugar = lambda f: del_bot._ir_a_otro_lugar(j, f)
     j._contar_gente = lambda f: j._vecinos

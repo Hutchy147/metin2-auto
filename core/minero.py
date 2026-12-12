@@ -22,10 +22,12 @@ import numpy as np
 
 from core import canal, cartel, chat, lugar, posicion, vetas, vista
 from core.caminante import seccion
+from core.ritmo import Ritmo
 from core.radar import CENTRO, CURSOR_CASA, UNIDADES_POR_PX, _plano, a_mundo, puntos_verdes, valor_de
 
 BUSCAR, IR, EVALUAR, PICAR = "buscar", "ir", "evaluar", "picar"
 CONFIRMAR_INICIO, REUBICAR, MINAR = "confirmar_inicio", "reubicar", "minar"
+PX_POR_S = 180                                   # camina unas 7 u/s, a 31 px por unidad, con margen
 PICANDO = (PICAR, CONFIRMAR_INICIO, MINAR)       # estados donde un mensaje del chat habla de esta veta
 
 # lo que puede decir `_medir_inicio` (7.1)
@@ -54,6 +56,8 @@ class Config:
     punto_base: Tuple[int, int] = (161, 849)       # el punto medio: desde acá se ve todo el terreno y cualquier veta nueva
     tolerancia_base: float = 3.0
     reposo: Tuple[int, int] = (400, 330)           # dónde espera el mouse en el punto medio: sobre la flecha, el cartel tapa vetas
+    max_sin_roca: int = 3              # veces seguidas sin ver la roca para creer que se fue, si el minimapa no la mostraba
+    radio_pegada: int = 260            # px alrededor del personaje donde se buscan las vetas que tapa la flecha del minimapa (8 u)
     releer_posicion: float = 20.0      # s entre lecturas de la posición mientras espera quieto
     sin_posicion: float = 10.0         # s sin poder leer la posición antes de avisar (sin ella no se mueve)
     reintentar_medio: float = 30.0     # s antes de volver a intentar el punto medio si no se pudo llegar
@@ -91,6 +95,11 @@ class Config:
     sin_resultado: float = 60.0        # s picando sin «satisfactoria», «falló» ni puntos: se busca la causa
     lejos_de_veta: float = 12.0        # unidades: más lejos que esto no se puede estar picando (a medir en el paso 4)
     contexto: float = 3.0              # s de clics y teclas que se guardan con «Minería finalizada»
+    # ritmo de la sesión (`core/ritmo.py`)
+    ritmo: bool = False                # True: reacciona con tiempos variables, no repite el píxel del clic y descansa. El bot lo prende
+    turno: float = 5400.0              # s de trabajo de corrido (±20 %) antes de un descanso; 0 = sin descansos
+    descanso_min: float = 300.0        # s; una Lágrima lo corta
+    descanso_max: float = 720.0
     # 7.3 recoger es solo apretar Z mientras mina, como el autocaza
     z_cada: float = 0.4                # s entre Z (±30 %)
     tecla_z: str = "z"
@@ -120,6 +129,7 @@ class Veta:
     lecturas: int = 0                  # veces que se pasó el mouse por su punto sin leer el nombre
     releer: float = float("-inf")      # desde cuándo se puede volver a probar
     otra_seccion: bool = False         # ya se anotó que queda del otro lado del acantilado
+    en_pantalla: Optional[Tuple[int, int]] = None      # dónde se vio la roca, si el minimapa no la muestra: la tapa la flecha
     sin_lugar: bool = False            # ya se anotó que no hay dónde pararse: adentro de un carrusel
 
     @property
@@ -188,9 +198,14 @@ class Minero:
         self.terminado: Optional[str] = None       # por qué terminó
         self.pegan, self.aviso, self.rng = pegan, aviso, rng
         self._pegaban = False
+        self.ritmo = Ritmo(rng, turno=self.cfg.turno, descanso=(self.cfg.descanso_min, self.cfg.descanso_max)) if self.cfg.ritmo else None
+        self._sigue_en = float("-inf")                     # hasta cuándo espera antes del próximo clic
+        self._piensa: Tuple[str, float] = ("", 0.0)        # la veta que va a elegir y desde cuándo
+        self._descansa = False
         self._roca: Optional[Tuple[int, int]] = None           # dónde estaba la roca en el último clic
         self._pos_leida: Tuple[float, Optional[Tuple[int, int]]] = (float("-inf"), None)
         self._proxima_z = float("-inf")
+        self._bultos = vetas.BultosQuietos()       # rocas que se ven en la pantalla, esperando en el punto medio
         self._gris = None                          # cuadro anterior, en gris
         self._muestras: deque = deque(maxlen=100)  # (reloj, cambio en la caja del personaje, cambio en el fondo)
         self._se_movio = float("-inf")             # última vez que se lo vio caminar
@@ -258,6 +273,7 @@ class Minero:
         self._lado = 0                                     # desde qué lado se intenta llegar (cuartos de vuelta)
         self._clics_sin_golpe = 0
         self._vecinos: Optional[int] = None                # cuántos pican pegados a ella
+        self._sin_roca = 0                                 # veces seguidas que no se encontró la roca
         self._hay_hueco = False                            # se vio un lugar libre: con eso no importa cuántos sean
         self._probados: Dict[int, float] = {}              # punto del anillo que no sirvió -> hasta cuándo
         self._hubo_resultado()
@@ -300,6 +316,8 @@ class Minero:
         f = self._mirar()
         if self._interrumpido(f) or self._regla_de_veta() or self.terminado:
             return
+        if self.ritmo and self.veta is not None:
+            self.ritmo.trabaja(self.reloj())
         getattr(self, f"_en_{self.estado}")(f)
         self._juntar()
 
@@ -407,6 +425,8 @@ class Minero:
         if self.estado not in PICANDO:
             return
         if resultado == "fin_de_intento":
+            if self.ritmo:
+                self._sigue_en = ahora + self.ritmo.entre_intentos()
             self._entrar(PICAR, resultado)
         elif clase == chat.FINALIZADA:
             self._cortes += 1
@@ -470,11 +490,15 @@ class Minero:
             elif v.ausente_desde is None:
                 v.ausente_desde = ahora
             elif ahora - v.ausente_desde >= self.cfg.veta_ausente:
-                self.vetas.remove(v)
-                self._descartadas.pop(v.id, None)
-                self._anotar("veta_desaparece", veta=v)
-                self._cerrar_veta(v, "desaparecio" if v.ausente_desde - v.visto < 2.0 else "no_estaba_al_volver")
+                self._desaparecio(v, "desaparecio" if v.ausente_desde - v.visto < 2.0 else "no_estaba_al_volver")
         self._pos_previa = self.posicion
+
+    def _desaparecio(self, v: Veta, fin: str = "desaparecio") -> None:
+        if v in self.vetas:
+            self.vetas.remove(v)
+        self._descartadas.pop(v.id, None)
+        self._anotar("veta_desaparece", veta=v)
+        self._cerrar_veta(v, fin)
 
     def _cerrar_veta(self, v: Veta, fin: str) -> None:
         ahora = self.reloj()
@@ -487,6 +511,8 @@ class Minero:
         ahora = self.reloj()
         sirven = [v for v in self.vetas if v.ausente_desde is None and not v.agotada and self._prioridad(v.tipo) > 0
                   and self._descartadas.get(v.id, 0.0) <= ahora and self._de_este_lado(v) and self._hay_parada(v)]
+        if self.ritmo and self.ritmo.descansando(ahora):   # descansando solo se levanta por una Lágrima
+            sirven = [v for v in sirven if v.lagrima]
         if not sirven:
             return None
         mejor = max(self._prioridad(v.tipo) for v in sirven)
@@ -527,15 +553,44 @@ class Minero:
     def _en_buscar(self, f) -> None:
         if self._leer_nombres():
             return                                         # primero saber qué hay
+        self._ver_descanso()
         v = self._elegir()
         if v is not None and (v.lagrima or not self._primero_al_medio):
+            if not self._reacciono(v):
+                return
             self._nueva_veta(v)
             self._primero_al_medio, self._en_medio = False, None
             self._elegida_en, self._quieto = self.reloj(), False
+            self._roca = v.en_pantalla                     # ya se sabe dónde está la roca
+            self._bultos.olvidar()
             self._mouse_a_casa()
             self._entrar(IR, "elegida")
             return
         self._al_punto_medio(f)
+
+    def _ver_descanso(self) -> None:
+        if self.ritmo is None:
+            return
+        ahora = self.reloj()
+        if self.ritmo.toca_descanso(ahora):
+            self._descansa = True
+            self._anotar("descanso", resultado="empieza", mensaje=f"min={(self.ritmo.hasta - ahora) / 60:.0f}")
+        elif self._descansa and not self.ritmo.descansando(ahora):
+            self._descansa = False
+            self._anotar("descanso", resultado="termina")
+
+    def _reacciono(self, v: Veta) -> bool:
+        """Nadie sale corriendo en el mismo instante en que aparece la veta."""
+        if self.ritmo is None:
+            return True
+        ahora = self.reloj()
+        if self._piensa[0] != v.id:
+            self._piensa = (v.id, ahora + self.ritmo.reaccion())
+        if ahora < self._piensa[1]:
+            return False
+        self._piensa = ("", 0.0)
+        self.ritmo.cortar()
+        return True
 
     # -- nombres de las vetas (4) ---------------------------------------------------------
     def _sin_nombre(self) -> List[Veta]:
@@ -577,6 +632,7 @@ class Minero:
     def _viajar(self, destino: Tuple[float, float], tolerancia: float) -> str:
         """Camina hasta `destino` sin dejar de mirar. Devuelve cómo terminó el viaje, o por qué lo cortó."""
         self._quieto, self._corte_viaje, self._viaje_de = False, None, self.veta
+        self._bultos.olvidar()
         t0, cam = self.reloj(), self.caminante
         self._mouse_a_casa()
         self.dormir(self.cfg.espera_cartel)
@@ -671,6 +727,31 @@ class Minero:
             self._mouse_a_casa()
         else:
             self.seguir(*self.cfg.reposo)
+            self._buscar_pegada()
+
+    def _buscar_pegada(self) -> None:
+        """Una veta a menos de 6 u queda tapada por la flecha del minimapa (Mateo, 12/12), pero la roca se ve en la pantalla: se pasa el
+        mouse por los bultos quietos y el cartel dice si es una veta."""
+        ahora = self.reloj()
+        p = self._bultos.mirar(self.frame, ahora, self.cfg.radio_pegada) if isinstance(self.frame, np.ndarray) else None
+        for v in [v for v in self.vetas if v.en_pantalla and self._bultos.sigue(v.en_pantalla) is False]:
+            self._desaparecio(v)                           # el minimapa no lo puede decir: cuenta como vista mientras la flecha la tape
+        if p is None:
+            return
+        self.seguir(*p)
+        self.dormir(self.cfg.espera_cartel)
+        nombre = vetas.leer_nombre(self.ver(), p)
+        self.seguir(*self.cfg.reposo)
+        self._bultos.revisado(p, ahora)
+        if not nombre or not nombre.startswith("Veta"):
+            return
+        x, y = self.posicion
+        v = min(self.vetas, key=lambda o: math.hypot(o.x - x, o.y - y), default=None)
+        if v is None or v.agotada or math.hypot(v.x - x, v.y - y) > self.cfg.misma_veta:
+            v = Veta(f"{self.mapa}_{x}_{y}", x, y, nombre, ahora, ahora, vio_nacer=True)      # a 1 a 8 u de acá: el clic hace el resto
+            self.vetas.append(v)
+        v.tipo, v.visto, v.ausente_desde, v.en_pantalla = nombre, ahora, None, p
+        self._anotar("veta_pegada", veta=v, mensaje=f"px={p[0]},{p[1]}")
 
     def _en_ir(self, f) -> None:
         v = self.veta
@@ -708,10 +789,13 @@ class Minero:
             self._entrar(PICAR)
 
     def _en_picar(self, f) -> None:
+        if self.reloj() < self._sigue_en:
+            self._desde = self.reloj()                     # el tope de buscar la roca empieza después
+            return
         roca = self._buscar_roca(f)
         if roca is not None:
-            self.clic(*roca)
-            self._ultimo_clic = self.reloj()
+            self.clic(*(self.ritmo.clic(roca) if self.ritmo else roca))
+            self._ultimo_clic, self._sin_roca = self.reloj(), 0
             if self.caminante is not None:
                 self.caminante.olvidar_rumbo()             # el clic lo hace girar
             self._gris = None
@@ -720,6 +804,11 @@ class Minero:
             self._entrar(CONFIRMAR_INICIO, "clic")
         elif self.reloj() - self._desde >= self.cfg.sin_roca:
             self.caso("sin_roca", f, veta=self.veta.id if self.veta else "")
+            self._sin_roca += 1
+            if self.veta and self.veta.en_pantalla and self._sin_roca >= self.cfg.max_sin_roca:
+                self._desaparecio(self.veta)               # solo se la conocía por la pantalla
+                self._dejar("desaparecio")
+                return
             self._entrar(REUBICAR, "sin_roca")
 
     def _en_confirmar_inicio(self, f) -> None:
@@ -982,13 +1071,16 @@ class Minero:
             fuera.add(k)
         self._probados[k] = ahora + self.cfg.olvidar_lugar
         self._anotar("reubica", resultado=f"{desde}->{k}", mensaje=f"vecinos={self._vecinos} clics={len(ruta)}")
+        previo = (0, 0)
         dx = dy = 0                                        # la cámara lo sigue: cada clic corre lo que falta
         for i, (x, y) in enumerate(ruta):
             if self.parado() or self.interrupcion():
                 return None
             self.clic(x - dx, y - dy)
             dx, dy = x - vista.YO[0], y - vista.YO[1]
-            self.dormir(self.cfg.tras_moverse if i == len(ruta) - 1 else self.cfg.paso_rodeo)
+            tramo = math.hypot(dx - previo[0], dy - previo[1]) / PX_POR_S
+            previo = (dx, dy)
+            self.dormir(self.cfg.tras_moverse if i == len(ruta) - 1 else max(self.cfg.paso_rodeo, tramo))
         self._roca = (self._roca[0] - dx, self._roca[1] - dy)          # PICAR la confirma con el cartel
         if self.caminante is not None:
             self.caminante.olvidar_rumbo()

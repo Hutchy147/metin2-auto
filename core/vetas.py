@@ -158,6 +158,49 @@ def candidatas_roca(frame: np.ndarray, centro: Tuple[int, int] = vista.YO, radio
     return (color + resto)[:max_n]
 
 
+class BultosQuietos:
+    """Los bultos con tamaño de roca que llevan un rato sin moverse ni cambiar, para pasarles el mouse una vez. Un mob respira o camina;
+    una roca no. Solo sirve con el personaje y la cámara quietos: si se mueven, `olvidar`."""
+    CADA, QUIETO, OLVIDO = 0.5, 3.0, 300.0                 # s: entre miradas, sin cambiar para creer que es una roca, y hasta volver a mirarlo
+    LADO, CAMBIO = 12, 0.10                                # medio lado del parche que se compara, y cuánto puede cambiar
+
+    def __init__(self) -> None:
+        self.olvidar()
+
+    def olvidar(self) -> None:
+        self._vistos: List[dict] = []
+        self._miro = float("-inf")
+
+    def _parche(self, gris: np.ndarray, p: Tuple[int, int]) -> np.ndarray:
+        return gris[p[1] - self.LADO:p[1] + self.LADO, p[0] - self.LADO:p[0] + self.LADO]
+
+    def mirar(self, frame: np.ndarray, ahora: float, radio: int) -> Optional[Tuple[int, int]]:
+        """El bulto quieto más cercano que falta revisar, o None."""
+        if frame is None or frame.ndim != 3 or ahora - self._miro < self.CADA:
+            return None
+        self._miro, gris = ahora, cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        siguen = []
+        for b in self._vistos:                             # se compara el lugar, no el bulto: con alguien al lado el bulto cambia de forma
+            parche = self._parche(gris, b["punto"])
+            if float((cv2.absdiff(parche, b["parche"]) > 18).mean()) <= self.CAMBIO:
+                siguen.append(b)
+        self._vistos = siguen
+        for p in candidatas_roca(frame, radio=radio, max_n=10):
+            parche = self._parche(gris, p)
+            if parche.shape == (2 * self.LADO, 2 * self.LADO) and all(math.hypot(p[0] - b["punto"][0], p[1] - b["punto"][1]) > 20 for b in self._vistos):
+                self._vistos.append({"punto": p, "parche": parche.copy(), "desde": ahora, "revisado": float("-inf")})
+        listos = [b for b in self._vistos if ahora - b["desde"] >= self.QUIETO and ahora - b["revisado"] >= self.OLVIDO]
+        return min((b["punto"] for b in listos), key=lambda p: math.hypot(p[0] - vista.YO[0], p[1] - vista.YO[1]), default=None)
+
+    def revisado(self, punto: Tuple[int, int], ahora: float) -> None:
+        for b in self._vistos:
+            if b["punto"] == punto:
+                b["revisado"] = ahora
+
+    def sigue(self, punto: Tuple[int, int]) -> bool:
+        return any(b["punto"] == punto for b in self._vistos)
+
+
 def buscar_roca_cerca(frame: np.ndarray, previsto: Tuple[int, int], radio: int = 100) -> Optional[Tuple[int, int]]:
     """La roca cerca de donde debería estar, más permisiva que `buscar_roca`: varios umbrales de brillo (la roca sobre
     piedra o con otra luz es más clara y se parte o se pega a un mob) y proporciones más flojas. Se queda con el
