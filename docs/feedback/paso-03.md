@@ -100,4 +100,4 @@ Salvo el canal, nada se probó contra el juego. Los tiempos son los del diseño;
    `canal CHn` una vez por cambio, con el número correcto. Lo demás se prueba desde el paso 4.
 
 ## Probado por Mateo en el juego
-_(Pendiente: el canal.)_
+12/12: entró a CH4, CH5 y CH6, y `ver_chat` leyó los tres bien. Con eso validó el paso.
