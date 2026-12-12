@@ -9,7 +9,8 @@ qué quedó sin comprobar y qué hay que decidir.
 | [paso-00.md](paso-00.md) | Lectura del diseño y choques con el código | Con decisiones pendientes |
 | [paso-01.md](paso-01.md) | Rescatar detectores, mapa y navegación | Hecho; falta la validación de Mateo |
 | [notas-para-paso-02.md](notas-para-paso-02.md) | Revisión de los pasos 0 y 1, para el paso 2 | Leer antes del paso 2 |
-| [paso-02.md](paso-02.md) | Chat: clasificar solo la línea nueva | Hecho y probado en el juego |
+| [paso-02.md](paso-02.md) | Chat: clasificar solo la línea nueva | Hecho, probado en el juego y validado por Mateo |
 | [notas-para-paso-03.md](notas-para-paso-03.md) | Revisión del paso 2, para el paso 3 | Leer antes del paso 3 |
+| [paso-03.md](paso-03.md) | Esqueleto del Minero y logs | Hecho; falta la validación de Mateo |
 | [notas-para-paso-04.md](notas-para-paso-04.md) | Recoger pasa a ser solo spam de Z | Leer antes del paso 4 |
 | [pendientes-finales.md](pendientes-finales.md) | Para el final: limpiar historial y chiste del README | Esperando al final |

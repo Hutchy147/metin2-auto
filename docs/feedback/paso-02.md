@@ -102,5 +102,5 @@ Mateo contó lo que hizo sin horas; el visor no registra teclas ni clics. La cor
 - Que no se haya perdido ninguna línea: no hay video para contrastar.
 
 **Para el paso 3:** mientras se pica, no hacer clics de más. El diseño no cambia: `finalizada` vuelve a picar y guarda los 3 s
-anteriores. El Z se puede apretar mientras pica, como pide la recolección en paralelo (7.3). En el diseño 7.2 sigue escrita la
-sospecha «un clic o un Z»: propongo dejar solo el clic.
+anteriores. El Z se puede apretar mientras pica, como pide la recolección en paralelo (7.3). El diseño 7.2 ya dice que la
+causa es el clic (cambiado en el paso 3, a pedido de Mateo).
