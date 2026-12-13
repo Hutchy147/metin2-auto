@@ -223,7 +223,7 @@ class Vigia:
         # La EXP (y con ella el ancla de la interfaz) cuesta ~0,5 s: se lee cada `exp_seg`.
         # La vida cuesta casi nada y se lee en cada ciclo, así el vigía puede ir rápido.
         exp = None
-        if not tapada and ahora - self._exp_t >= float(self.cfg.get("exp_seg", 1.5)):
+        if not tapada and (self.cambiando_canal or ahora - self._exp_t >= float(self.cfg.get("exp_seg", 1.5))):     # en los menús no hay barra de vida
             from core.scale import read_exp  # recién acá: carga OpenCV
             leido = read_exp(frame)
             self._exp_t, self._ancla = ahora, leido is not None

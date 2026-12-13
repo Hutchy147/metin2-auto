@@ -138,3 +138,65 @@ def test_si_no_sale_del_mundo_lo_dice(golpes, dice):
 
 def test_reconoce_el_canal_lleno():
     assert cc.pantalla(IM["lleno"], "lleno") >= cc.UMBRAL and all(cc.pantalla(IM[n], "lleno") < cc.UMBRAL for n in ("servidores", "personajes", "menu"))
+
+
+# -- canal lleno (Mateo, 12/12): se saltea esa vuelta y en la siguiente se prueba de nuevo ---------------
+
+def test_el_canal_1_lleno_se_prueba_una_vez_por_vuelta(monkeypatch):
+    c = Canales(monkeypatch, {1: [(200, 849, LAGRIMA)], 2: [(200, 849, EBANO)]}, canal=5, falla=(1,))
+    c.j.hasta(lambda: c.j.m.estado == MINAR, tope=600)
+    assert c.viajes == [6, 1, 2, 3, 4, 2] and c.j.m.veta.tipo == EBANO       # una sola vez el 1, y mina lo mejor del resto
+    c.corre(3)
+    c.falla.clear()                                                       # se hizo lugar
+    c.termina()
+    c.j.hasta(lambda: c.j.m.estado == MINAR and c.j.m.veta.lagrima, tope=600)
+    assert c.viajes[6:] == [3, 4, 5, 6, 1]
+
+
+def test_sin_nada_y_el_1_lleno_espera_donde_esta(monkeypatch):
+    c = Canales(monkeypatch, {}, canal=4, falla=(1,))
+    c.corre(600)
+    assert c.viajes == [5, 6, 1, 2, 3] and c.j.m.recorrido.fase == ESPERAR and not c.j.m.terminado
+
+
+def test_si_se_llena_el_canal_del_que_salio_entra_a_otro(monkeypatch):
+    c = Canales(monkeypatch, {}, canal=2, falla=(1,))
+    c.j.hasta(lambda: c.viajes and c.viajes[-1] == 6, tope=400)            # queda en el 6; el único que falta es el 1
+    c.falla.add(6)
+    c.corre(400)
+    assert not c.j.m.terminado and c.canal in (2, 3, 4, 5) and c.j.m.canal == c.canal
+
+
+def _juego_lleno(llenos, pierde=0):
+    """Como `_juego`, desde «Elegir Servidor», con canales llenos. El aviso es modal: tapado, los otros clics no hacen nada."""
+    e, t = {"p": "servidores", "fila": None, "pierde": pierde}, [0.0]
+
+    def clic(x, y):
+        if e["p"] == "lleno":
+            if (x, y) == cc.ACEPTAR_LLENO:
+                if e["pierde"]:
+                    e["pierde"] -= 1
+                else:
+                    e["p"] = "servidores"
+        elif (x, y) == cc.OK:
+            e["p"] = "lleno" if e["fila"] in llenos else "personajes"
+        elif (x, y) == cc.JUGAR and e["p"] == "personajes":
+            e["p"] = "mundo_con_menu"
+        elif x == 500:
+            e["fila"] = (y - 178) // 17 + 1
+
+    def ver():
+        if e["p"] != "lleno":
+            return IM[e["p"]]
+        f = IM["servidores"].copy()                                       # el aviso va encima de la lista
+        x0, y0, x1, y1 = 255, 255, 525, 350
+        f[y0:y1, x0:x1] = IM["lleno"][y0:y1, x0:x1]
+        return f
+    return e, cc.Cambiador(ver, clic, lambda k: None, lambda s: None, lambda s: t.__setitem__(0, t[0] + s), lambda: t[0])
+
+
+@pytest.mark.parametrize("pierde", [0, 1, 2])
+def test_canal_lleno_cierra_el_aviso_y_entra_al_siguiente(pierde):
+    e, c = _juego_lleno({1}, pierde)
+    assert not c.cambiar(1) and c.lleno and e["p"] == "servidores"
+    assert c.cambiar(2) and not c.lleno and e["fila"] == 2

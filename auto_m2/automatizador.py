@@ -461,7 +461,7 @@ class Bot:
             self.stop()
 
     def _cambiar_canal(self, n: int, ver, listo, run: Run):
-        """Esc → Salir → CHn → OK → Jugar (core/cambio_canal.py). El canal al que entró, "golpes" o None."""
+        """Esc → Salir → CHn → OK → Jugar (core/cambio_canal.py). El canal al que entró, "golpes", "lleno" o None."""
         import ctypes
         from auto_m2.mouse import mover
         from core.cambio_canal import Cambiador, pantalla
@@ -495,6 +495,8 @@ class Bot:
                           golpeado=self.golpes.bajo_ataque)
             if c.cambiar(n):
                 return leer_canal(ver()) or n              # manda lo que dice el cartel
+            if c.lleno:
+                return "lleno"
             if not run.stop.is_set() and self._diario_actual is not None:
                 f = ver()
                 self._diario_actual.caso("canal_fallo", f, canal=n, razon=c.motivo,

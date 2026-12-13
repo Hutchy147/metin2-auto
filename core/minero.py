@@ -33,6 +33,7 @@ PICANDO = (PICAR, CONFIRMAR_INICIO, MINAR)       # estados donde un mensaje del 
 
 # lo que puede decir `_medir_inicio` (7.1)
 GOLPEA, SE_ACERCA, SIN_GOLPE, LEJOS = "golpea", "se_acerca", "sin_golpe", "lejos"
+TRABADO = "trabado"                              # corre contra alguien sin llegar a la roca
 
 # por qué una veta no da resultado (6, regla de veta)
 QUEDO_LEJOS, NUNCA_EMPEZO, CORTADA, SIN_CAUSA = "quedo_lejos", "nunca_empezo", "cortada", "sin_causa"
@@ -74,6 +75,11 @@ class Config:
     olvidar_lugar: float = 30.0        # s que un lugar que no sirvió no se vuelve a probar
     tras_moverse: float = 1.5          # s entre el clic en el punto libre y el clic en la roca
     espera_senal: float = 4.0          # s esperando señal en un punto antes de probar otro
+    recordar_ocupado: float = 8.0      # s que un lugar visto ocupado sigue contando: el vecino puede quedarse quieto un momento
+    alcance_px: float = 57.0           # px de la roca elegida: más lejos no la pica. Medido: picando 49 a 52, trabado contra alguien 74 a 75
+    pasitos: int = 3                   # pasos cortos para un costado antes de probar el otro
+    max_pasitos: int = 9
+    tras_pasito: float = 0.5           # s entre el paso al costado y el clic en la roca
     releer_sin_lugar: float = 2.0      # s entre lecturas si no hay ningún punto libre
     sin_roca: float = 3.0              # s en PICAR sin encontrar la roca antes de reubicarse
     # 6. regla de veta
@@ -206,7 +212,7 @@ class Minero:
         self.pegan, self.aviso, self.rng = pegan, aviso, rng
         self._pegaban = False
         self.ritmo = Ritmo(rng, turno=self.cfg.turno, descanso=(self.cfg.descanso_min, self.cfg.descanso_max)) if self.cfg.ritmo else None
-        self.cambiar = cambiar                     # (canal) -> el canal al que entró, "golpes" si lo cortaron, o None si falló
+        self.cambiar = cambiar                     # (canal) -> el canal al que entró, "golpes" si lo cortaron, "lleno", o None si falló
         self.recorrido = Recorrido() if self.cfg.cambia_canal and cambiar is not None and caminante is not None else None
         self._mira_desde: Optional[float] = None   # desde cuándo está en el punto medio con todo leído
         self._canal_no_antes = float("-inf")
@@ -289,6 +295,9 @@ class Minero:
         self._roca_vista = False                           # `_roca` se confirmó con el cartel desde donde está parado ahora
         self._hay_hueco = False                            # se vio un lugar libre: con eso no importa cuántos sean
         self._probados: Dict[int, float] = {}              # punto del anillo que no sirvió -> hasta cuándo
+        self._ocupados: Dict[int, float] = {}              # punto del anillo donde se vio a alguien -> hasta cuándo se lo recuerda
+        self._trabado, self._trabado_desde = False, None
+        self._pasitos, self._costado = 0, 1                # pasos cortos que lleva, y para qué lado
         self._hubo_resultado()
         self._releer = float("-inf")
 
@@ -623,6 +632,7 @@ class Minero:
             self._ir_al_canal(destino)
 
     def _ir_al_canal(self, destino: int) -> None:
+        no_entro: List[int] = []                           # en este viaje
         for _ in range(2 * len(self.recorrido.canales)):
             t0 = self.reloj()
             r = self.cambiar(destino)
@@ -642,7 +652,14 @@ class Minero:
                 self._bultos.olvidar()
                 self.caminante.olvidar_rumbo()
                 return
-            destino = self.recorrido.fallo(self.canal, destino, self.reloj()) or self.canal        # quedó en los menús: a algún canal hay que entrar
+            # quedó en los menús: a algún canal hay que entrar. Si el suyo también se llenó, a cualquiera que todavía no haya probado
+            no_entro.append(destino)
+            destino = self.recorrido.fallo(self.canal, destino, self.reloj()) or self.canal
+            if destino in no_entro:
+                libres = [c for c in self.recorrido.canales if c not in no_entro]
+                if not libres:                             # probó los seis: otra pasada
+                    no_entro, libres = [], list(self.recorrido.canales)
+                destino = libres[0]
         self._avisar("no_pude_cambiar_de_canal")
         self.terminado = "no_pude_cambiar_de_canal"
 
@@ -915,7 +932,13 @@ class Minero:
         lleva, medida = self.reloj() - self._desde, self._medir_inicio(f)
         if medida == GOLPEA:
             self._anotar_medida(medida)
+            self._pasitos = 0
             self._entrar(MINAR, medida)
+            return
+        if medida == TRABADO:
+            self._anotar_medida(medida)
+            self._trabado = True
+            self._entrar(REUBICAR, medida)
             return
         if lleva < (self.cfg.confirmar_acercandose if medida == SE_ACERCA else self.cfg.confirmar):
             return
@@ -936,12 +959,28 @@ class Minero:
     def _en_reubicar(self, f) -> None:
         if self.reloj() - self._releer < self.cfg.releer_sin_lugar:
             return
+        if self._trabado:
+            self._trabado = False
+            if self._hacerse_a_un_lado(f):
+                if self._sin_picar_desde is not None:
+                    self._sin_picar_desde = self.reloj()   # está buscando por dónde entrar: tiene su propio tope
+                self._entrar(PICAR, TRABADO)
+                return
         if self._ir_a_otro_lugar(f) is False:
             self._releer = self.reloj()
         else:
             self._entrar(PICAR)
 
     def _en_minar(self, f) -> None:
+        if self._golpe() is None or not self._sin_alcance(f):
+            self._trabado_desde = None
+        elif self._trabado_desde is None:
+            self._trabado_desde = self.reloj()
+        elif self.reloj() - self._trabado_desde >= 2.0:    # no está picando: corre en el lugar
+            self._anotar_medida(TRABADO)
+            self._trabado, self._trabado_desde = True, None
+            self._entrar(REUBICAR, TRABADO)
+            return
         lleva = self.reloj() - self._sin_resultado_desde
         if lleva < self.cfg.sin_resultado:
             return
@@ -1059,7 +1098,12 @@ class Minero:
         mapa = lugar.movimiento(cuadros)
         if mapa is None:
             return None
-        puntos = lugar.anillo(mapa, self._roca)
+        puntos, ahora = lugar.anillo(mapa, self._roca), self.reloj()
+        for l in puntos:
+            if l.ocupado:
+                self._ocupados[l.k] = ahora + self.cfg.recordar_ocupado
+            elif not l.mio and self._ocupados.get(l.k, 0.0) > ahora:
+                l.ocupado = True
         self._vecinos = self.gente = lugar.vecinos(puntos)
         self._hay_hueco = lugar.elegir(puntos, lugar.mi_k(self._roca)) is not None
         return mapa, puntos
@@ -1136,7 +1180,7 @@ class Minero:
         return sum(sirven) / len(sirven)
 
     def _medir_inicio(self, f) -> Optional[str]:
-        """GOLPEA, SE_ACERCA, SIN_GOLPE o LEJOS; None = no se sabe (7.1). Primero si camina, porque caminar también mueve la
+        """GOLPEA, SE_ACERCA, SIN_GOLPE, LEJOS o TRABADO; None = no se sabe (7.1). Primero si camina, porque caminar también mueve la
         caja del personaje y pasaría por golpe."""
         d, golpe = self.distancia(self.veta), self._golpe()
         if self._se_movio > self._ultimo_clic and (golpe is None or self.reloj() - self._se_movio < self.cfg.quieto):
@@ -1145,7 +1189,44 @@ class Minero:
             return None
         if d is not None and d > self.cfg.lejos_de_veta:
             return LEJOS
+        if self._sin_alcance(f):                           # quieto y sin llegar: las piernas también se mueven y pasarían por golpe
+            return TRABADO
         return GOLPEA if golpe >= self.cfg.golpe_min else SIN_GOLPE
+
+    def _sin_alcance(self, f) -> bool:
+        """El aro de la veta elegida está más lejos de lo que llega el pico. Sin aro a la vista no se sabe: False."""
+        aro = vetas.aros(f, radio=self.cfg.radio_roca)[:1] if isinstance(f, np.ndarray) else []
+        return bool(aro) and math.hypot(aro[0][0] - vista.YO[0], aro[0][1] - vista.YO[1]) > self.cfg.alcance_px
+
+    def _hacerse_a_un_lado(self, f) -> bool:
+        """Trabado contra alguien: un paso corto para un costado y PICAR hace clic en la roca otra vez. Empieza para el lado donde hay
+        hueco; si en `pasitos` no entra, prueba el otro. False: no hay hueco o se agotaron los pasos."""
+        aro = vetas.aros(f, radio=self.cfg.radio_roca)[:1]
+        if aro:
+            self._roca, self._roca_vista = aro[0], True    # el último clic fue en la roca, confirmada con el cartel
+        if self._roca is None or self._pasitos >= self.cfg.max_pasitos:
+            return False
+        if self._pasitos == 0:
+            visto = self._alrededor(f)
+            if visto is not None:
+                desde = lugar.mi_k(self._roca)
+                k = lugar.elegir(visto[1], desde, {desde})
+                if k is None:
+                    return False
+                self._costado = 1 if (k - desde) % lugar.PUNTOS <= lugar.PUNTOS // 2 else -1
+        elif self._pasitos == self.cfg.pasitos:
+            self._costado = -self._costado
+        d = math.hypot(self._roca[0] - vista.YO[0], self._roca[1] - vista.YO[1])
+        x, y = lugar.al_costado(self._roca, self._costado, min(max(d, 78), 95) + 12 * (self._pasitos % 2))
+        self._pasitos += 1
+        self._anotar("pasito", resultado="derecha" if x > vista.YO[0] else "izquierda", mensaje=f"n={self._pasitos} roca_a={d:.0f}px")
+        self.clic(x, y)
+        self.dormir(self.cfg.tras_pasito)
+        self._roca_vista = False
+        self._roca = (self._roca[0] - (x - vista.YO[0]), self._roca[1] - (y - vista.YO[1]))
+        if self.caminante is not None:
+            self.caminante.olvidar_rumbo()
+        return True
 
     def _anotar_medida(self, medida: Optional[str]) -> None:
         """Cada decisión con lo que se midió, para ajustar los umbrales."""

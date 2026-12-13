@@ -178,7 +178,18 @@ class Cambiador:
                 self.dormir(0.5)
         return True
 
+    def _cerrar_aviso(self) -> bool:
+        """Mientras el aviso de «canal lleno» sigue puesto no se puede elegir otro, y el siguiente también parecería lleno."""
+        for _ in range(5):
+            if pantalla(self.capturar(), "lleno") < UMBRAL:
+                return True
+            self.clic(*ACEPTAR_LLENO)
+            self.dormir(1.0)
+        return pantalla(self.capturar(), "lleno") < UMBRAL
+
     def _entrar(self, canal: int) -> bool:
+        if not self._cerrar_aviso():
+            return self._falla("no se cierra el aviso de canal lleno.")
         x, y = fila_canal(canal)
         self.dormir(0.8)
         self.clic(x, y)
@@ -187,9 +198,8 @@ class Cambiador:
         if not self.esperar_uno(("personajes", "lleno"), 40):
             return self._falla("no llegué a «Seleccionar personaje».")
         if pantalla(self.capturar(), "lleno") >= UMBRAL:
-            self.clic(*ACEPTAR_LLENO)
             self.lleno = True
-            self.dormir(1.0)
+            self._cerrar_aviso()
             return self._falla(f"el CH{canal} está lleno.")
         self.dormir(0.8)
         self.clic(*JUGAR)

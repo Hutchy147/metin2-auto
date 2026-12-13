@@ -16,10 +16,17 @@ entrar ya queda de arriba.
 
 ## Decisiones
 - Una Lágrima que termina no obliga a irse: mina lo que sirva en ese canal y después recorre.
-- Un canal lleno o que falla se saltea en esa vuelta. Si no entra a ninguno, avisa y frena.
+- **Canal lleno** (Mateo, 12/12): al ver el aviso lo cierra, confirma que se cerró y sigue con el próximo, sin volver al mundo. Se prueba
+  una vez por vuelta; en la siguiente se intenta de nuevo. Igual con un canal que falla.
+  - Si se perdía el clic en el OK del aviso, el canal siguiente también parecía lleno. Ahora insiste hasta que se cierra.
+  - Si mientras tanto se llenaba el canal del que salió, probaba siempre ese y terminaba. Ahora entra a cualquiera que tenga lugar.
+  - Si no hay vetas y el 1 está lleno, espera en el canal donde está. Si no entra a ninguno de los seis en dos pasadas, avisa y frena.
+- En los menús ya no se lee la vida: al cargar un canal leyó «4 %» y tomó tres pociones de más.
 - Los golpes cortan la cuenta regresiva de «Salir»: se queda y prueba a los 20 s.
 - Una veta que se descartó (no se pudo picar o llegar) no se vuelve a anotar por 20 min, para no ir y volver por ella.
 - Mientras espera en el canal 1 alcanza con que aparezca cualquier veta nueva, también una que no sirve: las oleadas salen en todos los canales.
 
+**Canal lleno, en el juego (21:07:50):** el 1 estaba lleno, lo detectó en 12 s y entró directo al 2.
+
 ## Sin comprobar en el juego
-Canal lleno, golpes durante el cambio, la espera en el canal 1 y frenar en una Lágrima a mitad de la vuelta: solo con tests.
+Golpes durante el cambio, la espera en el canal 1 y frenar en una Lágrima a mitad de la vuelta: solo con tests.

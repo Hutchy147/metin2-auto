@@ -97,6 +97,13 @@ def elegir(lugares: List[Lugar], desde: int, probados=()) -> Optional[int]:
     return min(anchos or libres, key=lambda k: (abs(_vuelta(desde, k)), k), default=None)
 
 
+def al_costado(roca: Pixel, lado: int, radio: float, yo: Pixel = vista.YO) -> Pixel:
+    """Un paso corto (22 grados alrededor de la roca, unos 30 px) para el lado `lado` (+1 o -1), sin acercarse al que tapa."""
+    a = math.atan2(yo[1] - roca[1], yo[0] - roca[0]) + lado * 2 * math.pi / PUNTOS
+    x, y = roca[0] + radio * math.cos(a), roca[1] + radio * math.sin(a)
+    return round(min(max(x, ZONA[0]), ZONA[2])), round(min(max(y, ZONA[1]), ZONA[3]))
+
+
 def camino(mapa: np.ndarray, roca: Pixel, desde: int, hasta: int, yo: Pixel = vista.YO) -> Optional[List[Pixel]]:
     """Clics en el piso, en píxeles de este cuadro, para llegar al punto `hasta` sin atravesar la roca ni a los que pican: se va por
     afuera de a 45 grados. Prueba los dos sentidos. None: los dos están tapados."""

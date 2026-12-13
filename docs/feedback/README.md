@@ -20,4 +20,5 @@ qué quedó sin comprobar y qué hay que decidir.
 | [veta-pegada-y-ritmo.md](veta-pegada-y-ritmo.md) | Veta que tapa la flecha del minimapa, y ritmo de la sesión | Hecho; la veta pegada, probada en el juego |
 | [prioridad-y-encadenar.md](prioridad-y-encadenar.md) | Encadenar vetas y cambiar por una de más prioridad | Con tests; falta verlo en el juego |
 | [recorrer-canales.md](recorrer-canales.md) | Recorrer los canales buscando una Lágrima | Una vuelta entera probada en el juego |
+| [trabado-contra-otro.md](trabado-contra-otro.md) | Corría contra otro jugador sin llegar a la veta | Con cuadros reales y simulado; falta en el juego |
 | [pendientes-finales.md](pendientes-finales.md) | Para el final: limpiar historial y chiste del README | Esperando al final |
