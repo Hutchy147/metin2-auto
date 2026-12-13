@@ -24,6 +24,7 @@ canales; canal 1 lleno; y el ciclo entero de esperar, ver salir vetas, recorrer 
 | 20:23, Lágrima | 1 mineral sin recoger y 27 s parado | El cartel del mineral tapaba el de la veta | Arreglado; después, todos recogidos |
 | 20:45 | Tres pociones de más | Leyó la vida en la pantalla de carga | Arreglado |
 | 21:06, Ébano | 60 s corriendo contra un jugador y la dejó | `trabado-contra-otro.md` | Arreglado; falta verlo en el juego |
+| 22:01, Lágrima, canal 1 | 4 min parado al lado sin picar | Estaba adentro del carrusel del este, en (195, 825). Había una esquina libre a 10 u y la tomó por alcanzable | Arreglado: a más de 4 u hacia adentro del carrusel no se elige |
 
 **Muertes:** ninguna con el bot minando. La de las 20 h fue con el bot cerrado y el personaje parado al lado de una Amatista.
 
@@ -33,6 +34,14 @@ canales; canal 1 lleno; y el ciclo entero de esperar, ver salir vetas, recorrer 
 - **Solo esas cuatro:** `tipos_extra` queda vacío.
 - **Carruseles:** la ruta intenta pasar a 15 u, sin alargarse más de un 15 %. En los viajes de hoy pasa de 7 a entre 9 y 12 u, con 0 a 9 u más de camino.
   La excepción es una veta pegada al carrusel, donde no hay otra.
+
+**Versión final en el juego (22:09 a 22:14):** seis canales en 3 min 30 s. El Ébano del canal 1 era la mejor, pero el canal se llenó: fue a la siguiente,
+un Oro Blanco en el 5, y picó al primer clic.
+
+## Cómo lanzarlo
+`iniciar.bat` (como administrador) y la tecla 7 para minar; 0 frena. Los registros se guardan solos en `vetas/mineria/<fecha_hora>/` y en
+`automatizador.log`. **El video no lo graba el bot:** hay que grabarlo aparte. El cambio de canal se apaga con `"cambia_canal": false` en
+`mineria`, en `config.json` (local, no está en el repo).
 
 ## Pendiente
 1. Ver en el juego: los pasos al costado cuando se traba, esperar con la veta llena, frenar en una Lágrima a mitad de la vuelta, retomar tras morir.

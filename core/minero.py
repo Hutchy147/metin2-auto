@@ -576,7 +576,8 @@ class Minero:
     def _hay_parada(self, v: Veta) -> bool:
         """Las vetas de adentro de los carruseles (`marca_8` y `marca_9`) se ignoran, también una Lágrima: el techo las tapa y habría
         que acercar y mover la cámara (decisión de Mateo, 12/12)."""
-        if self.caminante is None or self.posicion is None or self.caminante.parada(self.posicion, (v.x, v.y), self.cfg.parada):
+        if self.caminante is None or self.posicion is None or (not self.caminante.bajo_techo((v.x, v.y))
+                                                               and self.caminante.parada(self.posicion, (v.x, v.y), self.cfg.parada)):
             return True
         if not v.sin_lugar:
             v.sin_lugar = True

@@ -2,7 +2,8 @@
 import pytest
 
 from core.caminante import Caminante, largo
-from tests.test_minero_camina import MAPA, Mapa
+from core.minero import MINAR
+from tests.test_minero_camina import EBANO, LAGRIMA, MAPA, Mapa, Templo
 
 MEDIO = (161, 849)
 
@@ -27,3 +28,17 @@ def test_a_una_veta_pegada_al_carrusel_igual_va():
     c = _caminante().camino
     ruta = c._trazar(MEDIO, (210, 827))
     assert ruta and ruta[-1] == (210, 827)
+
+
+def test_bajo_el_techo_no_y_en_la_orilla_si():
+    cam = _caminante()
+    for p in ((195, 825), (131, 824)):                     # la Lágrima de las 22:01 y el Ébano de la tarde
+        assert cam.bajo_techo(p)
+    for p in ((204, 817), (200, 816), (213, 826), (161, 849)):      # estas se pican desde afuera
+        assert not cam.bajo_techo(p)
+
+
+def test_una_lagrima_adentro_del_carrusel_no_se_elige_aunque_haya_una_esquina_libre(monkeypatch):
+    j = Templo(monkeypatch, MEDIO, (195, 825, LAGRIMA), (235, 846, EBANO))
+    j.hasta(lambda: j.m.estado == MINAR)
+    assert j.m.veta.tipo == EBANO

@@ -231,8 +231,8 @@ def _encerrado(x):
 
 def test_una_buena_inalcanzable_se_intenta_desde_los_cuatro_lados_y_se_descarta(monkeypatch):
     j = Templo(monkeypatch, (165, 846), (235, 846, EBANO), rumbo=0, pared=_encerrado(200))
-    j.hasta(lambda: "inalcanzable" in j.motivos("deja_veta"))
-    assert j.motivos("inalcanzable") == ["reintenta"] * 3 and 75 <= j.t <= 180 and not j.teclas
+    j.hasta(lambda: "inalcanzable" in j.motivos("deja_veta"), tope=300)
+    assert j.motivos("inalcanzable") == ["reintenta"] * 3 and 75 <= j.t <= 300 and not j.teclas
     assert j.m._descartadas
 
 

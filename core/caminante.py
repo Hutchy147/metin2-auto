@@ -136,6 +136,15 @@ class Caminante:
         self.camino._t_rumbo = float("-inf")
 
     # -- rutas --------------------------------------------------------------------------
+    def bajo_techo(self, p: Punto, borde: float = 4.0) -> bool:
+        """Adentro de un carrusel, a más de `borde` unidades de la orilla: la roca no se ve ni se alcanza desde afuera."""
+        c = self.camino
+        for n in c.alejarse:
+            poli = c.mapa.zonas.get(n)
+            if poli and cv2.pointPolygonTest(np.array(poli, np.float32), (float(p[0]), float(p[1])), True) > borde:
+                return True
+        return False
+
     def libre(self, p: Punto) -> bool:
         c = self.camino
         return c._celda_libre(int(p[0] // c.mapa.celda), int(p[1] // c.mapa.celda))
