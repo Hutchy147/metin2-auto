@@ -9,7 +9,7 @@ import pytest
 from core import lugar
 from core import minero as m
 from core import vista
-from tests.test_minero import comun, lagrima
+from tests.test_minero import comun, de_prueba, lagrima
 
 FIX = Path(__file__).parent / "fixtures"
 ROCA = (374, 261)
@@ -98,12 +98,12 @@ def test_con_alguien_en_su_lado_da_la_vuelta_y_pica_desde_el_hueco(monkeypatch):
     assert math.hypot(j._roca[0] - vista.YO[0], j._roca[1] - vista.YO[1]) == pytest.approx(lugar.RADIO, abs=2)
 
 
-def test_una_comun_sin_ningun_hueco_se_descarta_y_con_hueco_se_entra(monkeypatch):
-    j = comun()
+def test_una_de_prueba_sin_ningun_hueco_se_descarta_y_con_hueco_se_entra(monkeypatch):
+    j = de_prueba()
     monkeypatch.setattr(lugar, "movimiento", _con_gente(j, *range(16)))
     j.hasta(m.EVALUAR).pasos(0.2)
     assert j.motivos("deja_veta") == ["mucha_gente"]
-    for j in (comun(), lagrima()):
+    for j in (de_prueba(), comun(), lagrima()):
         monkeypatch.setattr(lugar, "movimiento", _con_gente(j, 4, 8, 12))
         j.hasta(m.REUBICAR).hasta(m.PICAR)
         assert j.motivos("deja_veta") == [] and j.clics

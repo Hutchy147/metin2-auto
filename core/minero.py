@@ -405,15 +405,16 @@ class Minero:
         return False
 
     def _regla_de_veta(self) -> bool:
-        """Lágrima de Cielo: no se deja por gente ni por tiempo. Comunes: tope sin picar y descarte. True si la dejó."""
+        """Las cuatro de la lista no se dejan por gente ni por tiempo (Mateo, 12/12): se busca lugar hasta entrar o hasta que se agota. Las de
+        `tipos_extra`, que son de prueba: tope sin picar y descarte. True si la dejó."""
         v, cfg, ahora = self.veta, self.cfg, self.reloj()
         if v is None:
             return False
-        if v.lagrima:
+        if self._firme(v):
             if self._sin_picar_desde is not None and \
                     ahora - max(self._sin_picar_desde, self._ultimo_aviso) >= cfg.aviso_lagrima:
                 self._ultimo_aviso = ahora
-                self._avisar("lagrima_sin_picar")
+                self._avisar("lagrima_sin_picar" if v.lagrima else "veta_sin_picar")
             return False
         if self.estado in (IR, EVALUAR) and self.gente is not None and self.gente >= cfg.gente_comun and not self._hay_hueco:
             self._dejar("mucha_gente", descartar=True)
@@ -559,6 +560,11 @@ class Minero:
     def _prioridad(self, tipo: str) -> float:
         extra = [t for t in (_plano(t).strip() for t in self.cfg.tipos_extra.split(",")) if t]
         return prioridad(tipo) or (0.5 if any(t in _plano(tipo) for t in extra) else 0.0)
+
+    @staticmethod
+    def _firme(v: Veta) -> bool:
+        """Una de las cuatro que interesan: no se abandona."""
+        return prioridad(v.tipo) > 0
 
     def _lejos(self, v: Veta) -> float:
         """Distancia por el camino. Sin caminante o sin posición, en línea recta."""
@@ -889,7 +895,7 @@ class Minero:
         if self.caminante is None and d is not None and d < self._mejor_distancia:
             self._mejor_distancia, self._mejoro = d, ahora
         elif ahora - self._mejoro >= self.cfg.inalcanzable:
-            if self.veta.lagrima:
+            if self.veta.lagrima or (self._firme(self.veta) and self._lado < 3):       # las otras tres, desde los cuatro lados
                 self._lado += 1                            # la próxima, desde otro lado
                 self._anotar("inalcanzable", resultado="reintenta")
                 self._mejor_distancia, self._mejoro = float("inf"), ahora
@@ -994,7 +1000,7 @@ class Minero:
                   antes=[a for a in self._ultimas_acciones(lleva) if not a.endswith(f"tecla {self.cfg.tecla_z}")])
         self._anotar("sin_resultado", resultado=causa)
         self._hubo_resultado()
-        if causa == SIN_CAUSA and not (self.veta and self.veta.lagrima):
+        if causa == SIN_CAUSA and not (self.veta and self._firme(self.veta)):
             self._dejar("sin_resultado", descartar=True)
         elif causa == QUEDO_LEJOS and self.veta and not self.al_lado:      # al lado: el clic en la roca ya lo acerca
             self._mejor_distancia, self._mejoro = float("inf"), self.reloj()

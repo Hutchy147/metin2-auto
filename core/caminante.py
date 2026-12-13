@@ -67,6 +67,7 @@ class Caminante:
         cerrar_linea(mapa)
         c = self.camino = Camino(lambda: self._leer(), apretar, soltar, mapa, dormir=dormir, reloj=reloj,
                                  abortar=lambda: self._abortar() or not foco(), avisar=aviso)
+        c.alejarse = ("marca_8", "marca_9")                # los carruseles: el borde engancha (Mateo, 12/12)
         c.humano = c.ruta_primero = c.solo_marcha = True
         c.al_planear, c.destrabe, c.vale = self._planeo, self.destrabar, lambda p: seccion(p) == self._de
         self._de = ARRIBA                                  # la sección donde arrancó el viaje: no se sale de ella

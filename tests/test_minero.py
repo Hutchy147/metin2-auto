@@ -100,6 +100,11 @@ def comun(**k):
     return Juego((505, 500, COMUN), **k)
 
 
+def de_prueba(**k):
+    """Una que solo se mina por `tipos_extra`."""
+    return Juego((505, 500, "Veta de Cobre"), tipos_extra="cobre", **k)
+
+
 def lagrima(**k):
     return Juego((505, 500, LAGRIMA), **k)
 
@@ -260,12 +265,22 @@ def _sin_resultado(j, medida, **cambios):
     return evento["resultado"]
 
 
-def test_sin_causa_se_descarta_la_comun_y_la_lagrima_se_sigue_picando():
-    j = comun().hasta(MINAR)
+def test_sin_causa_se_descarta_la_de_prueba_y_las_buenas_se_siguen_picando():
+    j = de_prueba().hasta(MINAR)
     assert _sin_resultado(j, m.GOLPEA) == "sin_causa"
     assert j.motivos("deja_veta") == ["sin_resultado"] and j.estado == BUSCAR
-    j = lagrima().hasta(MINAR)
-    assert _sin_resultado(j, m.GOLPEA) == "sin_causa" and j.motivos("deja_veta") == [] and len(j.clics) == 2
+    for j in (comun().hasta(MINAR), lagrima().hasta(MINAR)):
+        assert _sin_resultado(j, m.GOLPEA) == "sin_causa" and j.motivos("deja_veta") == [] and len(j.clics) == 2
+
+
+@pytest.mark.parametrize("tipo", [COMUN, OTRA, ORO])
+def test_las_buenas_no_se_abandonan_por_gente_ni_por_tiempo(tipo):
+    j = Juego((505, 500, tipo))
+    j.personajes, j.lugar, j.otro = 8, False, False
+    j.hasta(m.REUBICAR).pasos(300)
+    assert j.motivos("deja_veta") == [] and j.veta.tipo == tipo and not j.clics
+    j.personajes, j.otro = 2, True                         # se hizo lugar
+    j.hasta(MINAR)
 
 
 def test_si_quedo_lejos_vuelve_a_la_veta_sin_descartarla():
@@ -380,8 +395,8 @@ def test_los_otros_tipos_y_los_sin_nombre_no_se_eligen(tipo):
     assert Juego((505, 500, tipo)).pasos(5).estado == BUSCAR
 
 
-def test_comun_15_segundos_sin_picar_se_descarta_2_minutos():
-    j = comun()
+def test_de_prueba_15_segundos_sin_picar_se_descarta_2_minutos():
+    j = de_prueba()
     j.lugar = j.otro = False
     j.hasta(EVALUAR)
     t0 = j.t
@@ -392,8 +407,8 @@ def test_comun_15_segundos_sin_picar_se_descarta_2_minutos():
     assert j.t - t0 == pytest.approx(120, abs=0.3)
 
 
-def test_comun_con_gente_se_descarta_antes_de_llegar():
-    j = comun(llega=False)
+def test_de_prueba_con_gente_se_descarta_antes_de_llegar():
+    j = de_prueba(llega=False)
     j.personajes = 2
     assert j.pasos(1).estado == IR
     j.personajes = 3
@@ -410,7 +425,7 @@ def test_la_lagrima_no_se_abandona_por_gente_ni_por_tiempo_y_avisa_cada_10_minut
 
 
 def test_inalcanzable_se_mide_contra_la_mejor_distancia():
-    j = comun(llega=False)
+    j = de_prueba(llega=False)
     j.pos = (440, 500)
     for i in range(30):                                # va y viene: nunca mejora los 80 de la primera lectura
         j.pos = (440 if i % 2 else 435, 500)
@@ -420,6 +435,8 @@ def test_inalcanzable_se_mide_contra_la_mejor_distancia():
     assert i in (20, 21, 22) and j.motivos("deja_veta") == ["inalcanzable"]
     j = lagrima(llega=False).pasos(45)
     assert j.estado == IR and j.motivos("inalcanzable") == ["reintenta"] * 2
+    j = comun(llega=False).pasos(85)                       # las otras tres se intentan desde los cuatro lados
+    assert j.motivos("inalcanzable") == ["reintenta"] * 3 and j.motivos("deja_veta") == ["inalcanzable"]
 
 
 # -- interrupciones --------------------------------------------------------------------------

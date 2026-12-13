@@ -172,7 +172,7 @@ def test_si_aparece_una_veta_camino_al_medio_va_a_ella(monkeypatch):
 def test_una_lagrima_que_aparece_en_el_camino_va_primero(monkeypatch):
     j = Templo(monkeypatch, (165, 846), (235, 846, EBANO))
     dormir = j.dormir
-    j.cam.camino.dormir = lambda s: (len(j.vetas) == 1 and j.pos[0] > 180 and j.vetas.append((190, 820 + 35, LAGRIMA)), dormir(s))
+    j.cam.camino.dormir = lambda s: (len(j.vetas) == 1 and j.pos[0] > 180 and j.vetas.append((205, 825, LAGRIMA)), dormir(s))
     j.hasta(lambda: j.m.estado == MINAR)
     assert j.m.veta.tipo == LAGRIMA and j.motivos("deja_veta") == ["aparecio_mejor"]
 
@@ -229,10 +229,10 @@ def _encerrado(x):
     return lambda a, b: (a[0] < x) != (b[0] < x)           # una pared que el mapa no conoce
 
 
-def test_inalcanzable_a_los_20_segundos_sin_mejorar_se_descarta_la_comun(monkeypatch):
+def test_una_buena_inalcanzable_se_intenta_desde_los_cuatro_lados_y_se_descarta(monkeypatch):
     j = Templo(monkeypatch, (165, 846), (235, 846, EBANO), rumbo=0, pared=_encerrado(200))
     j.hasta(lambda: "inalcanzable" in j.motivos("deja_veta"))
-    assert 15 <= j.t <= 60 and not j.teclas
+    assert j.motivos("inalcanzable") == ["reintenta"] * 3 and 75 <= j.t <= 180 and not j.teclas
     assert j.m._descartadas
 
 

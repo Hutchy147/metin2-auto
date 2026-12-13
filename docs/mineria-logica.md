@@ -126,6 +126,8 @@ Ni OpenBot ni Syraxius sirven como código: leen memoria. Solo se toma la idea.
 
 - **Lágrima de Cielo:** nunca se abandona por gente ni por tiempo (entran hasta ~8 personajes). Se deja solo si el
   punto desaparece del minimapa, sale «Nada para extraer», muere, le pegan o cambia el canal. A los 10 min sin picar avisa y sigue.
+- **Cambio del 12/12, 21:12 (Mateo): no abandonar las vetas.** Ébano, Diamante y Oro Blanco siguen la misma regla que la Lágrima: se busca
+  lugar hasta entrar o hasta que se agota. El tope de 15 s y el de gente, que siguen abajo, quedan solo para las de prueba (`tipos_extra`).
 - **Comunes** (Ébano, Diamante, Oro Blanco): 15 s al lado sin poder picar; si no, se descarta 2 min. Con 3 o más personajes
   alrededor y ningún hueco libre, se descarta sin probar. Con un hueco se entra: el 12/12 dejó un Diamante con 4 picando y
   medio anillo vacío.

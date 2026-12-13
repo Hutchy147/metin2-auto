@@ -141,13 +141,14 @@ def test_sin_cartel_no_hace_clic_y_termina():
     assert j.clics == [] and j.m.terminado == "sin_picar" and j.casos[0][0] == "sin_roca"
 
 
-def test_sin_respuesta_del_chat_busca_la_causa_y_deja_la_comun_pero_no_la_lagrima():
-    j = Juego([], tarda=9999).correr()
+def test_sin_respuesta_del_chat_busca_la_causa_y_deja_la_de_prueba_pero_no_las_buenas():
+    j = Juego([], tipo="Veta de Cristal", tarda=9999).correr()
     assert j.de("sin_resultado") == ["sin_causa"] and j.m.terminado == "sin_resultado"
-    j = Juego(["nada"], tipo="Veta de Lágrima de Cielo", tarda=200)
-    j.m.parado = lambda: j.t > 150
-    j.correr()
-    assert j.m.terminado is None and j.filas[0]["tipo_veta"] == "Veta de Lágrima de Cielo"
+    for tipo in ("Veta de Lágrima de Cielo", "Veta de Ébano"):
+        j = Juego(["nada"], tipo=tipo, tarda=200)
+        j.m.parado = lambda: j.t > 150
+        j.correr()
+        assert j.m.terminado is None and j.filas[0]["tipo_veta"] == tipo
 
 
 def test_si_le_pegan_al_lado_de_la_veta_lo_anota_y_sigue():

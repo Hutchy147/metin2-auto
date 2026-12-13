@@ -23,6 +23,8 @@ from typing import Callable, Dict, List, Optional, Set, Tuple
 Punto = Tuple[float, float]
 GIRO_MAX = 1.6          # s que se mantiene Q/E de una vez, como mucho
 
+AIRE = 15.0          # unidades que se intenta dejar hasta un carrusel
+
 
 def _norma(v: Punto) -> float:
     return math.hypot(v[0], v[1])
@@ -64,6 +66,9 @@ class Camino:
         self.ruta_primero = False
         self.al_planear: Optional[Callable[[Optional[Punto], List[Punto]], None]] = None   # (pos, ruta): para dibujarla
         self.espera_ruta = 0.0                  # segundos que la ruta queda a la vista antes de arrancar
+        self.alejarse: Tuple[str, ...] = ()     # zonas con las que conviene no rozarse (los carruseles): la ruta se abre si no alarga mucho
+        self._lejania: Dict[Tuple[int, int], float] = {}       # `_a_zona` ya calculado, cada media unidad
+        self._aire = 0.0                        # a cuántas unidades de esas zonas se intenta pasar en el plan en curso
         self.margen_atajo = 3.0                 # unidades que un atajo de la ruta deja a las esquinas de las zonas
         self.hay_mobs: Optional[Callable[[], bool]] = None   # con mobs cerca, una traba no es pared: se espera y no se marca el mapa
         self.trabas: dict = {}                  # celda → veces que se trabó ahí sin mobs: recién a la 2.ª se marca bloqueada
@@ -234,6 +239,34 @@ class Camino:
 
     # -- planificación de rodeos ---------------------------------------------
 
+    def _a_zona(self, p: Punto) -> float:
+        """Unidades hasta la más cercana de las zonas `alejarse`, con un error de un cuarto. 0 = adentro."""
+        if not self.alejarse:
+            return float("inf")
+        k = (round(p[0] * 2), round(p[1] * 2))
+        if k not in self._lejania:
+            self._lejania[k] = self._medir_a_zona((k[0] / 2, k[1] / 2))
+        return self._lejania[k]
+
+    def _medir_a_zona(self, p: Punto) -> float:
+        mejor = float("inf")
+        for n in self.alejarse:
+            poli = self.mapa.zonas.get(n) if self.mapa else None
+            if not poli:
+                continue
+            if self._prohibida_en(p, True) == n:
+                return 0.0
+            for (x1, y1), (x2, y2) in zip(poli, list(poli[1:]) + [poli[0]]):
+                dx, dy = x2 - x1, y2 - y1
+                t = min(1.0, max(0.0, ((p[0] - x1) * dx + (p[1] - y1) * dy) / ((dx * dx + dy * dy) or 1.0)))
+                mejor = min(mejor, math.hypot(p[0] - x1 - dx * t, p[1] - y1 - dy * t))
+        return mejor
+
+    def _cerca_en(self, a: Punto, b: Punto) -> float:
+        """Lo más cerca que pasa el tramo de una zona `alejarse`."""
+        n = max(1, int(_norma((b[0] - a[0], b[1] - a[1])) // 2))
+        return min(self._a_zona((a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n)) for i in range(n + 1))
+
     def _celda_libre(self, cx: int, cy: int) -> bool:
         """Una celda es transitable si ninguna de 9 muestras dentro de ella cae en una zona prohibida (así una línea
         angosta no se cuela entre centros de celdas) y no está marcada como bloqueada."""
@@ -288,7 +321,8 @@ class Camino:
             base = 1.0 if self.mapa.celdas.get(k) == "p" else 3.5    # terreno nunca pisado: puede ser un acantilado
             pegada = any(x0 <= k[0] + dx <= x1 and y0 <= k[1] + dy <= y1 and not ok((k[0] + dx, k[1] + dy))
                          for dx, dy in vecinos)
-            return base + (2.5 if pegada else 0.0)      # el rumbo se desvía: conviene dejar un margen
+            aire = max(0.0, 1.0 - self._a_zona((k[0] * c + c / 2, k[1] * c + c / 2)) / self._aire) if self._aire else 0.0
+            return base + (2.5 if pegada else 0.0) + 4.0 * aire      # el rumbo se desvía: conviene dejar un margen
 
         abierto = [(0.0, 0.0, ini)]
         costo = {ini: 0.0}
@@ -321,11 +355,17 @@ class Camino:
         while i < len(pts):
             j = len(pts) - 1
             while j > i and (self.ruta_cruza_zona(ancla, pts[j]) or not self._despejado(ancla, pts[j], self.margen_atajo)
-                             or not self._pisado(ancla, pts[j])):
+                             or not self._pisado(ancla, pts[j]) or self._arrima(ancla, pts[i:j + 1])):
                 j -= 1                                      # el atajo no puede rozar una esquina: margen de 3 unidades
             out.append(pts[j])
             ancla, i = pts[j], j + 1
         return out
+
+    def _arrima(self, a: Punto, tramo: List[Punto]) -> bool:
+        """El atajo pasaría más cerca de un carrusel que el camino que reemplaza."""
+        if not self._aire or len(tramo) < 2:
+            return False
+        return self._cerca_en(a, tramo[-1]) < min(self._aire, min(self._a_zona(p) for p in [a] + tramo)) - 1.0
 
     def ir_a(self, destino: Punto, tolerancia: float = 6.0, tiempo_max: float = 90.0, max_trabas: int = 4) -> str:
         """'llego', 'ruta_prohibida', 'trabado', 'trabado_por_mob', 'sin_posicion', 'timeout', 'abortado' o 'sin_calibrar'.
@@ -614,9 +654,29 @@ class Camino:
         return None if ruta and self.vale is not None and not all(map(self.vale, ruta)) else ruta
 
     def _trazar_por_zonas(self, a: Punto, b: Punto) -> Optional[List[Punto]]:
+        """La normal y, si pasa cerca de una zona `alejarse`, otra más abierta: se usa la más abierta que no alargue más de un 15 %."""
+        ruta = self._trazar_corta(a, b)
+        if not ruta or not self.mapa or not any(n in self.mapa.zonas for n in self.alejarse):
+            return ruta
+        cerca = lambda r: min(self._cerca_en(x, y) for x, y in zip([a] + r, r))
+        mide = lambda r: sum(_norma((y[0] - x[0], y[1] - x[1])) for x, y in zip([a] + r, r))
+        hay = cerca(ruta)
+        if hay >= min(AIRE, self._a_zona(a), self._a_zona(b)):             # si sale de al lado o va al lado, hasta ahí no se puede pedir más
+            return ruta
+        tope = mide(ruta) * 1.15 + 4
+        try:
+            for self._aire in (AIRE, AIRE * 0.6):
+                otra = self._trazar_corta(a, b)
+                if otra and mide(otra) <= tope and cerca(otra) > hay and (self.vale is None or all(map(self.vale, otra))):
+                    return otra
+        finally:
+            self._aire = 0.0
+        return ruta
+
+    def _trazar_corta(self, a: Punto, b: Punto) -> Optional[List[Punto]]:
         if not self.mapa:
             return [b]
-        if not self.ruta_cruza_zona(a, b) and self._despejado(a, b, 4.0):
+        if not self._aire and not self.ruta_cruza_zona(a, b) and self._despejado(a, b, 4.0):
             return [b]
         try:
             for margen in (7.0, 5.0, 3.0):         # con la deriva del rumbo, cuanto más lejos de las esquinas mejor
