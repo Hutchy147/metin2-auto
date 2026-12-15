@@ -20,7 +20,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
-from core import canal, cartel, chat, detector_rocas, ia_lugar, lugar, posicion, vetas, vista
+from core import canal, cartel, chat, detector_rocas, ia_lugar, lugar, posicion, ventanas, vetas, vista
 from core.caminante import seccion
 from core.recorrido import Recorrido
 from core.ritmo import Ritmo
@@ -119,6 +119,8 @@ class Config:
     # 7.3 recoger es solo apretar Z mientras mina, como el autocaza
     z_cada: float = 0.4                # s entre Z (±30 %)
     tecla_z: str = "z"
+    tecla_inventario: str = "i"        # cierra la ventana de equipamiento si está abierta: tapa el minimapa y el chat (Mateo, 15/12)
+    revisar_ventana: float = 3.0       # s entre miradas; al entrar a un canal, enseguida
     # picar
     espera_cartel: float = 0.35        # s con el mouse sobre la roca hasta que sale «Veta de …»
     radio_roca: int = 320              # px alrededor del personaje donde se busca la roca
@@ -236,6 +238,7 @@ class Minero:
         self._muestras: deque = deque(maxlen=100)  # (reloj, cambio en la caja del personaje, cambio en el fondo)
         self._se_movio = float("-inf")             # última vez que se lo vio caminar
         self._pos_antes: Optional[Tuple[int, int]] = None
+        self._ventana_mirada, self._ventana_intentos = float("-inf"), 0
         self._anillo: Optional[Tuple[float, int, List[float]]] = None     # (cuándo, desde dónde, fracción en cada punto): la última mirada
         self._intento: Optional[Tuple[int, int, List[float]]] = None      # el clic en la roca que todavía no se sabe si picó
         self.modelo_lugar = ia_lugar.cargar() if self.cfg.ia_lugar else None
@@ -350,6 +353,8 @@ class Minero:
 
     def paso(self) -> None:
         f = self._mirar()
+        if self._cerrar_equipamiento(f):
+            return
         if self._interrumpido(f) or self._regla_de_veta() or self.terminado:
             return
         if self.ritmo and self.veta is not None:
@@ -358,6 +363,32 @@ class Minero:
             return
         getattr(self, f"_en_{self.estado}")(f)
         self._juntar()
+
+    def _cerrar_equipamiento(self, f) -> bool:
+        """Si la ventana de equipamiento está abierta, aprieta la tecla del inventario y vuelve a mirar. La tecla abre y cierra, y a
+        veces el juego no la toma (15/12): por eso nunca se aprieta sin verla abierta. True si apretó (este paso ya se usó)."""
+        ahora = self.reloj()
+        if ahora - self._ventana_mirada < (0.8 if self._ventana_intentos else self.cfg.revisar_ventana):
+            return False
+        self._ventana_mirada = ahora
+        if not self._ventana_abierta(f):
+            if self._ventana_intentos:
+                self._anotar("ventana_equipamiento", resultado="cerrada", mensaje=f"teclas={self._ventana_intentos}")
+            self._ventana_intentos = 0
+            return False
+        self._ventana_intentos += 1
+        if self._ventana_intentos > 5:                     # no la toma: avisa una vez y deja de insistir un rato
+            if self._ventana_intentos == 6:
+                self._avisar("no_puedo_cerrar_el_equipamiento")
+            self._ventana_mirada = ahora + 30.0
+            self._ventana_intentos = 0
+            return False
+        self.tecla(self.cfg.tecla_inventario)
+        self.dormir(0.4)
+        return True
+
+    def _ventana_abierta(self, f) -> bool:
+        return ventanas.equipamiento_abierto(f)
 
     def _juntar(self) -> None:
         """Z constante mientras está al lado de la veta: levanta lo que caiga. No espera ni confirma nada (7.3). También entre un intento y
@@ -505,6 +536,7 @@ class Minero:
         self._ultima = self._pos_previa = self._canal_otro = self._en_medio = self._mira_desde = None
         self._primero_al_medio = True
         self.canal = canal_nuevo
+        self._ventana_mirada = float("-inf")               # al entrar a un canal se mira enseguida
         self._anotar("canal")
 
     # -- vetas a la vista (vetas.csv) -------------------------------------------------

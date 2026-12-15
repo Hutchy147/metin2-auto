@@ -98,3 +98,26 @@ def test_las_bloqueadas_del_archivo_no_se_olvidan():
     k = fijas[0]
     assert c.olvidar_bloqueos(((k[0] + 0.5) * mapa.celda, (k[1] + 0.5) * mapa.celda)) == 0
     assert mapa.celdas[k] == "b"
+
+
+def test_cierra_la_ventana_de_equipamiento_solo_si_esta_abierta_y_confirma():
+    import numpy as np
+    from core import ventanas
+    j = comun()
+    teclas, abierta = [], [True, True, False]
+    j._tecla = lambda k: teclas.append(k)
+    j._ventana_abierta = lambda f: abierta.pop(0) if abierta else False
+    j.pasos(5)
+    assert teclas.count("i") == 2                          # la primera no la tomó: otra vez, y al verla cerrada, ninguna más
+    assert "cerrada" in j.motivos("ventana_equipamiento")
+    assert not ventanas.equipamiento_abierto(np.zeros((600, 800, 3), np.uint8))
+
+
+def test_al_entrar_a_un_canal_mira_la_ventana_enseguida():
+    j = comun()
+    j.pasos(1)
+    vistas = []
+    j._ventana_abierta = lambda f: vistas.append(j.t) or False
+    j.ch = 4
+    j.pasos(2.5)
+    assert vistas                                          # antes de los 3 s de siempre
