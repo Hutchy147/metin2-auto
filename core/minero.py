@@ -387,6 +387,10 @@ class Minero:
         self.dormir(0.4)
         return True
 
+    def pausar_ventana(self, seg: float) -> None:
+        """Deja de cerrar la ventana de equipamiento por `seg` s (alguien la abrió a propósito: ver el inventario desde el celular)."""
+        self._ventana_mirada, self._ventana_intentos = self.reloj() + seg, 0
+
     def _ventana_abierta(self, f) -> bool:
         return ventanas.equipamiento_abierto(f)
 

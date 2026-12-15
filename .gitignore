@@ -40,3 +40,8 @@ referencias/wiki/*/
 .venv-ia/
 core_templates/catalogo/
 core_templates/detector/
+
+# Panel del celular: el código de acceso es local
+control/movil_token.txt
+control/movil_url.txt
+movil.log

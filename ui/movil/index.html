@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14161a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icono.png">
+<link rel="apple-touch-icon" href="/icono.png">
+<title>Auto M2</title>
+<style>
+  :root { --fondo:#14161a; --tarjeta:#1d2026; --borde:#2a2e36; --texto:#e8e9ec; --tenue:#8b909a; --verde:#3ecf8e; --ambar:#f5b544;
+          --rojo:#ef5a5a; --azul:#5aa9ef; --r:16px; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--fondo); color:var(--texto); font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+         padding:max(14px, env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom)); }
+  header { display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; }
+  header h1 { font-size:18px; margin:0; letter-spacing:.3px; }
+  header small { color:var(--tenue); }
+  .tarjeta { background:var(--tarjeta); border:1px solid var(--borde); border-radius:var(--r); padding:16px; margin-bottom:12px; }
+  .estado { display:flex; gap:14px; align-items:center; }
+  .anillo { width:64px; height:64px; border-radius:50%; flex:none; display:grid; place-items:center; font-size:28px;
+            border:3px solid var(--tenue); }
+  .anillo.ok { border-color:var(--verde); box-shadow:0 0 18px #3ecf8e44; }
+  .anillo.espera { border-color:var(--ambar); }
+  .anillo.mal { border-color:var(--rojo); }
+  .titulo { font-size:20px; font-weight:600; }
+  .sub { color:var(--tenue); font-size:13px; }
+  .cifras { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:14px; }
+  .cifra { background:#00000022; border-radius:12px; padding:10px; text-align:center; }
+  .cifra b { display:block; font-size:22px; }
+  .cifra span { color:var(--tenue); font-size:12px; }
+  .botones { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px; }
+  button { font:inherit; color:var(--texto); background:var(--tarjeta); border:1px solid var(--borde); border-radius:14px;
+           padding:14px 10px; font-weight:600; }
+  button:active { transform:scale(.98); }
+  button.principal { background:#1f3a2e; border-color:#2f6b4f; }
+  button.peligro { background:#3a1f22; border-color:#6b2f35; }
+  button:disabled { opacity:.45; }
+  .modos { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0 2px; }
+  .chip { padding:8px 14px; border-radius:999px; border:1px solid var(--borde); background:#00000022; font-weight:500; font-size:14px; }
+  .chip.activo { border-color:var(--verde); color:var(--verde); }
+  .chip.pronto { opacity:.4; }
+  img.vista { width:100%; border-radius:12px; display:block; margin-top:10px; background:#000; }
+  ul.eventos { list-style:none; margin:0; padding:0; }
+  ul.eventos li { display:flex; gap:10px; padding:7px 0; border-bottom:1px solid var(--borde); font-size:13px; }
+  ul.eventos li:last-child { border:0; }
+  ul.eventos time { color:var(--tenue); font-variant-numeric:tabular-nums; flex:none; }
+  .aviso { color:var(--ambar); font-size:13px; margin-top:8px; min-height:1em; }
+  h2 { font-size:14px; color:var(--tenue); font-weight:600; margin:0 0 8px; text-transform:uppercase; letter-spacing:.6px; }
+  .sincodigo { text-align:center; padding:40px 10px; color:var(--tenue); }
+</style>
+</head>
+<body>
+<header><h1>⛏️ Auto M2</h1><small id="hora">—</small></header>
+
+<div id="sincodigo" class="tarjeta sincodigo" hidden>
+  Abrí esta página una vez con el enlace que tiene el código (el que te pasó Claude). Después queda guardado.
+</div>
+
+<main id="app" hidden>
+  <section class="tarjeta">
+    <div class="estado">
+      <div id="anillo" class="anillo">·</div>
+      <div>
+        <div id="titulo" class="titulo">Conectando…</div>
+        <div id="sub" class="sub"></div>
+      </div>
+    </div>
+    <div class="cifras">
+      <div class="cifra"><b id="exitos">–</b><span>éxitos</span></div>
+      <div class="cifra"><b id="fallos">–</b><span>fallos</span></div>
+      <div class="cifra"><b id="vida">–</b><span>vida</span></div>
+    </div>
+    <div class="modos" id="modos"></div>
+  </section>
+
+  <div class="botones">
+    <button id="bPantalla">📷 Ver pantalla</button>
+    <button id="bInventario">🎒 Ver inventario</button>
+    <button id="bPrender" class="principal">▶ Prender</button>
+    <button id="bFrenar" class="peligro">■ Frenar</button>
+  </div>
+  <div class="aviso" id="aviso"></div>
+
+  <section class="tarjeta" id="vistaTarjeta" hidden>
+    <h2 id="vistaTitulo">Pantalla</h2>
+    <img id="vista" class="vista" alt="">
+  </section>
+
+  <section class="tarjeta">
+    <h2>Últimos movimientos</h2>
+    <ul class="eventos" id="eventos"></ul>
+  </section>
+
+  <section class="tarjeta">
+    <h2>Próximamente</h2>
+    <button disabled style="width:100%">🎮 Iniciar juego y bot</button>
+  </section>
+</main>
+
+<script>
+const q = new URLSearchParams(location.search);
+if (q.get("t")) { localStorage.setItem("token", q.get("t")); history.replaceState(null, "", "/"); }
+const TOKEN = localStorage.getItem("token");
+let modoElegido = localStorage.getItem("modo") || "minar";
+const $ = id => document.getElementById(id);
+
+const NOMBRES = { buscar:"Buscando vetas", ir:"Yendo a la veta", evaluar:"Buscando lugar", picar:"Apuntando a la roca",
+  confirmar_inicio:"Empezando a picar", minar:"Picando", reubicar:"Acomodándose", juntar:"Juntando" };
+const EVENTOS = { veta_identificada:"vio una veta", llegada:"llegó", deja_veta:"dejó la veta", desaparecio:"la veta desapareció",
+  canal:"entró al canal", recorrido:"recorre", ventana_equipamiento:"cerró el equipamiento", sin_roca:"no ve la roca",
+  desbloqueo:"se destrabó", pasito:"pasito", trabado:"se trabó", muerte:"murió", ia_lugar:"IA: cambió de lugar", chat:"" };
+
+async function api(ruta, opciones = {}) {
+  const r = await fetch(ruta, { ...opciones, headers: { "X-Token": TOKEN, "Content-Type": "application/json" } });
+  if (r.status === 401) throw new Error("código incorrecto");
+  return r;
+}
+
+function pintar(e) {
+  $("hora").textContent = "act. " + e.hora;
+  const m = e.mineria || {};
+  const anillo = $("anillo");
+  let titulo, sub = [], clase;
+  if (e.bot === "cerrado") { titulo = "Bot cerrado"; clase = "mal"; anillo.textContent = "⏻"; }
+  else if (!e.modo) { titulo = "En pausa"; clase = "espera"; anillo.textContent = "⏸"; }
+  else if (e.modo === "Minar") {
+    titulo = m.veta ? m.veta.replace("Veta de ", "") : (NOMBRES[m.estado] || "Minando");
+    if (m.veta) sub.push(NOMBRES[m.estado] || m.estado);
+    clase = "ok"; anillo.textContent = "⛏️";
+  } else { titulo = e.modo; clase = "ok"; anillo.textContent = "▶"; }
+  if (m.canal) sub.push(m.canal);
+  if (m.hace != null && e.modo) sub.push(m.hace < 60 ? "hace " + m.hace + " s" : "hace " + Math.round(m.hace / 60) + " min");
+  if (e.foco === false && e.modo) { sub.push("⚠ el juego no tiene el foco"); clase = "espera"; }
+  anillo.className = "anillo " + clase;
+  $("titulo").textContent = titulo;
+  $("sub").textContent = sub.join(" · ");
+  $("exitos").textContent = m.exitos ?? "–";
+  $("fallos").textContent = m.fallos ?? "–";
+  $("vida").textContent = e.vida != null ? Math.round(e.vida * 100) + "%" : "–";
+  const modos = $("modos"); modos.innerHTML = "";
+  for (const [id, nombre] of Object.entries(e.modos || {})) {
+    const c = document.createElement("button");
+    c.className = "chip" + (id === modoElegido ? " activo" : "");
+    c.textContent = nombre + (e.modo === nombre ? " ●" : "");
+    c.onclick = () => { modoElegido = id; localStorage.setItem("modo", id); pintar(e); };
+    modos.appendChild(c);
+  }
+  $("bPrender").textContent = "▶ " + ((e.modos || {})[modoElegido] || "Prender");
+  $("bPrender").disabled = $("bFrenar").disabled = $("bInventario").disabled = $("bPantalla").disabled = e.bot === "cerrado";
+  const ul = $("eventos"); ul.innerHTML = "";
+  for (const ev of (m.eventos || []).slice(0, 15)) {
+    const li = document.createElement("li");
+    const t = document.createElement("time"); t.textContent = ev.hora;
+    const s = document.createElement("span");
+    const que = ev.evento === "chat" ? (ev.mensaje === "satisfactoria" ? "✅ éxito" : "✖ falló") : (EVENTOS[ev.evento] || ev.evento);
+    s.textContent = [ev.canal, ev.veta && ev.veta.replace("Veta de ", ""), que, ev.evento === "recorrido" ? "→ " + ev.resultado : ""].filter(Boolean).join(" · ");
+    li.append(t, s); ul.appendChild(li);
+  }
+}
+
+async function refrescar() {
+  try { pintar(await (await api("/api/estado")).json()); }
+  catch (err) { $("titulo").textContent = "Sin conexión con la PC"; $("sub").textContent = String(err.message || err);
+                $("anillo").className = "anillo mal"; }
+}
+
+function mostrar(titulo, src) {
+  $("vistaTarjeta").hidden = false; $("vistaTitulo").textContent = titulo;
+  $("vista").src = src; $("vistaTarjeta").scrollIntoView({ behavior: "smooth" });
+}
+
+async function accion(boton, fn) {
+  const txt = boton.textContent; boton.disabled = true; $("aviso").textContent = "";
+  try { await fn(); } catch (err) { $("aviso").textContent = String(err.message || err); }
+  boton.disabled = false; boton.textContent = txt; refrescar();
+}
+
+$("bPantalla").onclick = e => accion(e.target, async () => {
+  e.target.textContent = "…";
+  const r = await api("/api/pantalla");
+  if (!r.ok) throw new Error((await r.json()).detalle || "no pude sacar la captura");
+  mostrar("Pantalla", URL.createObjectURL(await r.blob()));
+});
+$("bInventario").onclick = e => accion(e.target, async () => {
+  e.target.textContent = "abriendo…";
+  const r = await (await api("/api/inventario", { method: "POST" })).json();
+  if (!r.ok) throw new Error(r.detalle || "no pude ver el inventario");
+  const img = await api("/api/inventario");
+  mostrar("Inventario", URL.createObjectURL(await img.blob()));
+});
+$("bPrender").onclick = e => accion(e.target, async () => {
+  const r = await (await api("/api/prender", { method: "POST", body: JSON.stringify({ modo: modoElegido }) })).json();
+  $("aviso").textContent = r.ok ? r.detalle : (r.detalle || "no se pudo");
+});
+$("bFrenar").onclick = e => accion(e.target, async () => {
+  if (!confirm("¿Frenar el bot?")) return;
+  const r = await (await api("/api/frenar", { method: "POST" })).json();
+  $("aviso").textContent = r.ok ? "Frenado" : (r.detalle || "no se pudo");
+});
+
+if (!TOKEN) { $("sincodigo").hidden = false; }
+else { $("app").hidden = false; refrescar(); setInterval(() => { if (!document.hidden) refrescar(); }, 5000);
+       document.addEventListener("visibilitychange", () => { if (!document.hidden) refrescar(); }); }
+if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js");
+</script>
+</body>
+</html>

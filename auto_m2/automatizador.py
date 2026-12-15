@@ -448,6 +448,7 @@ class Bot:
                    aviso=lambda t: self.vigia.avisar("mineria", f"⛏️ Minar: {t.replace('_', ' ')}.", cooldown=0),
                    muestra_roca=self._muestras_roca())
         log.info("Minar prendido · registro en %s", os.path.dirname(diario.carpeta))
+        self._minero_actual = m
         try:
             m.correr()
         except Exception:
@@ -455,6 +456,7 @@ class Bot:
             self.parar("minar: error, ver el log")
             return
         finally:
+            self._minero_actual = None
             if caminante:
                 caminante.camino.soltar_todo()
         if m.terminado and not run.stop.is_set():
@@ -659,6 +661,38 @@ class Bot:
             self.tocar("i")
             return "apreté i"
 
+        def ver_inventario(_a):
+            """Abre el inventario, lo fotografía y lo vuelve a cerrar (para el celular). Mientras, el minero no lo cierra."""
+            import cv2
+            from core import ventanas
+            if not self.vigia.reviver().traer_juego():
+                raise RuntimeError("no pude traer el juego al frente")
+            m = getattr(self, "_minero_actual", None)
+            if m:
+                m.pausar_ventana(8.0)
+            foto = self.vigia.capture.capture
+
+            def esperar(abierta: bool) -> bool:
+                for _ in range(8):
+                    time.sleep(0.25)
+                    if ventanas.equipamiento_abierto(foto()) == abierta:
+                        return True
+                return False
+            for _ in range(2):
+                if ventanas.equipamiento_abierto(foto()) or (self.tocar("i") or esperar(True)):
+                    break
+            reposo()                                       # el mouse encima de un ítem tapa el inventario con su cartel
+            time.sleep(0.4)
+            f = foto()
+            ruta = os.path.join(BASE_DIR, "control", "inventario.png")
+            cv2.imwrite(ruta, f)
+            for _ in range(2):
+                if not ventanas.equipamiento_abierto(foto()) or (self.tocar("i") or esperar(False)):
+                    break
+            if m:
+                m.pausar_ventana(0.0)
+            return ruta
+
         def salir(_a):
             """Cierra el bot entero (suelta las teclas y frena antes). Sin esto, un bot abierto como administrador no se puede cerrar desde afuera."""
             def cerrar():
@@ -670,7 +704,7 @@ class Bot:
             return "cerrando"
 
         return {"salir": salir, "estado": estado, "prender": prender, "apagar": apagar, "panico": panico, "captura": captura,
-                "inventario": inventario}
+                "inventario": inventario, "ver_inventario": ver_inventario}
 
     def aceptar_afk(self, x: int, y: int) -> None:
         """Clic en el OK del cartel «Estás en modo AFK» (x, y en coordenadas del juego). Trae el juego al frente si hace falta."""

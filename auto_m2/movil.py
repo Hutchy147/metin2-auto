@@ -1,0 +1,297 @@
+"""Panel para el celular: una página chica (se instala como app) que muestra qué está haciendo el bot y le da unas pocas órdenes.
+
+Corre aparte del bot (`movil.bat`), así puede decir «el bot está cerrado» y, más adelante, abrir el juego y el bot. No toca el juego
+por su cuenta: todo lo que hace pasa por el control por archivo del bot (`auto_m2/control.py`), con su lista cerrada de órdenes.
+
+Seguridad: solo atiende direcciones de la red de la casa (192.168.x, 10.x, 172.16-31.x) o de Tailscale (100.64/10), nunca de
+internet, y cada pedido trae un código (`movil.token` en config.json; si falta se crea uno y queda en control/movil_token.txt). No
+guarda ni pide contraseñas del juego.
+
+    .venv\\Scripts\\python -m auto_m2.movil            → http://<ip de la PC>:8766/?t=<código>
+"""
+import csv
+import glob
+import hmac
+import ipaddress
+import json
+import logging
+import os
+import secrets
+import socket
+import threading
+import time
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import parse_qs, urlparse
+
+from core.config import BASE_DIR
+
+log = logging.getLogger("movil")
+
+PUERTO = 8766
+UI = os.path.join(BASE_DIR, "ui", "movil")
+CONTROL = os.path.join(BASE_DIR, "control")
+MINERIA = os.path.join(BASE_DIR, "vetas", "mineria")
+REDES = [ipaddress.ip_network(r) for r in ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "::1/128")]
+# Órdenes que acepta desde el celular (el bot además tiene su propia lista cerrada).
+MODOS = {"minar": "Minar", "pesca": "Pesca", "exp": "Autocaza"}
+TIPOS = {"text/html": ".html", "application/manifest+json": ".webmanifest", "text/javascript": ".js", "image/png": ".png", "image/svg+xml": ".svg"}
+_orden_lock = threading.Lock()
+
+
+def cargar_config() -> Dict[str, Any]:
+    try:
+        with open(os.path.join(BASE_DIR, "config.json"), encoding="utf-8") as f:
+            return json.load(f).get("movil", {}) or {}
+    except (OSError, ValueError):
+        return {}
+
+
+def token() -> str:
+    t = cargar_config().get("token")
+    if t:
+        return str(t)
+    ruta = os.path.join(CONTROL, "movil_token.txt")
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            t = f.read().strip()
+    except OSError:
+        t = ""
+    if len(t) < 16:
+        t = secrets.token_urlsafe(18)
+        os.makedirs(CONTROL, exist_ok=True)
+        with open(ruta, "w", encoding="utf-8") as f:
+            f.write(t)
+    return t
+
+
+def permitida(ip: str) -> bool:
+    try:
+        a = ipaddress.ip_address(ip.split("%")[0])
+    except ValueError:
+        return False
+    if getattr(a, "ipv4_mapped", None):
+        a = a.ipv4_mapped
+    return any(a in r for r in REDES if r.version == a.version)
+
+
+def ordenar(cmd: str, arg: Optional[str] = None, espera: float = 12.0, carpeta: str = CONTROL) -> Dict[str, Any]:
+    """Deja la orden para el bot y espera su respuesta. Si el bot no está corriendo, contesta `{"ok": False, "cerrado": True}`."""
+    with _orden_lock:
+        oid = f"movil-{time.time():.3f}"
+        orden = {"id": oid, "t": time.time(), "cmd": cmd}
+        if arg is not None:
+            orden["arg"] = arg
+        ruta, resp = os.path.join(carpeta, "orden.json"), os.path.join(carpeta, "respuesta.json")
+        tmp = ruta + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(orden, f)
+        os.replace(tmp, ruta)
+        fin = time.time() + espera
+        while time.time() < fin:
+            time.sleep(0.15)
+            try:
+                with open(resp, encoding="utf-8") as f:
+                    r = json.load(f)
+            except (OSError, ValueError):
+                continue
+            if r.get("id") == oid:
+                return r
+        try:                                               # nadie la tomó: el bot está cerrado o sin control
+            with open(ruta, encoding="utf-8") as f:
+                mia = json.load(f).get("id") == oid
+            if mia:
+                os.remove(ruta)
+        except (OSError, ValueError):
+            pass
+        return {"ok": False, "cerrado": True, "detalle": "el bot no contesta (¿está cerrado?)"}
+
+
+# --- lo que se lee de los registros de minería -------------------------------------------------------------------------------
+
+INTERESANTES = {"veta_identificada", "llegada", "deja_veta", "desaparecio", "canal", "recorrido", "ventana_equipamiento",
+                "sin_roca", "desbloqueo", "pasito", "trabado", "muerte", "ia_lugar"}
+
+
+def ultima_corrida(carpeta: str = MINERIA) -> Optional[str]:
+    cs = [c for c in glob.glob(os.path.join(carpeta, "2*")) if os.path.isfile(os.path.join(c, "eventos.csv"))]
+    return max(cs) if cs else None
+
+
+def resumen_mineria(carpeta: Optional[str] = None, ahora: Optional[float] = None) -> Dict[str, Any]:
+    carpeta = carpeta or ultima_corrida()
+    if not carpeta:
+        return {"corrida": None}
+    ruta = os.path.join(carpeta, "eventos.csv")
+    filas: List[Dict[str, str]] = []
+    try:
+        with open(ruta, encoding="utf-8", newline="") as f:
+            filas = list(csv.DictReader(f))
+    except OSError:
+        pass
+    r: Dict[str, Any] = {"corrida": os.path.basename(carpeta), "exitos": 0, "fallos": 0, "recibidos": 0, "eventos": [],
+                         "canal": None, "estado": None, "veta": None, "pos": None, "ultimo": None, "hace": None}
+    veta_actual = None
+    for fila in filas:
+        ev, msg = fila.get("evento", ""), fila.get("mensaje", "")
+        if fila.get("canal"):
+            r["canal"] = fila["canal"]
+        if fila.get("estado"):
+            r["estado"] = fila["estado"]
+        if fila.get("posicion"):
+            r["pos"] = fila["posicion"]
+        if fila.get("tipo_veta"):
+            veta_actual = fila["tipo_veta"]
+        if ev == "chat":
+            r["exitos"] += msg == "satisfactoria"
+            r["fallos"] += msg == "fallo"
+            r["recibidos"] += msg == "recibido"
+        if ev == "deja_veta" or (ev == "recorrido" and not fila.get("tipo_veta")):
+            veta_actual = None
+        if ev in INTERESANTES or (ev == "chat" and msg in ("satisfactoria", "fallo")):
+            r["eventos"].append({"hora": fila.get("hora", "")[11:19], "canal": fila.get("canal", ""), "veta": fila.get("tipo_veta", ""),
+                                 "evento": ev, "mensaje": msg, "resultado": fila.get("resultado", "")})
+        r["ultimo"] = fila.get("hora")
+    r["veta"] = veta_actual
+    r["eventos"] = r["eventos"][-25:][::-1]
+    if r["ultimo"]:
+        try:
+            t = time.mktime(time.strptime(r["ultimo"][:19], "%Y-%m-%d %H:%M:%S"))
+            r["hace"] = round((ahora or time.time()) - t)
+        except ValueError:
+            pass
+    return r
+
+
+def estado_completo() -> Dict[str, Any]:
+    bot = ordenar("estado", espera=3.0)
+    e = {"bot": "cerrado" if bot.get("cerrado") else ("ok" if bot.get("ok") else "error"), "detalle": bot.get("detalle"),
+         "mineria": resumen_mineria(), "hora": time.strftime("%H:%M:%S")}
+    d = bot.get("detalle") if isinstance(bot.get("detalle"), dict) else {}
+    e["modo"] = d.get("modo")
+    e["foco"] = d.get("foco")
+    e["vida"] = d.get("vida")
+    e["modos"] = MODOS
+    return e
+
+
+# --- servidor ----------------------------------------------------------------------------------------------------------------
+
+class Manejador(BaseHTTPRequestHandler):
+    server_version = "AutoM2Movil/1"
+    clave: str = ""
+
+    def log_message(self, fmt: str, *args) -> None:   # al log, no a la consola
+        log.info("%s %s", self.client_address[0], fmt % args)
+
+    def _enviar(self, codigo: int, cuerpo: bytes, tipo: str = "application/json; charset=utf-8", cache: bool = False) -> None:
+        self.send_response(codigo)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Content-Length", str(len(cuerpo)))
+        self.send_header("Cache-Control", "max-age=300" if cache else "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(cuerpo)
+
+    def _json(self, obj: Any, codigo: int = 200) -> None:
+        self._enviar(codigo, json.dumps(obj, ensure_ascii=False).encode("utf-8"))
+
+    def _autorizado(self) -> bool:
+        if not permitida(self.client_address[0]):
+            return False
+        q = parse_qs(urlparse(self.path).query)
+        dado = self.headers.get("X-Token") or (q.get("t") or [""])[0]
+        return bool(dado) and hmac.compare_digest(dado.encode(), self.clave.encode())
+
+    def _archivo(self, nombre: str) -> None:
+        ruta = os.path.normpath(os.path.join(UI, nombre))
+        if not ruta.startswith(os.path.normpath(UI) + os.sep) or not os.path.isfile(ruta):
+            return self._enviar(404, b"{}")
+        ext = os.path.splitext(ruta)[1]
+        tipo = next((t for t, e in TIPOS.items() if e == ext), "application/octet-stream")
+        with open(ruta, "rb") as f:
+            self._enviar(200, f.read(), tipo + ("; charset=utf-8" if tipo.startswith("text") else ""), cache=ext == ".png")
+
+    def _imagen(self, ruta: str) -> None:
+        import cv2
+        im = cv2.imread(ruta) if os.path.isfile(ruta) else None
+        if im is None:
+            return self._json({"ok": False, "detalle": "no hay imagen"}, 404)
+        ok, buf = cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, 82])
+        self._enviar(200, buf.tobytes(), "image/jpeg")
+
+    def do_GET(self) -> None:
+        if not permitida(self.client_address[0]):
+            return self._enviar(403, b"{}")
+        camino = urlparse(self.path).path
+        if camino in ("/", "/index.html"):
+            return self._archivo("index.html")
+        if camino in ("/manifest.webmanifest", "/sw.js", "/icono.png", "/icono.svg"):
+            return self._archivo(camino[1:])
+        if not self._autorizado():
+            return self._json({"ok": False, "detalle": "falta el código"}, 401)
+        if camino == "/api/estado":
+            return self._json(estado_completo())
+        if camino == "/api/pantalla":
+            r = ordenar("captura", espera=8.0)
+            return self._imagen(os.path.join(CONTROL, "captura.png")) if r.get("ok") else self._json(r, 503)
+        if camino == "/api/inventario":
+            return self._imagen(os.path.join(CONTROL, "inventario.png"))
+        return self._enviar(404, b"{}")
+
+    def do_POST(self) -> None:
+        if not self._autorizado():
+            return self._json({"ok": False, "detalle": "falta el código"}, 401)
+        camino = urlparse(self.path).path
+        try:
+            largo = min(int(self.headers.get("Content-Length") or 0), 4096)
+            cuerpo = json.loads(self.rfile.read(largo) or b"{}")
+        except (ValueError, OSError):
+            cuerpo = {}
+        if camino == "/api/inventario":
+            r = ordenar("ver_inventario", espera=15.0)
+            return self._json(r, 200 if r.get("ok") else 503)
+        if camino == "/api/prender":
+            modo = str(cuerpo.get("modo", ""))
+            if modo not in MODOS:
+                return self._json({"ok": False, "detalle": "modo desconocido"}, 400)
+            return self._json(ordenar("prender", modo))
+        if camino == "/api/frenar":
+            return self._json(ordenar("apagar"))
+        if camino == "/api/iniciar":            # pendiente: abrir el juego con el launcher y después el bot (sin guardar contraseñas acá)
+            return self._json({"ok": False, "detalle": "todavía no: abrir el juego desde el celular viene más adelante"}, 501)
+        return self._enviar(404, b"{}")
+
+
+def ip_local() -> str:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.168.0.1", 9))                  # no manda nada: solo elige la interfaz de la red de la casa
+            return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+
+
+def servir(puerto: Optional[int] = None, host: str = "0.0.0.0") -> Tuple[ThreadingHTTPServer, str]:
+    """`host` 127.0.0.1 en las pruebas: escuchar en la red hace saltar el cartel del firewall de Windows encima del juego (15/12)."""
+    puerto = int(cargar_config().get("puerto") or PUERTO) if puerto is None else int(puerto)
+    Manejador.clave = token()
+    srv = ThreadingHTTPServer((host, puerto), Manejador)
+    srv.daemon_threads = True
+    return srv, f"http://{ip_local()}:{puerto}/?t={Manejador.clave}"
+
+
+def main() -> None:
+    logging.basicConfig(filename=os.path.join(BASE_DIR, "movil.log"), level=logging.INFO,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    srv, url = servir()
+    with open(os.path.join(CONTROL, "movil_url.txt"), "w", encoding="utf-8") as f:
+        f.write(url + "\n")
+    log.warning("Panel del celular en %s", url.split("?")[0])
+    print(url, flush=True)
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
