@@ -65,6 +65,7 @@ class Caminante:
         self.por_escalera = False                          # True: puede pasar a la otra sección por la escalera
         self._resto = 0.0                                  # lo que falta después del tramo que se está caminando
         cerrar_linea(mapa)
+        self._fijas = {k for k, e in mapa.celdas.items() if e == "b"}       # bloqueadas en el archivo: no se olvidan
         c = self.camino = Camino(lambda: self._leer(), apretar, soltar, mapa, dormir=dormir, reloj=reloj,
                                  abortar=lambda: self._abortar() or not foco(), avisar=aviso)
         c.alejarse = ("marca_8", "marca_9")                # los carruseles: el borde engancha (Mateo, 12/12)
@@ -264,14 +265,40 @@ class Caminante:
             self.ruta = None
 
     def _tramo(self, desde: Punto, destino: Punto, tolerancia: float) -> str:
-        """Un viaje sin salir de la sección."""
+        """Un viaje sin salir de la sección. Sin ruta desde donde está, olvida las celdas que bloqueó en esta corrida alrededor y, si
+        tampoco, da un paso atrás: el 13/12 marcó la celda de adelante, pegado al acantilado, y quedó 2 h sin ruta a ningún lado."""
         self.ruta, self._chico, self._de = None, None, seccion(desde)
         self.camino.filtro.reiniciar()
         try:
-            return self.camino.ir_a(destino, tolerancia=tolerancia)
+            r = self.camino.ir_a(destino, tolerancia=tolerancia)
+            for salida in ("olvidar", "atras"):
+                if r != "ruta_prohibida" or self._abortar():
+                    break
+                pos = self.camino._leer_estable() or desde
+                if salida == "olvidar":
+                    n = self.olvidar_bloqueos(pos)
+                    if not n:
+                        continue
+                    self.evento("desbloqueo", resultado=f"celdas={n}", mensaje=f"en={pos[0]:.0f},{pos[1]:.0f}")
+                else:
+                    self.destrabar(0.8, 2.0, "sad")
+                    self.evento("desbloqueo", resultado="paso_atras", mensaje=f"en={pos[0]:.0f},{pos[1]:.0f}")
+                self.camino.filtro.reiniciar()
+                r = self.camino.ir_a(destino, tolerancia=tolerancia)
+            return r
         finally:
             self.camino.soltar_todo()
             self.ruta = None
+
+    def olvidar_bloqueos(self, pos: Punto, radio: float = 8.0) -> int:
+        """Desmarca las celdas que se bloquearon en esta corrida a menos de `radio` unidades. Las del archivo del mapa quedan."""
+        m = self.camino.mapa
+        cerca = [k for k, e in m.celdas.items() if e == "b" and k not in self._fijas
+                 and math.hypot((k[0] + 0.5) * m.celda - pos[0], (k[1] + 0.5) * m.celda - pos[1]) <= radio]
+        for k in cerca:
+            m.celdas[k] = "p"
+            self.camino.trabas.pop(k, None)
+        return len(cerca)
 
     def _planeo(self, pos: Punto, ruta: List[Punto]) -> None:
         self.ruta = [pos] + list(ruta) if ruta else None

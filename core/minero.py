@@ -82,6 +82,9 @@ class Config:
     tras_pasito: float = 0.5           # s entre el paso al costado y el clic en la roca
     releer_sin_lugar: float = 2.0      # s entre lecturas si no hay ningún punto libre
     sin_roca: float = 3.0              # s en PICAR sin encontrar la roca antes de reubicarse
+    ve_roca: float = 7.0               # u: más cerca que esto la roca tiene que verse en la pantalla (radio_roca / px_por_unidad, con margen)
+    descarte_sin_roca: float = 600.0   # s que no se elige una veta que no se vio en la pantalla desde ninguno de los cuatro lados
+    recordar_sin_roca: float = 900.0   # s que se recuerda dónde se dejó una veta por no ver la roca: la segunda vez ahí, se veta
     # 6. regla de veta
     comun_sin_picar: float = 15.0      # s sin picar al lado de una veta común antes de descartarla
     descarte: float = 120.0            # s que una veta común descartada no se vuelve a elegir
@@ -192,6 +195,8 @@ class Minero:
         self.veta: Optional[Veta] = None           # la que se está trabajando
         self._ultima: Optional[Veta] = None        # a la que van las líneas que llegan después de dejarla
         self._descartadas: Dict[str, float] = {}   # id -> hasta cuándo
+        self._vetadas: List[Tuple[int, int, float]] = []       # (x, y, hasta): no se ve la roca desde donde se puede parar
+        self._sin_roca_en: List[Tuple[int, int, float]] = []   # (x, y, hasta): se dejó una veta ahí por no ver la roca
         self._primero_al_medio = False             # recién entró al canal: antes de una común, pasar por el punto medio
         self._en_medio: Optional[bool] = None      # para anotar una sola vez que va o que llegó
         self._corte: Optional[str] = None
@@ -487,6 +492,7 @@ class Minero:
         self._dejar("cambio_de_canal")
         self.cerrar("cambio_de_canal")
         self._descartadas.clear()
+        self._sin_roca_en.clear()                          # otras vetas; las vetadas no: es el lugar el que no deja ver la roca
         self._ultima = self._pos_previa = self._canal_otro = self._en_medio = self._mira_desde = None
         self._primero_al_medio = True
         self.canal = canal_nuevo
@@ -555,7 +561,7 @@ class Minero:
         """Solo tipos permitidos, a las que se puede ir, sin agotadas ni descartadas."""
         ahora = self.reloj()
         return [v for v in self.vetas if v.ausente_desde is None and not v.agotada and self._prioridad(v.tipo) > 0
-                and self._descartadas.get(v.id, 0.0) <= ahora and self._de_este_lado(v) and self._hay_parada(v)]
+                and self._descartadas.get(v.id, 0.0) <= ahora and not self._vetada(v) and self._de_este_lado(v) and self._hay_parada(v)]
 
     def _prioridad(self, tipo: str) -> float:
         extra = [t for t in (_plano(t).strip() for t in self.cfg.tipos_extra.split(",")) if t]
@@ -760,7 +766,9 @@ class Minero:
     def _por_que_cortar(self, f) -> Optional[str]:
         if self._interrumpido(f) or self._regla_de_veta() or self.terminado or self.veta is not self._viaje_de:
             return "interrumpido"
-        if self._para_leer() is not None:                  # puede ser una Lágrima
+        # puede ser una Lágrima. Yendo a una Lágrima no: nada la supera y los nombres no se leen en IR, así que cortaba cada viaje
+        # al medio segundo y se quedaba quieto (13/12, 15:58 a 16:05)
+        if self._para_leer() is not None and not (self.veta and self.veta.lagrima):
             return "punto_nuevo"
         if self.veta is None:
             v = self._elegir()
@@ -929,11 +937,63 @@ class Minero:
         elif self.reloj() - self._desde >= self.cfg.sin_roca:
             self.caso("sin_roca", f, veta=self.veta.id if self.veta else "")
             self._sin_roca += 1
-            if self.veta and self.veta.en_pantalla and self._sin_roca >= self.cfg.max_sin_roca:
-                self._desaparecio(self.veta)               # solo se la conocía por la pantalla
-                self._dejar("desaparecio")
+            if self.veta and self._sin_roca >= self.cfg.max_sin_roca and self._sin_roca_salida():
                 return
             self._entrar(REUBICAR, "sin_roca")
+
+    def _sin_roca_salida(self) -> bool:
+        """Varias veces seguidas sin ver la roca. Sin esto alternaba PICAR y REUBICAR para siempre: 74 min a 11 u de un Ébano que no
+        entraba en la pantalla (13/12, 18:21) y 73 min encima de una Lágrima que otros agotaron (14/12, 01:16), porque la flecha del
+        minimapa tapa el punto y la veta seguía contando como vista. True: ya decidió."""
+        v, n, cfg = self.veta, self._sin_roca, self.cfg
+        d = self.distancia(v)
+        if v.en_pantalla or (d is not None and d <= cfg.ve_roca and n >= 2 * cfg.max_sin_roca):
+            # al lado y sin roca: ya no está. Si sigue, el minimapa la vuelve a mostrar al alejarse; la segunda vez en el mismo lugar
+            # es que la roca no se ve desde donde se para (detrás de una columna): se deja de elegir un rato
+            ahora, otra_vez = self.reloj(), self._vetada(v, "sin_roca")
+            self._anotar("sin_roca", resultado="vetada" if otra_vez else "se_fue", mensaje=f"veces={n}")
+            if v.x is not None:
+                self._sin_roca_en.append((v.x, v.y, ahora + cfg.recordar_sin_roca))
+                if otra_vez:
+                    self._vetar(v)
+            self._desaparecio(v, "sin_roca")
+            self._dejar("desaparecio")
+            return True
+        if d is not None and d <= cfg.ve_roca:
+            if n == cfg.max_sin_roca:                      # un paso corto al costado: puede taparla alguien
+                x = vista.YO[0] + self.rng.choice((-1, 1)) * 90
+                self._anotar("pasito", resultado="derecha" if x > vista.YO[0] else "izquierda", mensaje=f"n=0 sin_roca={n}")
+                self.clic(x, vista.YO[1] + 30)
+                self.dormir(cfg.tras_pasito + 0.5)
+                if self.caminante is not None:
+                    self.caminante.olvidar_rumbo()
+            return False
+        if d is None or self.caminante is None or self.al_lado:
+            return False
+        self._lado += 1                                    # lejos para verla en la pantalla: acercarse por otro lado
+        if self._lado >= 4:
+            self._anotar("sin_roca", resultado="inalcanzable", mensaje=f"d={d:.0f}")
+            self._vetar(v)                                 # también una Lágrima: no se la vio desde ningún lado
+            self._dejar("inalcanzable")
+            return True
+        self._anotar("sin_roca", resultado="otro_lado", mensaje=f"lado={self._lado} d={d:.0f}")
+        self._sin_roca, self._sin_picar_desde = 0, None
+        self._mejor_distancia, self._mejoro = float("inf"), self.reloj()
+        self._roca, self._roca_vista = None, False
+        self._entrar(IR, "sin_roca")
+        return True
+
+    def _vetada(self, v: Veta, cual: str = "vetada") -> bool:
+        """¿`v` cae donde hace poco no se vio la roca (`sin_roca`) o donde quedó vetada?"""
+        ahora, lista = self.reloj(), self._sin_roca_en if cual == "sin_roca" else self._vetadas
+        return v.x is not None and any(h > ahora and math.hypot(v.x - x, v.y - y) <= self.cfg.misma_veta for x, y, h in lista)
+
+    def _vetar(self, v: Veta) -> None:
+        """No se elige por `descarte_sin_roca`, ni ella ni otra que aparezca en el mismo lugar (al volver a verla cambia el id)."""
+        ahora = self.reloj()
+        self._vetadas = [t for t in self._vetadas if t[2] > ahora] + [(v.x, v.y, ahora + self.cfg.descarte_sin_roca)]
+        if self.recorrido:
+            self.recorrido.descartar(self.canal, v.x, v.y, ahora)
 
     def _en_confirmar_inicio(self, f) -> None:
         lleva, medida = self.reloj() - self._desde, self._medir_inicio(f)
