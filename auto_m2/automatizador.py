@@ -26,7 +26,7 @@ import keyboard
 from core import windows
 from auto_m2 import vigia as vigia_mod
 from auto_m2.guardia import Guardia, registrar_parada
-from auto_m2.control import Control
+from auto_m2.control import Control, Rechazo
 from core.diario import nueva_sesion
 from core.config import BASE_DIR, PERFIL, load_config, update_config_keys
 
@@ -179,6 +179,7 @@ class Bot:
         self.vigia = vigia  # None = sin vigilancia (tests); ver auto_m2/vigia.py
         self._diario_actual = None  # el diario de la sesión de minado en curso (core/diario.py)
         self._lock = threading.Lock()  # una secuencia de teclas por vez
+        self._mouse_lock = threading.RLock()  # un dueño del mouse por vez (el minero y las órdenes del celular)
         self._run: Optional[Run] = None
         self._send_keys = send_keys
         from core.ataque import Golpes
@@ -404,7 +405,8 @@ class Bot:
         def en_juego(accion, x: int, y: int) -> None:
             d = rev.a_pantalla(int(x), int(y))
             if d and listo():
-                accion(*d)
+                with self._mouse_lock:                     # si el celular está mirando el inventario, espera
+                    accion(*d)
             else:
                 log.info("Minar: mouse descartado (ventana del juego %s, foco %s)", d, game_focused())
 
@@ -473,6 +475,25 @@ class Bot:
         return self._muestras
 
     _cambiando_canal = False
+
+    def _clic_menu(self, x: int, y: int) -> bool:
+        """Clic en un botón de la interfaz del juego (x, y del cuadro): se posa, mueve un poco y hace clic, como en el cambio de canal."""
+        import ctypes
+        from auto_m2.mouse import mover
+        d = self.vigia.reviver().a_pantalla(int(x), int(y))
+        if not d or not game_focused():
+            return False
+        mover(*d)
+        time.sleep(0.4)
+        u = ctypes.windll.user32
+        for dx, dy in ((4, 2), (-3, -1), (-2, 1), (1, -2)):        # movimiento relativo que suma 0,0
+            u.mouse_event(0x0001, dx, dy, 0, 0)
+            time.sleep(0.08)
+        time.sleep(0.3)
+        u.mouse_event(0x0002, 0, 0, 0, 0)
+        time.sleep(0.15)
+        u.mouse_event(0x0004, 0, 0, 0, 0)
+        return True
 
     def _cambiar_canal(self, n: int, ver, listo, run: Run):
         """Marca que está cambiando de canal (el celular no puede pedir el inventario en medio) y lo cambia."""
@@ -679,44 +700,58 @@ class Bot:
             return "apreté i"
 
         def ver_inventario(_a):
-            """Abre el inventario, lo fotografía y lo vuelve a cerrar (para el celular). Mientras, el minero no lo cierra."""
+            """Abre el inventario, cierra la ventana de equipamiento de arriba (con el mouse encima de un ítem su cartel tapaba
+            todo, Mateo 15/12), corre el mouse a un lugar vacío, fotografía el panel y lo cierra. Tiene el mouse todo ese rato: el
+            minero espera para hacer clic, y no le cierra la ventana."""
             import cv2
             from core import ventanas
             from core.canal import leer_canal
             if self._cambiando_canal or leer_canal(self.vigia.capture.capture()) is None:
-                raise RuntimeError("ahora no: está cambiando de canal o no está en el juego; probá en unos segundos")
+                raise Rechazo("ahora no: está cambiando de canal o no está en el juego; probá en unos segundos")
             if not self.vigia.reviver().traer_juego():
                 raise RuntimeError("no pude traer el juego al frente")
             m = getattr(self, "_minero_actual", None)
-            if m:
-                m.pausar_ventana(8.0)
             foto = self.vigia.capture.capture
 
-            def esperar(abierta: bool) -> bool:
+            def esperar(nombre: str, abierta: bool) -> bool:
                 for _ in range(8):
                     time.sleep(0.25)
-                    if ventanas.equipamiento_abierto(foto()) == abierta:
+                    if ventanas.abierta(foto(), nombre) == abierta:
                         return True
                 return False
-            for _ in range(2):
-                if ventanas.equipamiento_abierto(foto()) or (self.tocar("i") or esperar(True)):
-                    break
-            reposo()                                       # el mouse encima de un ítem tapa el inventario con su cartel
-            time.sleep(0.4)
-            f = foto()
-            ruta = os.path.join(BASE_DIR, "control", "inventario.png")
-            cv2.imwrite(ruta, f)
-            for _ in range(2):
-                if not ventanas.equipamiento_abierto(foto()) or (self.tocar("i") or esperar(False)):
-                    break
-            if m:
-                m.pausar_ventana(0.0)
+
+            with self._mouse_lock:
+                if m:
+                    m.pausar_ventana(15.0)
+                try:
+                    if not ventanas.abierta(foto(), "inventario"):
+                        self.tocar("i")
+                        if not esperar("inventario", True):
+                            raise RuntimeError("no se abrió el inventario")
+                    c = ventanas.cruz(foto(), "equipamiento")
+                    if c:
+                        self._clic_menu(*c)
+                        esperar("equipamiento", False)
+                    reposo()                               # el mouse encima de un ítem tapa el inventario con su cartel
+                    time.sleep(0.5)
+                    f = foto()
+                    cv2.imwrite(os.path.join(BASE_DIR, "control", "inventario_pantalla.png"), f)
+                    recorte = ventanas.recorte_inventario(f)
+                    ruta = os.path.join(BASE_DIR, "control", "inventario.png")
+                    cv2.imwrite(ruta, recorte if recorte is not None else f)
+                finally:
+                    for nombre in ("inventario", "equipamiento"):          # cerrar por la cruz: la I abre las dos de nuevo
+                        c = ventanas.cruz(foto(), nombre)
+                        if c:
+                            self._clic_menu(*c)
+                            esperar(nombre, False)
+                    if m:
+                        m.pausar_ventana(0.0)
             return ruta
 
         def jugar(_a):
             """Si el juego quedó en «Seleccionar personaje» (un cambio de canal cortado a la mitad), aprieta «Jugar» y espera el mundo.
             Solo en esa pantalla: en cualquier otra no hace nada."""
-            import ctypes
             from core.cambio_canal import JUGAR, UMBRAL, pantalla
             foto = self.vigia.capture.capture
             if pantalla(foto(), "personajes") < UMBRAL:
@@ -724,19 +759,9 @@ class Bot:
             rev = self.vigia.reviver()
             if not rev.traer_juego():
                 raise RuntimeError("no pude traer el juego al frente")
-            d = rev.a_pantalla(*JUGAR)
-            if not d:
-                raise RuntimeError("no encuentro el botón")
-            mover(*d)
-            time.sleep(0.4)
-            u = ctypes.windll.user32
-            for dx, dy in ((4, 2), (-3, -1), (-2, 1), (1, -2)):    # como en el cambio de canal: el botón pide que el mouse se pose
-                u.mouse_event(0x0001, dx, dy, 0, 0)
-                time.sleep(0.08)
-            time.sleep(0.3)
-            u.mouse_event(0x0002, 0, 0, 0, 0)
-            time.sleep(0.15)
-            u.mouse_event(0x0004, 0, 0, 0, 0)
+            with self._mouse_lock:
+                if not self._clic_menu(*JUGAR):
+                    raise RuntimeError("no encuentro el botón")
             fin = time.time() + 60
             while time.time() < fin:
                 time.sleep(1.0)

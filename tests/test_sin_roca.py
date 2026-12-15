@@ -121,3 +121,12 @@ def test_al_entrar_a_un_canal_mira_la_ventana_enseguida():
     j.ch = 4
     j.pasos(2.5)
     assert vistas                                          # antes de los 3 s de siempre
+
+
+def test_encuentra_las_cruces_y_recorta_el_inventario():
+    import cv2
+    from pathlib import Path
+    from core import ventanas
+    f = cv2.imread(str(Path(__file__).parent / "datos" / "inventario_abierto.png"))
+    assert ventanas.cruz(f, "equipamiento") == (782, 17) and ventanas.cruz(f, "inventario") == (782, 205)
+    assert ventanas.recorte_inventario(f).shape[:2] == (702, 354)          # hasta el borde derecho del cuadro
