@@ -27,3 +27,26 @@ anduvo bien: con la roca a la vista, pica, recoge y deja la veta al agotarse. Lo
   bloqueadas del archivo del mapa no se tocan.
 
 Tests: `tests/test_sin_roca.py`.
+
+## 15/12 en vivo (con los arreglos)
+| Cuándo | Veta | Llegó en | Intentos | Éxitos | Trabadas |
+|---|---|---|---|---|---|
+| 01:14 a 01:24 | Lágrima CH1 (168, 835), a 15 u | 12,6 s | 22 | 6 | 0 |
+| 01:32 a 01:41 | Lágrima CH3 (100, 799), a 80 u | 21 s | 37 (con la siguiente) | 13 | 0 |
+| 01:41 a 01:48 | Lágrima CH3 (123, 854), a 58 u | 15 s | | | 0 |
+
+Todos los intentos golpearon al primer clic; ningún `sin_roca`. Entre oleadas recorre los 6 canales (~30 s cada cambio) y espera en
+el CH1, como debe.
+
+Frenadas de ese día, todas causadas desde afuera y ya evitadas:
+- 01:10 y 01:29: otra ventana tomó el foco (el visor de la IA; el cartel del firewall que abrió una prueba que escuchaba en la red).
+  Las pruebas de red ahora escuchan solo en 127.0.0.1.
+- 01:49: el inventario pedido desde el celular en medio de un cambio de canal: ahora se rechaza («ahora no»).
+- 01:51: cerrar el bot en medio de un cambio de canal dejó el juego en «Seleccionar personaje». Nueva orden `jugar` (y botón en el
+  celular) que solo actúa en esa pantalla.
+
+Nuevo ese día: cierre automático de la ventana de equipamiento (tapa el minimapa), panel del celular (`movil.bat`), vigía del chat con
+OCR (avisa si hablan de bots; a las 01:16 alguien escribió «pinches bots»), íconos de aviso (`core_templates/avisos/`, para la cartita
+del mensaje directo) e inventario desde el celular (cierra el equipamiento, corre el mouse y manda el panel solo).
+
+Datos para la IA: 3 `intento_lugar` (hacen falta 30 para entrenar; sale uno o dos por veta).
