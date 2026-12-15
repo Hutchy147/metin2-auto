@@ -43,6 +43,25 @@ def marcar_envio() -> None:
     ULTIMO_ENVIO = time.time()
 
 
+
+AVISOS = os.path.join(BASE_DIR, "control", "avisos.jsonl")      # los lee el panel del celular (auto_m2/movil.py)
+
+
+def anotar_aviso(clave: str, texto: str, grave: bool = False, ruta: str = AVISOS) -> None:
+    import json
+    try:
+        os.makedirs(os.path.dirname(ruta), exist_ok=True)
+        if os.path.exists(ruta) and os.path.getsize(ruta) > 64_000:          # quedan los últimos 100
+            with open(ruta, encoding="utf-8") as f:
+                resto = f.readlines()[-100:]
+            with open(ruta, "w", encoding="utf-8") as f:
+                f.writelines(resto)
+        with open(ruta, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"t": time.time(), "hora": time.strftime("%H:%M:%S"), "clave": clave, "texto": texto,
+                                "grave": grave}, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
 class Actividad:
     """¿Estás usando la compu? Mouse por movimiento del cursor, teclado por el hook."""
 
@@ -169,6 +188,7 @@ class Vigia:
         self._avisos[clave] = ahora
         self.ultimo_aviso = (ahora, texto)
         log.warning(texto)
+        anotar_aviso(clave, texto, grave)
         try:
             winsound.PlaySound("SystemHand" if grave else "SystemExclamation", winsound.SND_ALIAS | winsound.SND_ASYNC)
         except RuntimeError:

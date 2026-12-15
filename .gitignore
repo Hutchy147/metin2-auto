@@ -45,3 +45,5 @@ core_templates/detector/
 control/movil_token.txt
 control/movil_url.txt
 movil.log
+control/avisos.jsonl
+vetas/chat_jugadores.csv

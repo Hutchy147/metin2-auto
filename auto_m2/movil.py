@@ -164,6 +164,22 @@ def resumen_mineria(carpeta: Optional[str] = None, ahora: Optional[float] = None
     return r
 
 
+def avisos(ruta: str = os.path.join(CONTROL, "avisos.jsonl"), cuantos: int = 10) -> List[Dict[str, Any]]:
+    """Los últimos avisos del bot (muerte, desconexión, «hablan de bots en el chat»…), el más nuevo primero."""
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            lineas = f.readlines()[-cuantos:]
+    except OSError:
+        return []
+    r = []
+    for l in reversed(lineas):
+        try:
+            r.append(json.loads(l))
+        except ValueError:
+            pass
+    return r
+
+
 def estado_completo() -> Dict[str, Any]:
     bot = ordenar("estado", espera=3.0)
     e = {"bot": "cerrado" if bot.get("cerrado") else ("ok" if bot.get("ok") else "error"), "detalle": bot.get("detalle"),
@@ -173,6 +189,8 @@ def estado_completo() -> Dict[str, Any]:
     e["foco"] = d.get("foco")
     e["vida"] = d.get("vida")
     e["modos"] = MODOS
+    e["avisos"] = avisos()
+    e["ahora"] = time.time()
     return e
 
 

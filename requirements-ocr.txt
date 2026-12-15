@@ -1,0 +1,13 @@
+# Lectura del chat con OCR (auto_m2/vigia_chat.py). Opcional: sin esto el bot anda igual, solo no vigila el chat.
+# RapidOCR pide opencv-python-headless, que choca con el opencv-python del bot: se instala sin dependencias y estas aparte.
+#   .venv\Scripts\pip install --no-deps rapidocr==3.10.1
+#   .venv\Scripts\pip install -r requirements-ocr.txt
+# La primera vez baja sus modelos (unos 15 MB) a la carpeta del paquete.
+onnxruntime
+pyclipper
+shapely
+omegaconf
+pyyaml
+colorlog
+tqdm
+six

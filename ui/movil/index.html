@@ -50,6 +50,8 @@
   ul.eventos time { color:var(--tenue); font-variant-numeric:tabular-nums; flex:none; }
   .aviso { color:var(--ambar); font-size:13px; margin-top:8px; min-height:1em; }
   h2 { font-size:14px; color:var(--tenue); font-weight:600; margin:0 0 8px; text-transform:uppercase; letter-spacing:.6px; }
+  .alerta { background:#3a1f22; border:1px solid #6b2f35; border-radius:var(--r); padding:12px 14px; margin-bottom:12px; font-size:14px; }
+  .alerta b { color:var(--rojo); }
   .sincodigo { text-align:center; padding:40px 10px; color:var(--tenue); }
 </style>
 </head>
@@ -61,6 +63,7 @@
 </div>
 
 <main id="app" hidden>
+  <div id="alerta" class="alerta" hidden></div>
   <section class="tarjeta">
     <div class="estado">
       <div id="anillo" class="anillo">·</div>
@@ -93,6 +96,11 @@
   <section class="tarjeta">
     <h2>Últimos movimientos</h2>
     <ul class="eventos" id="eventos"></ul>
+  </section>
+
+  <section class="tarjeta" id="avisosTarjeta" hidden>
+    <h2>Avisos</h2>
+    <ul class="eventos" id="avisos"></ul>
   </section>
 
   <section class="tarjeta">
@@ -162,8 +170,29 @@ function pintar(e) {
   }
 }
 
+let ultimoAviso = Number(localStorage.getItem("ultimoAviso") || 0);
+function pintarAvisos(e) {
+  const lista = e.avisos || [];
+  $("avisosTarjeta").hidden = !lista.length;
+  const ul = $("avisos"); ul.innerHTML = "";
+  for (const a of lista) {
+    const li = document.createElement("li");
+    const t = document.createElement("time"); t.textContent = a.hora;
+    const s = document.createElement("span"); s.textContent = a.texto;
+    li.append(t, s); ul.appendChild(li);
+  }
+  const grave = lista.find(a => a.grave && e.ahora - a.t < 1800);
+  $("alerta").hidden = !grave;
+  if (grave) { $("alerta").innerHTML = ""; const b = document.createElement("b"); b.textContent = "⚠ " + grave.hora + " ";
+               $("alerta").append(b, document.createTextNode(grave.texto)); }
+  if (lista.length && lista[0].t > ultimoAviso) {
+    if (ultimoAviso && navigator.vibrate) navigator.vibrate([200, 100, 200]);
+    ultimoAviso = lista[0].t; localStorage.setItem("ultimoAviso", String(ultimoAviso));
+  }
+}
+
 async function refrescar() {
-  try { pintar(await (await api("/api/estado")).json()); }
+  try { const e = await (await api("/api/estado")).json(); pintar(e); pintarAvisos(e); }
   catch (err) { $("titulo").textContent = "Sin conexión con la PC"; $("sub").textContent = String(err.message || err);
                 $("anillo").className = "anillo mal"; }
 }

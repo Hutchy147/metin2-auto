@@ -903,6 +903,30 @@ def _una_sola_instancia_por_perfil() -> None:
     globals()["_MUTEX_PERFIL"] = h                                         # vive mientras viva el proceso
 
 
+
+def iniciar_vigia_chat(bot, vigia, cfg: dict):
+    """Lee el chat con OCR mientras hay un modo prendido y avisa si alguien habla de bots (auto_m2/vigia_chat.py). Con
+    `chat_ocr.frenar` además frena el bot. Sin RapidOCR instalado no hace nada."""
+    if not vigia or not cfg.get("activo", True):
+        return None
+    from auto_m2.vigia_chat import VigiaChat, motor_ocr
+    ocr = motor_ocr()
+    if ocr is None:
+        log.info("Chat: sin RapidOCR (requirements-ocr.txt), no se vigila el chat.")
+        return None
+
+    def avisar(linea: str, frame) -> None:
+        vigia.avisar("chat_bots", f"💬 En el chat hablan de bots: «{linea}»", cooldown=0, grave=True)
+        vigia.guardar_captura(frame, "chat_bots")
+        if cfg.get("frenar", False) and bot.active:
+            bot.parar("chat: hablan de bots")
+
+    v = VigiaChat(capturar=vigia.capture.capture, avisar=avisar, ocr=ocr, activo=lambda: bot.active is not None,
+                  periodo=float(cfg.get("periodo", 3.0)))
+    v.iniciar()
+    log.info("Chat: vigilando con OCR (avisa si hablan de bots%s).", ", y frena" if cfg.get("frenar") else "")
+    return v
+
 def main() -> None:
     _una_sola_instancia_por_perfil()
     if hasattr(sys.stdout, "reconfigure"):
@@ -947,6 +971,7 @@ def main() -> None:
         control = Control(bot.manejadores_de_control())
         control.iniciar()
         log.warning("CONTROL POR ARCHIVO ACTIVO: el bot acepta órdenes de control/orden.json (apagalo con control.activo=false).")
+    chat_vigia = iniciar_vigia_chat(bot, vigia, cfg.get("chat_ocr") if isinstance(cfg.get("chat_ocr"), dict) else {})
     sample_requested = threading.Event()
     keyboard.add_hotkey(SAMPLE_HOTKEY, sample_requested.set)
     teclas = " · ".join(f"{m.hotkey} → {m.name}" for m in sorted(MODES.values(), key=lambda m: m.hotkey))
@@ -965,6 +990,8 @@ def main() -> None:
             guardia.cerrar()
         if control:
             control.cerrar()
+        if chat_vigia:
+            chat_vigia.cerrar()
         bot.stop()
         soltar_todo()
         keyboard.unhook_all_hotkeys()
