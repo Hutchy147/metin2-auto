@@ -440,7 +440,8 @@ class Bot:
             caminante = Caminante(ver=ver, apretar=lambda k: key_down(k) if self._send_keys and listo() else None,
                                   soltar=lambda k: self._release(k), mapa=mapa, dormir=lambda s: run.stop.wait(s), reloj=reloj,
                                   foco=listo, aviso=lambda t: log.info("Minar: %s", t))
-        diario = nueva_sesion(str(Path(BASE_DIR) / "vetas" / "mineria"), conservar=30, clase=DiarioMineria)
+        diario = nueva_sesion(str(Path(BASE_DIR) / "vetas" / "mineria"), conservar=30, clase=DiarioMineria,
+                              dejar=("eventos.csv", "vetas.csv", "resumen.csv"))
         self._diario_actual = diario
         self.golpes.olvidar()
         m = Minero(ver=ver, clic=lambda x, y: en_juego(mouse.clic, x, y), clic_der=lambda x, y: en_juego(mouse.clic_derecho, x, y),

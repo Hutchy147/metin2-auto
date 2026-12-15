@@ -104,17 +104,27 @@ class Diario:
                 pass
 
 
-def podar_sesiones(raiz: str, conservar: int = 8) -> int:
-    """Borra las sesiones más viejas de `raiz` (carpetas AAAAmmdd_HHMMSS) y deja las `conservar` últimas.
-    Nunca levanta: si una carpeta no se puede borrar, sigue. Devuelve cuántas borró."""
+def podar_sesiones(raiz: str, conservar: int = 8, dejar: tuple = ()) -> int:
+    """Borra las sesiones más viejas de `raiz` (carpetas AAAAmmdd_HHMMSS) y deja las `conservar` últimas. Con `dejar` (nombres de
+    archivo) de las viejas se borra todo menos esos archivos: los CSV de la minería pesan poco y son los datos de la IA de dónde
+    pararse y de las comparaciones entre días (15/12: con muchos reinicios se perdieron las corridas del 12).
+    Nunca levanta: si una carpeta no se puede borrar, sigue. Devuelve cuántas podó."""
     try:
         nombres = sorted(n for n in os.listdir(raiz) if os.path.isdir(os.path.join(raiz, n)))
     except OSError:
         return 0
     borradas = 0
     for n in nombres[:max(0, len(nombres) - conservar)]:
+        carpeta = os.path.join(raiz, n)
         try:
-            shutil.rmtree(os.path.join(raiz, n))
+            if not dejar:
+                shutil.rmtree(carpeta)
+            else:
+                for e in os.listdir(carpeta):
+                    if e in dejar:
+                        continue
+                    ruta = os.path.join(carpeta, e)
+                    shutil.rmtree(ruta) if os.path.isdir(ruta) else os.remove(ruta)
             borradas += 1
         except OSError:
             log.warning("No pude borrar la sesión vieja %s", n)
@@ -158,10 +168,10 @@ class DiarioMineria(Diario):
             "duracion_s": round(aparecio_hace - visto_hace), "entera": "si" if entera else "no"})
 
 
-def nueva_sesion(raiz: str, reloj: Callable[[], float] = time.time, conservar: int = 8, clase=Diario) -> Diario:
+def nueva_sesion(raiz: str, reloj: Callable[[], float] = time.time, conservar: int = 8, clase=Diario, dejar: tuple = ()) -> Diario:
     """Un Diario con carpeta propia: raiz/AAAAmmdd_HHMMSS/{casos, linea, resumen.csv}.
-    Antes poda las sesiones viejas: quedan las `conservar` últimas (la nueva no cuenta)."""
-    podar_sesiones(raiz, max(0, conservar - 1))
+    Antes poda las sesiones viejas: quedan las `conservar` últimas (la nueva no cuenta); de las otras, solo los archivos `dejar`."""
+    podar_sesiones(raiz, max(0, conservar - 1), dejar)
     base = os.path.join(raiz, time.strftime("%Y%m%d_%H%M%S", time.localtime(reloj())))
     return clase(os.path.join(base, "casos"), resumen=os.path.join(base, "resumen.csv"),
                  linea=os.path.join(base, "linea"), reloj=reloj)
