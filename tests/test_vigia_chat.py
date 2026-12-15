@@ -9,13 +9,15 @@ from auto_m2.vigia import anotar_aviso
 
 
 @pytest.mark.parametrize("linea", ["jugador : pinches bots", "alguien : ese es BOT", "x : lo voy a reportar",
-                                   "y : boteando en el templo", "z : ban a esos macros"])
+                                   "y : boteando en el templo", "z : ban a esos macros",
+                                   "x : hay un gm mirando", "y : el gm abierto a banear bots"])
 def test_detecta_charla_de_bots(linea):
     assert vigia_chat.habla_de_bots(linea)
 
 
 @pytest.mark.parametrize("linea", ["La minería falló.", "Tus puntos de minería han aumentado! (1.270/12.000)",
-                                   "Regresando a la ventana de identificación. Por favor, espera.", "x : robot lindo", "y : vendo botas"])
+                                   "Regresando a la ventana de identificación. Por favor, espera.", "x : robot lindo", "y : vendo botas",
+                                  "As aplicações GM e Moderator estão abertas:"])
 def test_no_se_asusta_con_cualquier_cosa(linea):
     assert not vigia_chat.habla_de_bots(linea)
 

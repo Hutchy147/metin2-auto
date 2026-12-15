@@ -32,8 +32,16 @@ def normalizar(t: str) -> str:
     return re.sub(r"\s+", " ", t).strip()
 
 
+# El anuncio del servidor que busca GMs («As aplicações GM e Moderator estão abertas», 15/12 09:00) nombra al GM sin hablar de bots
+RECLUTAMIENTO = re.compile(r"aplica|candidat|recrut|reclut|inscri|postula|abert|abiert", re.IGNORECASE)
+FUERTES = re.compile(r"\b(bots?|bote\w*|botting|macros?|hack\w*|cheat\w*|ban(ea\w*|eo|ned)?)\b", re.IGNORECASE)
+
+
 def habla_de_bots(linea: str) -> bool:
-    return bool(PALABRAS.search(normalizar(linea)))
+    t = normalizar(linea)
+    if not PALABRAS.search(t):
+        return False
+    return not RECLUTAMIENTO.search(t) or bool(FUERTES.search(t))
 
 
 def motor_ocr():
