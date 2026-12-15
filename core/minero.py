@@ -297,6 +297,8 @@ class Minero:
                 self._sin_resultado_desde = ahora
             if self.veta:
                 self.veta.piques += 1
+            if self.recorrido:
+                self.recorrido.picando()
         self._anotar("estado", resultado=motivo)
 
     def _nueva_veta(self, v: Optional[Veta]) -> None:

@@ -6,7 +6,7 @@ import pytest
 
 from core import cambio_canal as cc
 from core.minero import MINAR
-from core.recorrido import COSECHAR, ESPERAR, Recorrido
+from core.recorrido import COSECHAR, ESPERAR, RECORRER, Recorrido
 from tests.test_minero_camina import CRISTAL, EBANO, LAGRIMA, Templo
 
 DIAMANTE = "Veta de Diamante"
@@ -213,3 +213,23 @@ def test_sesion_vencida_corta_y_lo_dice():
                      lambda s: None, lambda s: t.__setitem__(0, t[0] + s), lambda: t[0])
     assert not c.cambiar(3) and c.sesion and not c.lleno and "lanzador" in c.motivo
     assert t[0] < 10 and cc.JUGAR not in clics                       # no espera los 40 s ni sigue clicando
+
+
+def test_si_la_que_iba_a_cosechar_ya_no_esta_va_a_la_siguiente_anotada():
+    # 15/12 06:55: vuelta entera, Ébano en CH1 y Diamante en CH4; al llegar al 1 el Ébano ya no estaba y se daba otra vuelta
+    r = Recorrido()
+    vistos = {1: [(3.0, "Ébano", 113, 818)], 4: [(2.0, "Diamante", 139, 805)]}
+    destino = None
+    for c in (6, 1, 2, 3, 4, 5):
+        destino = r.leido(c, 10.0, vistos.get(c, []), [])
+    assert destino == 1 and r.fase == COSECHAR
+    assert r.leido(1, 60.0, [], []) == 4 and r.fase == COSECHAR          # sin picar nada: a la siguiente, sin otra vuelta
+    r.picando()
+    assert r.leido(4, 600.0, [], []) == 5 and r.fase == RECORRER          # minó y se terminó: otra vuelta
+
+
+def test_si_la_lagrima_que_corto_la_vuelta_ya_no_esta_sigue_la_vuelta():
+    r = Recorrido()
+    r.leido(1, 0.0, [(2.0, "Diamante", 139, 805)], [])
+    r.eligio_lagrima()                                                     # Lágrima en el 2: se deja de recorrer
+    assert r.leido(2, 30.0, [], []) == 3 and r.fase == RECORRER           # se fue: faltan canales por ver
