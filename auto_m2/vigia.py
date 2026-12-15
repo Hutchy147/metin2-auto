@@ -29,6 +29,7 @@ RENDIMIENTO_CSV = os.path.join(BASE_DIR, "rendimiento.csv")
 EVENTOS_DIR = os.path.join(BASE_DIR, "eventos")  # captura de la pantalla cuando muere o se desconecta
 HP_VIEJO = 5.0           # una lectura de vida más vieja que esto ya no vale
 AVISO_VIDA_BAJA = 0.20
+VIDA_BAJA_SEG = 2.0           # tiene que seguir baja este tiempo para avisar (una lectura suelta en un cambio de canal no)
 COOLDOWN_AVISO = 300.0   # segundos entre avisos del mismo tipo
 # Ícono de veneno (video del 05/12: 0,96 con él, ≤0,43 sin él). Zona donde puede aparecer: x0,y0,x1,y1.
 VENENO_ZONA, VENENO_UMBRAL = (140, 30, 260, 110), 0.85
@@ -204,6 +205,7 @@ class Vigia:
 
     # -- un ciclo de vigilancia ---------------------------------------------
 
+    _vida_baja_desde = None     # desde cuándo la vida se lee baja (sin cortes)
     cambiando_canal = False     # lo prende el automatizador mientras cambia de canal (core/canal.py)
 
     def procesar(self, frame, tapada: bool = False) -> None:
@@ -253,8 +255,14 @@ class Vigia:
         hp = read_bar(frame, self.cfg["hp_bar"]) if (self._ancla and not tapada and self.cfg.get("hp_bar")) else None
         if hp is not None:
             self.hp, self._hp_t = hp, ahora
-            if hp < AVISO_VIDA_BAJA and modo:
+        # Baja de verdad: sigue baja 2 s y no está cambiando de canal. El ancla se renueva cada `exp_seg`: si en el medio entra la
+        # pantalla de carga, la barra se lee casi vacía (15/12 01:57 y 02:26, «Vida baja: 2 %» los dos en un cambio de canal).
+        if hp is not None and hp < AVISO_VIDA_BAJA and modo and not self.cambiando_canal:
+            self._vida_baja_desde = self._vida_baja_desde if self._vida_baja_desde is not None else ahora
+            if ahora - self._vida_baja_desde >= VIDA_BAJA_SEG:
                 self.avisar("vida", f"❤️ Vida baja: {hp:.0%}. Revisá las pociones.", grave=True)
+        else:
+            self._vida_baja_desde = None
 
         if self._veneno_tmpl is not None and self._ancla and not tapada:
             ahora_veneno = match_template(frame[VENENO_ZONA[1]:VENENO_ZONA[3], VENENO_ZONA[0]:VENENO_ZONA[2]],

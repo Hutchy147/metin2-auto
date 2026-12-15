@@ -101,3 +101,22 @@ def test_read_bar_no_se_confunde_con_la_textura_oscura_de_la_barra():
     assert read_bar(img, ROI) > 0.97
     img[40:60, 150:250] = (30, 30, 30)          # mitad vacía
     assert abs(read_bar(img, ROI) - 0.5) < 0.03
+
+
+def test_vida_baja_avisa_solo_si_sigue_baja_y_no_en_un_cambio_de_canal(monkeypatch):
+    # 15/12 01:57 y 02:26: «Vida baja: 2 %» en cambios de canal (la pantalla de carga leída como barra casi vacía)
+    t = [0.0]
+    monkeypatch.setattr("core.scale.read_exp", lambda f: (None, 10.0, []))
+    monkeypatch.setattr(v, "anotar_aviso", lambda *a, **k: None)
+    vg = v.Vigia({"hp_bar": ROI}, bot=FakeBot(), clock=lambda: t[0])
+    vg.procesar(barra(0.05))
+    t[0] = 0.5; vg.procesar(barra(1.0))            # una lectura suelta: nada
+    t[0] = 1.0; vg.procesar(barra(0.05))
+    assert vg.ultimo_aviso is None or "Vida" not in vg.ultimo_aviso[1]
+    vg.cambiando_canal = True
+    t[0] = 5.0; vg.procesar(barra(0.05))
+    assert vg.ultimo_aviso is None or "Vida" not in vg.ultimo_aviso[1]
+    vg.cambiando_canal = False
+    t[0] = 6.0; vg.procesar(barra(0.05))
+    t[0] = 8.5; vg.procesar(barra(0.05))           # baja 2,5 s seguidos: avisa
+    assert "Vida baja" in vg.ultimo_aviso[1]
