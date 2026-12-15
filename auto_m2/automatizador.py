@@ -724,10 +724,15 @@ class Bot:
                 if m:
                     m.pausar_ventana(15.0)
                 try:
-                    if not ventanas.abierta(foto(), "inventario"):
+                    for _ in range(3):                     # a veces el juego no toma la I (15/12 02:06, picando): otra vez
+                        if ventanas.abierta(foto(), "inventario"):
+                            break
                         self.tocar("i")
-                        if not esperar("inventario", True):
-                            raise RuntimeError("no se abrió el inventario")
+                        if esperar("inventario", True):
+                            break
+                    else:
+                        cv2.imwrite(os.path.join(BASE_DIR, "control", "inventario_fallo.png"), foto())
+                        raise RuntimeError("no se abrió el inventario (probá de nuevo)")
                     c = ventanas.cruz(foto(), "equipamiento")
                     if c:
                         self._clic_menu(*c)
