@@ -49,6 +49,7 @@ class Config:
     borde: float = 49.0                # px desde el centro: más afuera el punto sale cortado por el borde y no se lee
     veta_nueva: float = 0.5            # s que un punto tiene que seguir ahí para ir a leerlo (un destello no es una veta)
     max_lecturas: int = 3              # veces que se pasa el mouse por un punto antes de dejarlo sin nombre
+    releer_si_me_movi: float = 10.0    # u: desde otro lugar se vuelve a probar (encima de la veta la flecha tapa el punto, 15/12 02:08)
     releer_cartel: float = 2.0         # s entre una lectura fallida y la próxima
     espera_nombre: float = 0.55        # s con el mouse sobre el punto hasta que sale el cartel
     tipos_extra: str = ""              # solo para pruebas: otros tipos que se minan («cristal, cobre»), con la menor prioridad
@@ -146,6 +147,7 @@ class Veta:
     recolecciones: int = 0             # «Recibido Mineral» confirmados
     lecturas: int = 0                  # veces que se pasó el mouse por su punto sin leer el nombre
     releer: float = float("-inf")      # desde cuándo se puede volver a probar
+    leida_desde: Optional[Tuple[int, int]] = None      # dónde estaba yo en la última lectura fallida
     otra_seccion: bool = False         # ya se anotó que queda del otro lado del acantilado
     en_pantalla: Optional[Tuple[int, int]] = None      # dónde se vio la roca, si el minimapa no la muestra: la tapa la flecha
     sin_lugar: bool = False            # ya se anotó que no hay dónde pararse: adentro de un carrusel
@@ -747,6 +749,11 @@ class Minero:
 
     # -- nombres de las vetas (4) ---------------------------------------------------------
     def _sin_nombre(self) -> List[Veta]:
+        if self.posicion is not None:                      # las que no se pudieron leer de cerca se prueban de nuevo desde otro lugar
+            for v in self.vetas:
+                if (not v.tipo and v.lecturas >= self.cfg.max_lecturas and v.leida_desde is not None
+                        and math.hypot(self.posicion[0] - v.leida_desde[0], self.posicion[1] - v.leida_desde[1]) >= self.cfg.releer_si_me_movi):
+                    v.lecturas, v.leida_desde = 0, None
         return [v for v in self.vetas if not v.tipo and not v.agotada and v.ausente_desde is None and v.lecturas < self.cfg.max_lecturas]
 
     def _para_leer(self) -> Optional[Veta]:
@@ -776,6 +783,7 @@ class Minero:
             self._anotar("veta_identificada", veta=v, mensaje="cartel", resultado=f"{v.x},{v.y}")
             return True
         v.lecturas, v.releer = v.lecturas + 1, self.reloj() + self.cfg.releer_cartel
+        v.leida_desde = tuple(self.posicion) if self.posicion is not None else None
         if v.lecturas >= self.cfg.max_lecturas:
             self._anotar("veta_sin_nombre", veta=v)
             self.caso("veta_sin_nombre", cuadro, veta=v.id, punto=punto)

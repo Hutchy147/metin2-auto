@@ -123,7 +123,7 @@ def test_un_punto_ilegible_se_prueba_tres_veces_y_no_frena_al_bot(monkeypatch):
     j = Templo(monkeypatch, (185, 849), (215, 849, EBANO))
     j.ilegible = True
     j.hasta(lambda: "llego" in j.motivos("punto_medio"))
-    assert len(j.hovers) == 3 and j.casos == ["veta_sin_nombre"]
+    assert len(j.hovers) >= 3 and j.casos == ["veta_sin_nombre"]       # desde el punto medio se vuelve a probar (15/12)
 
 
 def test_un_destello_no_es_una_veta(monkeypatch):
@@ -400,3 +400,16 @@ def test_si_no_pudo_volver_al_medio_espera_y_camina_de_nuevo(monkeypatch):
     j = Templo(monkeypatch, (161, 876), rumbo=270, pared=lambda a, b: j.t < 70, por_escalera=True)      # 70 s encerrado en la escalera
     j.hasta(lambda: "llego" in j.motivos("punto_medio"), tope=180)
     assert "inalcanzable" in j.motivos("punto_medio")
+
+
+def test_una_veta_ilegible_de_cerca_se_vuelve_a_leer_desde_otro_lugar(monkeypatch):
+    # 15/12 02:08: parado encima de una Lágrima la flecha tapaba el punto; desde el medio se leía bien, pero ya no se probaba
+    j = Templo(monkeypatch, (185, 849), (215, 849, EBANO))
+    j.ilegible = True
+    j.hasta(lambda: j.casos == ["veta_sin_nombre"])
+    v = j.m.vetas[0]
+    assert not j.m._sin_nombre()                           # desde el mismo lugar no se insiste
+    v.leida_desde = (v.x, v.y)                             # como si las tres lecturas hubieran sido encima de la veta
+    assert j.m._sin_nombre() == [v] and v.lecturas == 0
+    j.ilegible = False
+    j.hasta(lambda: j.motivos("veta_identificada"))
