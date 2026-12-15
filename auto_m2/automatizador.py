@@ -641,7 +641,14 @@ class Bot:
 
         def estado(_a):
             hp = self.vigia.hp_actual() if self.vigia else None
-            return {"modo": self.active, "foco": game_focused(), "teclas_apretadas": sorted(apretadas()), "vida": hp}
+            r = {"modo": self.active, "foco": game_focused(), "teclas_apretadas": sorted(apretadas()), "vida": hp}
+            try:                                           # en qué pantalla está el juego (para el celular)
+                from core.cambio_canal import UMBRAL, pantalla
+                f = self.vigia.capture.capture()
+                r["pantalla"] = next((k for k in ("mundo", "personajes", "servidores") if pantalla(f, k) >= UMBRAL), None)
+            except Exception:
+                r["pantalla"] = None
+            return r
 
         def prender(a):
             if a not in MODES or not MODES[a].listo:
@@ -706,6 +713,37 @@ class Bot:
                 m.pausar_ventana(0.0)
             return ruta
 
+        def jugar(_a):
+            """Si el juego quedó en «Seleccionar personaje» (un cambio de canal cortado a la mitad), aprieta «Jugar» y espera el mundo.
+            Solo en esa pantalla: en cualquier otra no hace nada."""
+            import ctypes
+            from core.cambio_canal import JUGAR, UMBRAL, pantalla
+            foto = self.vigia.capture.capture
+            if pantalla(foto(), "personajes") < UMBRAL:
+                return "no está en «Seleccionar personaje»: no hago nada"
+            rev = self.vigia.reviver()
+            if not rev.traer_juego():
+                raise RuntimeError("no pude traer el juego al frente")
+            d = rev.a_pantalla(*JUGAR)
+            if not d:
+                raise RuntimeError("no encuentro el botón")
+            mover(*d)
+            time.sleep(0.4)
+            u = ctypes.windll.user32
+            for dx, dy in ((4, 2), (-3, -1), (-2, 1), (1, -2)):    # como en el cambio de canal: el botón pide que el mouse se pose
+                u.mouse_event(0x0001, dx, dy, 0, 0)
+                time.sleep(0.08)
+            time.sleep(0.3)
+            u.mouse_event(0x0002, 0, 0, 0, 0)
+            time.sleep(0.15)
+            u.mouse_event(0x0004, 0, 0, 0, 0)
+            fin = time.time() + 60
+            while time.time() < fin:
+                time.sleep(1.0)
+                if pantalla(foto(), "mundo") >= UMBRAL:
+                    return "entré al juego"
+            return "apreté «Jugar» pero el mundo no terminó de cargar"
+
         def salir(_a):
             """Cierra el bot entero (suelta las teclas y frena antes). Sin esto, un bot abierto como administrador no se puede cerrar desde afuera."""
             def cerrar():
@@ -717,7 +755,8 @@ class Bot:
             return "cerrando"
 
         return {"salir": salir, "estado": estado, "prender": prender, "apagar": apagar, "panico": panico, "captura": captura,
-                "inventario": inventario, "ver_inventario": ver_inventario}
+                "inventario": inventario, "ver_inventario": ver_inventario,
+                "jugar": jugar}
 
     def aceptar_afk(self, x: int, y: int) -> None:
         """Clic en el OK del cartel «Estás en modo AFK» (x, y en coordenadas del juego). Trae el juego al frente si hace falta."""

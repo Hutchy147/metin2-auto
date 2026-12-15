@@ -86,6 +86,7 @@
     <button id="bPrender" class="principal">▶ Prender</button>
     <button id="bFrenar" class="peligro">■ Frenar</button>
   </div>
+  <button id="bJugar" class="principal" style="width:100%;margin-bottom:12px" hidden>🎮 Entrar al juego (está en «Seleccionar personaje»)</button>
   <div class="aviso" id="aviso"></div>
 
   <section class="tarjeta" id="vistaTarjeta" hidden>
@@ -143,6 +144,9 @@ function pintar(e) {
   if (m.canal) sub.push(m.canal);
   if (m.hace != null && e.modo) sub.push(m.hace < 60 ? "hace " + m.hace + " s" : "hace " + Math.round(m.hace / 60) + " min");
   if (e.foco === false && e.modo) { sub.push("⚠ el juego no tiene el foco"); clase = "espera"; }
+  if (e.pantalla === "personajes") { titulo = "Fuera del juego"; sub = ["en «Seleccionar personaje»"]; clase = "mal"; anillo.textContent = "⏏"; }
+  else if (e.pantalla === "servidores") sub.push("en «Elegir servidor»");
+  $("bJugar").hidden = e.pantalla !== "personajes";
   anillo.className = "anillo " + clase;
   $("titulo").textContent = titulo;
   $("sub").textContent = sub.join(" · ");
@@ -224,6 +228,11 @@ $("bInventario").onclick = e => accion(e.target, async () => {
 $("bPrender").onclick = e => accion(e.target, async () => {
   const r = await (await api("/api/prender", { method: "POST", body: JSON.stringify({ modo: modoElegido }) })).json();
   $("aviso").textContent = r.ok ? r.detalle : (r.detalle || "no se pudo");
+});
+$("bJugar").onclick = e => accion(e.target, async () => {
+  e.target.textContent = "entrando… (hasta 1 min)";
+  const r = await (await api("/api/jugar", { method: "POST" })).json();
+  $("aviso").textContent = r.detalle || (r.ok ? "listo" : "no se pudo");
 });
 $("bFrenar").onclick = e => accion(e.target, async () => {
   if (!confirm("¿Frenar el bot?")) return;

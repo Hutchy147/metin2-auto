@@ -188,6 +188,7 @@ def estado_completo() -> Dict[str, Any]:
     e["modo"] = d.get("modo")
     e["foco"] = d.get("foco")
     e["vida"] = d.get("vida")
+    e["pantalla"] = d.get("pantalla")
     e["modos"] = MODOS
     e["avisos"] = avisos()
     e["ahora"] = time.time()
@@ -277,6 +278,8 @@ class Manejador(BaseHTTPRequestHandler):
             return self._json(ordenar("prender", modo))
         if camino == "/api/frenar":
             return self._json(ordenar("apagar"))
+        if camino == "/api/jugar":              # el juego quedó en «Seleccionar personaje»: apretar «Jugar»
+            return self._json(ordenar("jugar", espera=75.0))
         if camino == "/api/iniciar":            # pendiente: abrir el juego con el launcher y después el bot (sin guardar contraseñas acá)
             return self._json({"ok": False, "detalle": "todavía no: abrir el juego desde el celular viene más adelante"}, 501)
         return self._enviar(404, b"{}")
