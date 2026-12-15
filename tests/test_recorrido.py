@@ -200,3 +200,16 @@ def test_canal_lleno_cierra_el_aviso_y_entra_al_siguiente(pierde):
     e, c = _juego_lleno({1}, pierde)
     assert not c.cambiar(1) and c.lleno and e["p"] == "servidores"
     assert c.cambiar(2) and not c.lleno and e["fila"] == 2
+
+
+# -- sesión vencida (15/12 03:45): el juego pide reabrir el lanzador; reintentar canales no sirve ------------
+
+def test_sesion_vencida_corta_y_lo_dice():
+    vencida = cv2.imread(str(Path(__file__).parent / "datos" / "sesion_vencida.png"))
+    assert cc.pantalla(vencida, "sesion") >= cc.UMBRAL and cc.pantalla(vencida, "lleno") < cc.UMBRAL
+    assert all(cc.pantalla(IM[n], "sesion") < cc.UMBRAL for n in IM)
+    t, clics = [0.0], []
+    c = cc.Cambiador(lambda: IM["servidores"] if not clics else vencida, lambda x, y: clics.append((x, y)), lambda k: None,
+                     lambda s: None, lambda s: t.__setitem__(0, t[0] + s), lambda: t[0])
+    assert not c.cambiar(3) and c.sesion and not c.lleno and "lanzador" in c.motivo
+    assert t[0] < 10 and cc.JUGAR not in clics                       # no espera los 40 s ni sigue clicando

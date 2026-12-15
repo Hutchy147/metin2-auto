@@ -14,6 +14,7 @@ ZONAS: Dict[str, Tuple[int, int, int, int]] = {
     "menu": (305, 160, 495, 215), "servidores": (200, 130, 600, 165),
     "personajes": (10, 30, 140, 55), "mundo": (650, 25, 690, 135),
     "lleno": (272, 275, 530, 295),          # «¡Este canal está lleno! Por favor, selecciona otro.»
+    "sesion": (275, 270, 522, 300),         # «No se ha podido abrir el cliente. Por favor, arranca de nuevo el lanzador…»
 }
 UMBRAL = 0.6
 MARGEN = 25
@@ -90,6 +91,7 @@ class Cambiador:
         self._clic, self._tecla = clic, tecla
         self.motivo = ""
         self.lleno = False          # el último intento terminó en «canal lleno»
+        self.sesion = False         # se venció la sesión: ningún canal va a entrar hasta abrir el lanzador a mano
 
     def esperar(self, nombre: str, tope: float, umbral: float = UMBRAL) -> bool:
         fin = self.reloj() + tope
@@ -147,7 +149,7 @@ class Cambiador:
     def _cambiar(self, canal: int) -> bool:
         self.por_golpes = False
         self.avisar(f"Cambio de canal: voy al CH{canal}.")
-        self.lleno = False
+        self.lleno = self.sesion = False
         return self._a_seleccion() and self._entrar(canal)
 
     def _a_seleccion(self) -> bool:
@@ -195,8 +197,11 @@ class Cambiador:
         self.clic(x, y)
         self.dormir(0.6)
         self.clic(*OK)
-        if not self.esperar_uno(("personajes", "lleno"), 40):
+        if not self.esperar_uno(("personajes", "lleno", "sesion"), 40):
             return self._falla("no llegué a «Seleccionar personaje».")
+        if pantalla(self.capturar(), "sesion") >= UMBRAL:
+            self.sesion = True
+            return self._falla("se venció la sesión: hay que abrir el lanzador e iniciar sesión.")
         if pantalla(self.capturar(), "lleno") >= UMBRAL:
             self.lleno = True
             self._cerrar_aviso()

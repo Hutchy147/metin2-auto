@@ -540,10 +540,13 @@ class Bot:
                 return leer_canal(ver()) or n              # manda lo que dice el cartel
             if c.lleno:
                 return "lleno"
+            if c.sesion:                                   # 15/12 03:45: 7 canales seguidos «no llegué», con este cartel puesto
+                self.parar("se venció la sesión del juego: hay que abrir el lanzador e iniciar sesión a mano")
+                return None
             if not run.stop.is_set() and self._diario_actual is not None:
                 f = ver()
                 self._diario_actual.caso("canal_fallo", f, canal=n, razon=c.motivo,
-                                         **{k: round(pantalla(f, k), 2) for k in ("mundo", "menu", "servidores", "personajes", "lleno")})
+                                         **{k: round(pantalla(f, k), 2) for k in ("mundo", "menu", "servidores", "personajes", "lleno", "sesion")})
             return "golpes" if c.por_golpes else None
         finally:
             self.vigia.cambiando_canal = False

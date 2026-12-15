@@ -154,6 +154,7 @@ class Vigia:
         self.veneno, self._veneno_t = False, float("-inf")
         self._veneno_tmpl = load_template(os.path.join(TEMPLATES_DIR, "veneno_icono.png"))
         self._ancla = False  # ¿se vio la interfaz en la última lectura de EXP?
+        self._parada_avisada = None  # muerte/desconexión ya avisada: no se repite cada minuto mientras siga en esa pantalla
         self.actividad = Actividad(ignorar=("0", "7", "8", "9", str(cfg.get("sample_hotkey", "f10"))), clock=clock)
         self.rend = Rendimiento()
         self.stop = threading.Event()
@@ -217,6 +218,9 @@ class Vigia:
                 if ev["id"] == "desconexion_menu" and self.cambiando_canal:
                     return          # la pantalla de servidores es esperada: el bot está cambiando de canal a propósito
                 if ev["id"] in STOP_EVENTS:
+                    if ev["id"] == self._parada_avisada and not getattr(self.bot, "active", None):
+                        return      # 15/12 03:51: con el bot ya frenado se repetía cada minuto en el celular
+                    self._parada_avisada = ev["id"]
                     log.warning("Vigía: %s detectado (cambiando_canal=%s, modo=%s, score=%.2f)", ev["id"], self.cambiando_canal,
                                 getattr(self.bot, "active", None), score)
                     modo_id = getattr(self.bot, "active_id", None)
@@ -249,6 +253,8 @@ class Vigia:
             from core.scale import read_exp  # recién acá: carga OpenCV
             leido = read_exp(frame)
             self._exp_t, self._ancla = ahora, leido is not None
+            if self._ancla:
+                self._parada_avisada = None     # volvió al juego: la próxima se avisa
             exp = leido[1] if leido else None
 
         # La vida solo vale si la interfaz se ve (ancla de EXP encontrada) y la ventana no está tapada.

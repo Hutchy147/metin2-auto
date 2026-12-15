@@ -120,3 +120,19 @@ def test_vida_baja_avisa_solo_si_sigue_baja_y_no_en_un_cambio_de_canal(monkeypat
     t[0] = 6.0; vg.procesar(barra(0.05))
     t[0] = 8.5; vg.procesar(barra(0.05))           # baja 2,5 s seguidos: avisa
     assert "Vida baja" in vg.ultimo_aviso[1]
+
+
+def test_la_desconexion_se_avisa_una_vez_con_el_bot_frenado(monkeypatch):
+    class Det:
+        def process_frame(self, frame, now, cb): cb({"id": "desconexion_menu"}, 1.0, frame)
+    b = FakeBot(); b.active = None
+    t = [0.0]
+    vg = v.Vigia({}, bot=b, detector=Det(), clock=lambda: t[0])
+    monkeypatch.setattr(vg, "guardar_captura", lambda *a: None)
+    monkeypatch.setattr(v, "anotar_aviso", lambda *a, **k: None)
+    monkeypatch.setattr("core.scale.read_exp", lambda f: None)
+    avisos = []
+    monkeypatch.setattr(vg, "avisar", lambda clave, texto, **k: avisos.append(texto))
+    for s in (0, 60, 120):
+        t[0] = s; vg.procesar(barra(1.0))
+    assert len(avisos) == 1 and "desconectó" in avisos[0]
