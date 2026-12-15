@@ -46,14 +46,23 @@ def aprender_canal(frame, n: int) -> bool:
     return True
 
 
-def leer_canal(frame, umbral: float = 0.85) -> Optional[int]:
-    """El número de canal que dice el cartel, o None si no se parece a ninguno aprendido."""
+UMBRAL = 0.70
+VENTAJA = 0.12      # sobre el segundo más parecido
+
+
+def leer_canal(frame, umbral: float = UMBRAL) -> Optional[int]:
+    """El número de canal que dice el cartel, o None si no se parece a ninguno aprendido.
+
+    El cartel va encima del mundo y el fondo cambia el parecido: 15/12 06:00, con el piso claro, el «1» daba 0,80 (y el
+    «2», 0,52) y con el umbral de antes (0,85) no se leía. En 1076 capturas guardadas, las que dieron menos de 0,85 eran
+    todas del canal correcto y le sacaban 0,15 o más al segundo; las pantallas sin cartel no pasan de 0,55."""
     r = _recorte(frame)
     if r is None:
         return None
-    mejor, canal = umbral, None
-    for n, t in _cargar().items():
-        s = float(cv2.matchTemplate(r, t, cv2.TM_CCOEFF_NORMED).max()) if t.shape == r.shape else 0.0
-        if s > mejor:
-            mejor, canal = s, n
-    return canal
+    puntos = sorted(((float(cv2.matchTemplate(r, t, cv2.TM_CCOEFF_NORMED).max()) if t.shape == r.shape else 0.0, n)
+                     for n, t in _cargar().items()), reverse=True)
+    if not puntos or puntos[0][0] < umbral:
+        return None
+    if len(puntos) > 1 and puntos[0][0] - puntos[1][0] < VENTAJA:
+        return None
+    return puntos[0][1]

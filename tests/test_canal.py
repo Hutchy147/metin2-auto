@@ -45,3 +45,8 @@ def test_aprende_un_digito_y_no_pisa_uno_que_dice_otra_cosa(tmp_path, monkeypatc
     assert canal.aprender_canal(cuadro, 4) and canal.leer_canal(cuadro) == 4
     assert not canal.aprender_canal(cuadro, 3)         # el cartel dice CH4
     assert canal.leer_canal(otro) is None and not canal.aprender_canal(otro, 9)
+
+
+def test_lee_el_cartel_sobre_piso_claro():
+    # 15/12 06:00: tras reabrir el juego, el «1» sobre el piso claro daba 0,80 y no se leía (frenaba «ver inventario»)
+    assert canal.leer_canal(_leer("mundo_ch1_piso_claro")) == 1
