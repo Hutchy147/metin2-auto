@@ -280,9 +280,48 @@ class Manejador(BaseHTTPRequestHandler):
             return self._json(ordenar("apagar"))
         if camino == "/api/jugar":              # el juego quedó en «Seleccionar personaje»: apretar «Jugar»
             return self._json(ordenar("jugar", espera=75.0))
-        if camino == "/api/iniciar":            # pendiente: abrir el juego con el launcher y después el bot (sin guardar contraseñas acá)
-            return self._json({"ok": False, "detalle": "todavía no: abrir el juego desde el celular viene más adelante"}, 501)
+        if camino == "/api/iniciar":            # abre el bot si está cerrado (abrir el juego con el launcher viene más adelante)
+            r = arrancar_bot()
+            return self._json(r, 200 if r.get("ok") else 503)
         return self._enviar(404, b"{}")
+
+
+_arranque_lock = threading.Lock()
+
+
+def bot_vivo(espera: float = 3.0) -> bool:
+    """¿Contesta el bot? Se le pregunta el estado por el control por archivo."""
+    r = ordenar("estado", espera=espera)
+    return bool(r.get("ok")) and not r.get("cerrado")
+
+
+def _lanzar_bot() -> None:
+    """Abre el bot sin consola, suelto de este proceso (sigue andando aunque se cierre el panel). Hereda los permisos del panel:
+    abierto con iniciar.bat, como administrador, que es lo que necesita para mandarle teclas al juego."""
+    import subprocess
+    exe = os.path.join(BASE_DIR, ".venv", "Scripts", "pythonw.exe")
+    subprocess.Popen([exe, "-m", "auto_m2.automatizador"], cwd=BASE_DIR, close_fds=True,
+                     creationflags=getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+
+
+def arrancar_bot(espera: float = 30.0, lanzar=None, vivo=None, dormir=time.sleep, reloj=time.monotonic) -> Dict[str, Any]:
+    """«Iniciar» del celular (Mateo, 15/12): si el bot está cerrado lo abre y espera a que conteste. No prende ningún modo. Si ya
+    estaba abierto no hace nada; y si dos pedidos llegan juntos, el bot mismo no deja abrir una segunda instancia."""
+    lanzar, vivo = lanzar or _lanzar_bot, vivo or bot_vivo
+    with _arranque_lock:
+        if vivo():
+            return {"ok": True, "detalle": "El bot ya estaba abierto."}
+        try:
+            lanzar()
+        except OSError as e:
+            log.exception("No pude abrir el bot")
+            return {"ok": False, "detalle": f"no pude abrir el bot: {e}"}
+        fin = reloj() + espera
+        while reloj() < fin:
+            dormir(2.0)
+            if vivo():
+                return {"ok": True, "detalle": "Bot abierto. Elegí el modo y tocá Prender."}
+        return {"ok": False, "detalle": "abrí el bot pero todavía no contesta; mirá la PC"}
 
 
 def ip_local() -> str:
@@ -294,16 +333,32 @@ def ip_local() -> str:
         return "127.0.0.1"
 
 
+class _Servidor(ThreadingHTTPServer):
+    allow_reuse_address = False     # en Windows SO_REUSEADDR deja que un segundo panel abra el mismo puerto: que falle
+
+
+def _una_sola_instancia() -> None:
+    """iniciar.bat abre el panel cada vez: si ya hay uno, el nuevo se cierra sin hacer nada."""
+    if os.name != "nt":
+        return
+    import ctypes
+    h = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\m2_panel_movil")
+    if ctypes.windll.kernel32.GetLastError() == 183:                     # ERROR_ALREADY_EXISTS
+        raise SystemExit(0)
+    globals()["_MUTEX"] = h
+
+
 def servir(puerto: Optional[int] = None, host: str = "0.0.0.0") -> Tuple[ThreadingHTTPServer, str]:
     """`host` 127.0.0.1 en las pruebas: escuchar en la red hace saltar el cartel del firewall de Windows encima del juego (15/12)."""
     puerto = int(cargar_config().get("puerto") or PUERTO) if puerto is None else int(puerto)
     Manejador.clave = token()
-    srv = ThreadingHTTPServer((host, puerto), Manejador)
+    srv = _Servidor((host, puerto), Manejador)
     srv.daemon_threads = True
     return srv, f"http://{ip_local()}:{puerto}/?t={Manejador.clave}"
 
 
 def main() -> None:
+    _una_sola_instancia()
     logging.basicConfig(filename=os.path.join(BASE_DIR, "movil.log"), level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     srv, url = servir()

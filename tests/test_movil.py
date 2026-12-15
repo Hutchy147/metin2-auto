@@ -73,3 +73,30 @@ def test_sin_codigo_no_contesta_la_api(monkeypatch):
         assert url.endswith("?t=codigo-de-prueba-123456")
     finally:
         srv.shutdown()
+
+
+def test_iniciar_abre_el_bot_si_esta_cerrado_y_espera_que_conteste():
+    t, vivo, lanzados = [0.0], [False], []
+
+    def lanzar():
+        lanzados.append(t[0])
+
+    def dormir(s):
+        t[0] += s
+        if lanzados and t[0] - lanzados[0] >= 6:          # el bot tarda unos segundos en contestar
+            vivo[0] = True
+    r = movil.arrancar_bot(lanzar=lanzar, vivo=lambda: vivo[0], dormir=dormir, reloj=lambda: t[0])
+    assert r["ok"] and len(lanzados) == 1 and "Prender" in r["detalle"]
+
+
+def test_iniciar_no_abre_otro_si_ya_estaba_abierto():
+    lanzados = []
+    r = movil.arrancar_bot(lanzar=lambda: lanzados.append(1), vivo=lambda: True)
+    assert r["ok"] and not lanzados and "ya estaba" in r["detalle"]
+
+
+def test_iniciar_avisa_si_el_bot_no_contesta():
+    t = [0.0]
+    r = movil.arrancar_bot(lanzar=lambda: None, vivo=lambda: False, dormir=lambda s: t.__setitem__(0, t[0] + s),
+                           reloj=lambda: t[0], espera=10)
+    assert not r["ok"] and "no contesta" in r["detalle"]
