@@ -105,3 +105,20 @@ def test_un_vecino_que_se_queda_quieto_sigue_contando(monkeypatch):
     assert j._alrededor(f)[1][7].ocupado
     j.dormir(20)
     assert not j._alrededor(f)[1][7].ocupado
+
+
+def test_si_el_paso_no_lo_movio_prueba_el_otro_lado_enseguida(monkeypatch):
+    # 15/12 07:55: tres pasos a la izquierda sin moverse (un jugador y un bicho tapaban); recién al cuarto probó la derecha
+    j = comun()
+    monkeypatch.setattr(j, "_alrededor", lambda f: None)
+    clics = []
+    monkeypatch.setattr(j, "clic", lambda x, y: clics.append((x, y)))
+    f = np.zeros((600, 800, 3), np.uint8)
+    cv2.circle(f, (333, 268), 22, (40, 60, 250), 3)                   # la roca, siempre en el mismo lugar: no se movió
+    assert vetas.aros(f, radio=j.cfg.radio_roca)
+    j._roca = None
+    assert j._hacerse_a_un_lado(f) and j._hacerse_a_un_lado(f)
+    lados = [x > vista.YO[0] for x, y in clics]
+    assert lados[0] != lados[1]                                       # el segundo paso ya va para el otro lado
+    j._hacerse_a_un_lado(f)
+    assert [x > vista.YO[0] for x, y in clics][2] == lados[1]         # y no vuelve a cambiar

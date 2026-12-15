@@ -316,6 +316,7 @@ class Minero:
         self._ocupados: Dict[int, float] = {}              # punto del anillo donde se vio a alguien -> hasta cuándo se lo recuerda
         self._trabado, self._trabado_desde = False, None
         self._pasitos, self._costado = 0, 1                # pasos cortos que lleva, y para qué lado
+        self._aro_antes, self._cambio_costado = None, False  # dónde se vio la roca antes del último paso; si ya se probó el otro lado
         self._hubo_resultado()
         self._releer = float("-inf")
         self._intento = self._anillo = None
@@ -1055,7 +1056,7 @@ class Minero:
         lleva, medida = self.reloj() - self._desde, self._medir_inicio(f)
         if medida == GOLPEA:
             self._anotar_medida(medida)
-            self._pasitos = 0
+            self._pasitos, self._aro_antes, self._cambio_costado = 0, None, False
             self._entrar(MINAR, medida)
             return
         if medida == TRABADO:
@@ -1342,6 +1343,11 @@ class Minero:
         aro = vetas.aros(f, radio=self.cfg.radio_roca)[:1] if isinstance(f, np.ndarray) else []
         return bool(aro) and math.hypot(aro[0][0] - vista.YO[0], aro[0][1] - vista.YO[1]) > self.cfg.alcance_px
 
+    def _no_se_movio(self, aro) -> bool:
+        """El paso anterior no movió al personaje: la roca sigue en el mismo lugar de la pantalla (15/12 07:55: tres pasos a la izquierda
+        sin moverse, con un jugador y un bicho tapando ese lado; al cuarto, a la derecha, entró)."""
+        return bool(aro) and self._aro_antes is not None and math.hypot(aro[0][0] - self._aro_antes[0], aro[0][1] - self._aro_antes[1]) < 6
+
     def _hacerse_a_un_lado(self, f) -> bool:
         """Trabado contra alguien: un paso corto para un costado y PICAR hace clic en la roca otra vez. Empieza para el lado donde hay
         hueco; si en `pasitos` no entra, prueba el otro. False: no hay hueco o se agotaron los pasos."""
@@ -1358,8 +1364,9 @@ class Minero:
                 if k is None:
                     return False
                 self._costado = 1 if (k - desde) % lugar.PUNTOS <= lugar.PUNTOS // 2 else -1
-        elif self._pasitos == self.cfg.pasitos:
-            self._costado = -self._costado
+        elif not self._cambio_costado and (self._pasitos >= self.cfg.pasitos or self._no_se_movio(aro)):
+            self._costado, self._cambio_costado = -self._costado, True
+        self._aro_antes = aro[0] if aro else None
         d = math.hypot(self._roca[0] - vista.YO[0], self._roca[1] - vista.YO[1])
         x, y = lugar.al_costado(self._roca, self._costado, min(max(d, 78), 95) + 12 * (self._pasitos % 2))
         self._pasitos += 1
