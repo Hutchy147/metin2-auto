@@ -1,0 +1,3 @@
+Cada .png de esta carpeta es un ícono que, si aparece en la pantalla del juego, manda un aviso al celular.
+El nombre del archivo es la clave: mensaje_directo.png → «Te llegó un mensaje directo».
+Recortar el ícono justo (sin fondo que cambie) de una captura 800x600 del juego.

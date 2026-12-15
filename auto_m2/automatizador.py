@@ -987,10 +987,10 @@ def iniciar_vigia_chat(bot, vigia, cfg: dict):
     if not vigia or not cfg.get("activo", True):
         return None
     from auto_m2.vigia_chat import VigiaChat, motor_ocr
+    from core import iconos
     ocr = motor_ocr()
     if ocr is None:
-        log.info("Chat: sin RapidOCR (requirements-ocr.txt), no se vigila el chat.")
-        return None
+        log.info("Chat: sin RapidOCR (requirements-ocr.txt), no se lee el chat; solo se miran los íconos de aviso.")
 
     def avisar(linea: str, frame) -> None:
         vigia.avisar("chat_bots", f"💬 En el chat hablan de bots: «{linea}»", cooldown=0, grave=True)
@@ -998,8 +998,12 @@ def iniciar_vigia_chat(bot, vigia, cfg: dict):
         if cfg.get("frenar", False) and bot.active:
             bot.parar("chat: hablan de bots")
 
+    def avisar_icono(nombre: str, frame) -> None:          # p. ej. la cartita del mensaje directo (core_templates/avisos/)
+        vigia.avisar(f"icono_{nombre}", iconos.texto(nombre), cooldown=0, grave=True)
+        vigia.guardar_captura(frame, f"icono_{nombre}")
+
     v = VigiaChat(capturar=vigia.capture.capture, avisar=avisar, ocr=ocr, activo=lambda: bot.active is not None,
-                  periodo=float(cfg.get("periodo", 3.0)))
+                  periodo=float(cfg.get("periodo", 3.0)), iconos=iconos.visibles, avisar_icono=avisar_icono)
     v.iniciar()
     log.info("Chat: vigilando con OCR (avisa si hablan de bots%s).", ", y frena" if cfg.get("frenar") else "")
     return v

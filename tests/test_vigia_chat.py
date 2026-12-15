@@ -58,3 +58,19 @@ def test_los_avisos_quedan_para_el_celular(tmp_path):
     anotar_aviso("mineria", "terminó", ruta=str(ruta))
     a = movil.avisos(str(ruta))
     assert [x["clave"] for x in a] == ["mineria", "chat_bots"] and a[1]["grave"]
+
+
+def test_avisa_cuando_aparece_un_icono_de_aviso_una_sola_vez(tmp_path):
+    import cv2
+    from core import iconos
+    rng = np.random.default_rng(1)
+    icono = rng.integers(0, 255, (16, 20, 3), dtype=np.uint8)
+    cv2.imwrite(str(tmp_path / "mensaje_directo.png"), icono)
+    f = np.zeros((600, 800, 3), np.uint8)
+    assert iconos.visibles(f, tmp_path) == []
+    f[300:316, 40:60] = icono
+    assert iconos.visibles(f, tmp_path) == ["mensaje_directo"]
+    a = iconos.Aparicion()
+    assert a.nuevos(["mensaje_directo"]) == ["mensaje_directo"] and a.nuevos(["mensaje_directo"]) == []
+    assert a.nuevos([]) == [] and a.nuevos(["mensaje_directo"]) == ["mensaje_directo"]
+    assert "mensaje directo" in iconos.texto("mensaje_directo")

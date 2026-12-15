@@ -49,8 +49,12 @@ def motor_ocr():
 class VigiaChat:
     def __init__(self, capturar: Callable[[], object], avisar: Callable[[str, object], None], ocr=None,
                  activo: Callable[[], bool] = lambda: True, periodo: float = 3.0, reloj: Callable[[], float] = time.time,
-                 registro: Optional[str] = REGISTRO) -> None:
+                 registro: Optional[str] = REGISTRO, iconos: Optional[Callable[[object], List[str]]] = None,
+                 avisar_icono: Optional[Callable[[str, object], None]] = None) -> None:
+        """`iconos(frame)` = los íconos de aviso visibles (core/iconos.py); `avisar_icono` se llama cuando uno aparece."""
+        from core.iconos import Aparicion
         self.capturar, self.avisar, self.ocr, self.activo = capturar, avisar, ocr, activo
+        self.iconos, self.avisar_icono, self._aparicion = iconos, avisar_icono, Aparicion()
         self.periodo, self.reloj, self.registro = periodo, reloj, registro
         self._vistas: Dict[str, float] = {}
         self._fin = threading.Event()
@@ -98,8 +102,12 @@ class VigiaChat:
                 f = self.capturar()
                 if f is None:
                     continue
-                for linea in self.revisar(f):
-                    self.avisar(linea, f)
+                if self.ocr is not None:
+                    for linea in self.revisar(f):
+                        self.avisar(linea, f)
+                if self.iconos and self.avisar_icono:
+                    for nombre in self._aparicion.nuevos(self.iconos(f)):
+                        self.avisar_icono(nombre, f)
             except Exception:                                # el OCR no puede tirar abajo al bot
                 log.exception("Falló la lectura del chat")
                 self._fin.wait(30)
