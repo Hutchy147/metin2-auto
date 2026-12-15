@@ -727,11 +727,13 @@ class Bot:
                 if m:
                     m.pausar_ventana(15.0)
                 try:
+                    reposo()                               # 15/12 08:34: el mouse quedó sobre el equipamiento, el cartel del ítem tapó
+                    time.sleep(0.3)                        # el título del inventario y la I se apretó 3 veces (abre, cierra, abre)
                     for _ in range(3):                     # a veces el juego no toma la I (15/12 02:06, picando): otra vez
-                        if ventanas.abierta(foto(), "inventario"):
-                            break
+                        if ventanas.abierta(foto(), "inventario") or ventanas.abierta(foto(), "equipamiento"):
+                            break                          # la I abre las dos: con una a la vista, el inventario está
                         self.tocar("i")
-                        if esperar("inventario", True):
+                        if esperar("inventario", True) or ventanas.abierta(foto(), "equipamiento"):
                             break
                     else:
                         cv2.imwrite(os.path.join(BASE_DIR, "control", "inventario_fallo.png"), foto())
