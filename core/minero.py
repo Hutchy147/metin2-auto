@@ -20,7 +20,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
-from core import canal, cartel, chat, lugar, posicion, vetas, vista
+from core import canal, cartel, chat, detector_rocas, ia_lugar, lugar, posicion, vetas, vista
 from core.caminante import seccion
 from core.recorrido import Recorrido
 from core.ritmo import Ritmo
@@ -82,6 +82,7 @@ class Config:
     tras_pasito: float = 0.5           # s entre el paso al costado y el clic en la roca
     releer_sin_lugar: float = 2.0      # s entre lecturas si no hay ningún punto libre
     sin_roca: float = 3.0              # s en PICAR sin encontrar la roca antes de reubicarse
+    ia_lugar: bool = True              # usa `vetas/modelo_lugar.json` para elegir dónde pararse, si ya se entrenó (`core/ia_lugar.py`)
     ve_roca: float = 7.0               # u: más cerca que esto la roca tiene que verse en la pantalla (radio_roca / px_por_unidad, con margen)
     descarte_sin_roca: float = 600.0   # s que no se elige una veta que no se vio en la pantalla desde ninguno de los cuatro lados
     recordar_sin_roca: float = 900.0   # s que se recuerda dónde se dejó una veta por no ver la roca: la segunda vez ahí, se veta
@@ -175,7 +176,8 @@ class Minero:
                  evento: Callable[..., None] = _nada, caso: Callable[..., None] = _nada,
                  ciclo_veta: Callable[..., None] = _nada, lector=None, al_lado: bool = False, caminante=None,
                  cambiar: Optional[Callable[[int], object]] = None,
-                 pegan: Callable[[], bool] = lambda: False, aviso: Callable[[str], None] = _nada, rng=random) -> None:
+                 pegan: Callable[[], bool] = lambda: False, aviso: Callable[[str], None] = _nada, rng=random,
+                 muestra_roca: Callable[..., object] = _nada) -> None:
         self.ver, self.parado, self.cfg, self.mapa = ver, parado, config or Config(), mapa
         self._clic, self._clic_der, self._tecla = clic, clic_der, tecla
         self.seguir = seguir                       # mueve el cursor sin hacer clic (leer carteles)
@@ -215,6 +217,7 @@ class Minero:
         self._elegida_en = 0.0
         self.terminado: Optional[str] = None       # por qué terminó
         self.pegan, self.aviso, self.rng = pegan, aviso, rng
+        self.muestra_roca = muestra_roca           # (cuadro, punto, tipo): datos para el detector de rocas (`core/ia_rocas.py`)
         self._pegaban = False
         self.ritmo = Ritmo(rng, turno=self.cfg.turno, descanso=(self.cfg.descanso_min, self.cfg.descanso_max)) if self.cfg.ritmo else None
         self.cambiar = cambiar                     # (canal) -> el canal al que entró, "golpes" si lo cortaron, "lleno", o None si falló
@@ -233,6 +236,9 @@ class Minero:
         self._muestras: deque = deque(maxlen=100)  # (reloj, cambio en la caja del personaje, cambio en el fondo)
         self._se_movio = float("-inf")             # última vez que se lo vio caminar
         self._pos_antes: Optional[Tuple[int, int]] = None
+        self._anillo: Optional[Tuple[float, int, List[float]]] = None     # (cuándo, desde dónde, fracción en cada punto): la última mirada
+        self._intento: Optional[Tuple[int, int, List[float]]] = None      # el clic en la roca que todavía no se sabe si picó
+        self.modelo_lugar = ia_lugar.cargar() if self.cfg.ia_lugar else None
         self._nueva_veta(None)
 
     # -- acciones, anotadas para saber qué se hizo antes de un corte --------------
@@ -305,6 +311,7 @@ class Minero:
         self._pasitos, self._costado = 0, 1                # pasos cortos que lleva, y para qué lado
         self._hubo_resultado()
         self._releer = float("-inf")
+        self._intento = self._anillo = None
 
     def _hubo_resultado(self) -> None:
         """Arranca de cero lo que se junta para saber por qué una veta no da resultado."""
@@ -433,6 +440,8 @@ class Minero:
     def _mensaje(self, clase: str) -> None:
         v, ahora, resultado = self.veta or self._ultima, self.reloj(), ""
         if clase in (chat.SATISFACTORIA, chat.FALLO, chat.PUNTOS):
+            if self.estado == MINAR:
+                self._cerrar_intento(True, clase)
             golpeo = self._golpeo
             self._hubo_resultado()
             if self.estado == MINAR:                       # sigue con el mismo pique
@@ -928,6 +937,7 @@ class Minero:
         if roca is not None:
             self.clic(*(self.ritmo.clic(roca) if self.ritmo else roca))
             self._ultimo_clic, self._sin_roca = self.reloj(), 0
+            self._abrir_intento(roca)
             if self.caminante is not None:
                 self.caminante.olvidar_rumbo()             # el clic lo hace girar
             self._gris = None
@@ -1004,6 +1014,7 @@ class Minero:
             return
         if medida == TRABADO:
             self._anotar_medida(medida)
+            self._cerrar_intento(False, medida)
             self._trabado = True
             self._entrar(REUBICAR, medida)
             return
@@ -1013,6 +1024,7 @@ class Minero:
         if medida == SIN_GOLPE:
             self.caso("sin_golpe", f, veta=self.veta.id if self.veta else "")
         if medida == SE_ACERCA:
+            self._cerrar_intento(False, medida)
             self._entrar(REUBICAR, medida)
         elif medida is None:                               # no se puede medir: lo dirá el chat, con el tope de MINAR
             self._entrar(MINAR, "sin_medir")
@@ -1021,6 +1033,7 @@ class Minero:
             self._entrar(PICAR, medida)
         else:
             self._clics_sin_golpe = 0
+            self._cerrar_intento(False, medida or "sin_medir")
             self._entrar(REUBICAR, medida)
 
     def _en_reubicar(self, f) -> None:
@@ -1045,6 +1058,7 @@ class Minero:
             self._trabado_desde = self.reloj()
         elif self.reloj() - self._trabado_desde >= 2.0:    # no está picando: corre en el lugar
             self._anotar_medida(TRABADO)
+            self._cerrar_intento(False, TRABADO)
             self._trabado, self._trabado_desde = True, None
             self._entrar(REUBICAR, TRABADO)
             return
@@ -1060,6 +1074,7 @@ class Minero:
                   cortes=self._cortes, distancia=None if d is None else round(d),
                   antes=[a for a in self._ultimas_acciones(lleva) if not a.endswith(f"tecla {self.cfg.tecla_z}")])
         self._anotar("sin_resultado", resultado=causa)
+        self._cerrar_intento(False, "sin_resultado")
         self._hubo_resultado()
         if causa == SIN_CAUSA and not (self.veta and self._firme(self.veta)):
             self._dejar("sin_resultado", descartar=True)
@@ -1173,6 +1188,7 @@ class Minero:
                 l.ocupado = True
         self._vecinos = self.gente = lugar.vecinos(puntos)
         self._hay_hueco = lugar.elegir(puntos, lugar.mi_k(self._roca)) is not None
+        self._anillo = (ahora, lugar.mi_k(self._roca), [l.fraccion for l in puntos])
         return mapa, puntos
 
     def _hay_lugar(self, f) -> Optional[bool]:
@@ -1182,6 +1198,11 @@ class Minero:
             return None
         k = lugar.mi_k(self._roca)
         libre = visto[1][k].mio or not visto[1][k].ocupado
+        if libre and self.modelo_lugar is not None:
+            otro = self.modelo_lugar.conviene_moverse(visto[1], k, {l.k for l in visto[1] if not l.ocupado})
+            if otro is not None:
+                self._anotar("ia_lugar", resultado=f"{k}->{otro}")
+                libre = False                              # REUBICAR va al que elija el modelo
         self._anotar("lugar", resultado="libre" if libre else "ocupado",
                      mensaje=f"vecinos={self._vecinos} mio={k} ocupados={','.join(str(l.k) for l in visto[1] if l.ocupado) or '-'}")
         return libre
@@ -1199,6 +1220,12 @@ class Minero:
             previsto = d * self.cfg.px_por_unidad
             candidatas.sort(key=lambda c: abs(math.hypot(c[0] - vista.YO[0], c[1] - vista.YO[1]) - previsto))
         puntos += [c for c in candidatas if not self._roca or math.hypot(c[0] - self._roca[0], c[1] - self._roca[1]) > 15]
+        # el detector entrenado (si hay `vetas/rocas.onnx`) va primero: el cartel confirma igual, un error cuesta una pasada del mouse
+        ia = [(x, y) for x, y, _p in detector_rocas.detectar(f) if math.hypot(x - vista.YO[0], y - vista.YO[1]) <= self.cfg.radio_roca]
+        if d is not None and ia:
+            ia.sort(key=lambda c: abs(math.hypot(c[0] - vista.YO[0], c[1] - vista.YO[1]) - d * self.cfg.px_por_unidad))
+        k = 1 if self._roca else 0                         # la última roca confirmada sigue primero
+        puntos = puntos[:k] + ia[:2] + [c for c in puntos[k:] if all(math.hypot(c[0] - x, c[1] - y) > 15 for x, y in ia[:2])]
         # un mob encima: el cartel que sale es el suyo, y el bulto es de los dos. Se prueba alrededor, donde asome la roca
         aro = vetas.aros(f, radio=self.cfg.radio_roca)[:1]
         cerca = [(x + dx, y + dy) for x, y in aro or puntos[:1] for dx, dy in ((0, 0), (-14, -10), (14, -10), (-14, 10), (14, 10))]
@@ -1211,6 +1238,10 @@ class Minero:
             nombre = vetas.leer_nombre(self.ver(), p)
             if nombre and nombre.startswith("Veta"):
                 self._roca, self._roca_vista = p, True
+                try:
+                    self.muestra_roca(f, p, nombre)
+                except Exception:                          # una muestra que no se pudo guardar no frena nada
+                    pass
                 if self.veta and self.veta.tipo != nombre:
                     self.veta.tipo = nombre
                     self._anotar("veta_identificada")
@@ -1277,7 +1308,7 @@ class Minero:
             visto = self._alrededor(f)
             if visto is not None:
                 desde = lugar.mi_k(self._roca)
-                k = lugar.elegir(visto[1], desde, {desde})
+                k = lugar.elegir(visto[1], desde, {desde}, self.modelo_lugar)
                 if k is None:
                     return False
                 self._costado = 1 if (k - desde) % lugar.PUNTOS <= lugar.PUNTOS // 2 else -1
@@ -1294,6 +1325,20 @@ class Minero:
         if self.caminante is not None:
             self.caminante.olvidar_rumbo()
         return True
+
+    def _abrir_intento(self, roca: Tuple[int, int]) -> None:
+        """Un clic en la roca desde un punto del anillo: si pica o no se sabe después (`_cerrar_intento`). Es lo que aprende la IA. Un
+        segundo clic desde el mismo lugar sigue siendo el mismo intento."""
+        if self._intento is not None or self._anillo is None or self.reloj() - self._anillo[0] > 15.0:
+            return
+        self._intento = (lugar.mi_k(roca), self._anillo[1], self._anillo[2])
+
+    def _cerrar_intento(self, pico: bool, motivo: str) -> None:
+        if self._intento is None:
+            return
+        k, desde, fr = self._intento
+        self._intento = None
+        self._anotar("intento_lugar", mensaje=ia_lugar.texto(k, desde, fr), resultado=f"{'pica' if pico else 'no'}:{motivo}")
 
     def _anotar_medida(self, medida: Optional[str]) -> None:
         """Cada decisión con lo que se midió, para ajustar los umbrales."""
@@ -1313,7 +1358,7 @@ class Minero:
         self._probados[desde] = ahora + self.cfg.olvidar_lugar         # de acá viene: no sirvió
         fuera, ruta, k = set(self._probados), None, None
         while ruta is None:
-            k = lugar.elegir(puntos, desde, fuera)
+            k = lugar.elegir(puntos, desde, fuera, self.modelo_lugar)
             if k is None:
                 self._anotar("reubica", resultado="sin_lugar", mensaje=f"vecinos={self._vecinos}")
                 self._probados.clear()                     # la próxima se miran todos de nuevo

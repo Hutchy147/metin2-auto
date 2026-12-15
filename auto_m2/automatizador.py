@@ -445,7 +445,8 @@ class Bot:
                    tecla=tecla, seguir=lambda x, y: en_juego(mouse.mover, x, y), parado=run.stop.is_set, config=conf,
                    dormir=lambda s: run.stop.wait(s), reloj=reloj, al_lado=al_lado, caminante=caminante,
                    pegan=self.golpes.bajo_ataque, cambiar=lambda n: self._cambiar_canal(n, ver, listo, run), evento=diario.evento, caso=diario.caso, ciclo_veta=diario.ciclo_veta,
-                   aviso=lambda t: self.vigia.avisar("mineria", f"⛏️ Minar: {t.replace('_', ' ')}.", cooldown=0))
+                   aviso=lambda t: self.vigia.avisar("mineria", f"⛏️ Minar: {t.replace('_', ' ')}.", cooldown=0),
+                   muestra_roca=self._muestras_roca())
         log.info("Minar prendido · registro en %s", os.path.dirname(diario.carpeta))
         try:
             m.correr()
@@ -459,6 +460,15 @@ class Bot:
         if m.terminado and not run.stop.is_set():
             self.vigia.avisar("mineria", f"⛏️ Minar terminó: {m.terminado.replace('_', ' ')}.", cooldown=0)
             self.stop()
+
+    def _muestras_roca(self):
+        """Cuadros con la roca confirmada para entrenar el detector; se apaga con `"muestras_roca": false` en `mineria`."""
+        if not load_config().get("mineria", {}).get("muestras_roca", True):
+            return lambda *a, **k: None
+        if getattr(self, "_muestras", None) is None:
+            from core.ia_rocas import Muestras
+            self._muestras = Muestras()
+        return self._muestras
 
     def _cambiar_canal(self, n: int, ver, listo, run: Run):
         """Esc → Salir → CHn → OK → Jugar (core/cambio_canal.py). El canal al que entró, "golpes", "lleno" o None."""

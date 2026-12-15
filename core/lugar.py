@@ -30,6 +30,7 @@ class Lugar:
     punto: Pixel
     ocupado: bool
     mio: bool                # es donde está parado el personaje propio
+    fraccion: float = 0.0    # cuánto se mueve la caja: lo que mira la IA (`core/ia_lugar.py`)
 
 
 def movimiento(cuadros: Sequence[np.ndarray]) -> Optional[np.ndarray]:
@@ -42,14 +43,19 @@ def movimiento(cuadros: Sequence[np.ndarray]) -> Optional[np.ndarray]:
     return None if m[60:480, 130:620].mean() > CAMINANDO else m
 
 
-def ocupado(mapa: np.ndarray, p: Pixel, yo: Pixel = vista.YO) -> bool:
+def ocupacion(mapa: np.ndarray, p: Pixel, yo: Pixel = vista.YO) -> float:
+    """Fracción de la caja de `p` que se mueve, sin el cuerpo propio. 1 si cae afuera de la imagen."""
     x, y = p
     caja = mapa[max(0, y - VENTANA):y + VENTANA, max(0, x - VENTANA):x + VENTANA]
     if not caja.size:
-        return True
+        return 1.0
     yy, xx = np.mgrid[max(0, y - VENTANA):max(0, y - VENTANA) + caja.shape[0], max(0, x - VENTANA):max(0, x - VENTANA) + caja.shape[1]]
     ajeno = np.hypot(xx - yo[0], yy - yo[1]) > MI_CUERPO
-    return float((caja * ajeno).mean()) >= OCUPADO
+    return float((caja * ajeno).mean())
+
+
+def ocupado(mapa: np.ndarray, p: Pixel, yo: Pixel = vista.YO) -> bool:
+    return ocupacion(mapa, p, yo) >= OCUPADO
 
 
 def _en(roca: Pixel, k: float, radio: float) -> Pixel:
@@ -61,7 +67,8 @@ def anillo(mapa: np.ndarray, roca: Pixel, yo: Pixel = vista.YO) -> List[Lugar]:
     r = []
     for k in range(PUNTOS):
         p = _en(roca, k, RADIO)
-        r.append(Lugar(k, p, ocupado(mapa, p, yo), math.hypot(p[0] - yo[0], p[1] - yo[1]) < 30))
+        fr = ocupacion(mapa, p, yo)
+        r.append(Lugar(k, p, fr >= OCUPADO, math.hypot(p[0] - yo[0], p[1] - yo[1]) < 30, fr))
     return r
 
 
@@ -89,10 +96,13 @@ def _vuelta(a: int, b: int) -> int:
     return (b - a + PUNTOS // 2) % PUNTOS - PUNTOS // 2
 
 
-def elegir(lugares: List[Lugar], desde: int, probados=()) -> Optional[int]:
+def elegir(lugares: List[Lugar], desde: int, probados=(), modelo=None) -> Optional[int]:
     """El punto libre más cercano, dando preferencia a los que también tienen libres los costados: ahí entra entero. El de al lado
-    de uno probado no cuenta: son 20 px, es el mismo lugar."""
+    de uno probado no cuenta: son 20 px, es el mismo lugar. Con un `modelo` entrenado (`core/ia_lugar.py`), entre los libres el que
+    más chances tiene de picar al primer clic, descontando la vuelta."""
     libres = {l.k for l in lugares if not l.ocupado and all(abs(_vuelta(p, l.k)) > 1 for p in probados)}
+    if modelo is not None and libres:
+        return modelo.mejor(lugares, desde, libres)
     anchos = {k for k in libres if not lugares[(k + 1) % PUNTOS].ocupado and not lugares[(k - 1) % PUNTOS].ocupado}
     return min(anchos or libres, key=lambda k: (abs(_vuelta(desde, k)), k), default=None)
 
