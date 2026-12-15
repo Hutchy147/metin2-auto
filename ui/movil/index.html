@@ -87,7 +87,7 @@
     <button id="bFrenar" class="peligro">■ Frenar</button>
   </div>
   <button id="bIniciar" class="principal" style="width:100%;margin-bottom:12px" hidden>⏻ Iniciar bot</button>
-  <button id="bJugar" class="principal" style="width:100%;margin-bottom:12px" hidden>🎮 Entrar al juego (está en «Seleccionar personaje»)</button>
+  <button id="bJugar" class="principal" style="width:100%;margin-bottom:12px" hidden>🎮 Volver al juego (quedó en el menú de canales)</button>
   <div class="aviso" id="aviso"></div>
 
   <section class="tarjeta" id="vistaTarjeta" hidden>
@@ -147,7 +147,7 @@ function pintar(e) {
   if (e.foco === false && e.modo) { sub.push("⚠ el juego no tiene el foco"); clase = "espera"; }
   if (e.pantalla === "personajes") { titulo = "Fuera del juego"; sub = ["en «Seleccionar personaje»"]; clase = "mal"; anillo.textContent = "⏏"; }
   else if (e.pantalla === "servidores") sub.push("en «Elegir servidor»");
-  $("bJugar").hidden = e.pantalla !== "personajes";
+  $("bJugar").hidden = !["personajes", "servidores", "lleno"].includes(e.pantalla);
   $("bIniciar").hidden = e.bot !== "cerrado";
   anillo.className = "anillo " + clase;
   $("titulo").textContent = titulo;

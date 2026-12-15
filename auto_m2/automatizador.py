@@ -150,6 +150,23 @@ def foco_para_guardia() -> bool:
     return game_focused()
 
 
+def _ultimo_canal() -> int:
+    """El canal de la última fila con canal de la minería más reciente (para volver ahí desde «Elegir Servidor»); si no hay, el 1."""
+    import csv
+    from pathlib import Path
+    raiz = Path(BASE_DIR) / "vetas" / "mineria"
+    for d in sorted((p for p in raiz.glob("2*") if (p / "eventos.csv").exists()), reverse=True)[:3]:
+        try:
+            with open(d / "eventos.csv", encoding="utf-8", newline="") as h:
+                canales = [r.get("canal", "") for r in csv.DictReader(h)]
+        except OSError:
+            continue
+        for c in reversed(canales):
+            if c.startswith("CH") and c[2:].isdigit() and 1 <= int(c[2:]) <= 6:
+                return int(c[2:])
+    return 1
+
+
 def game_focused() -> bool:
     if not GAME_WINDOW:
         return True
@@ -772,15 +789,32 @@ class Bot:
             return ruta
 
         def jugar(_a):
-            """Si el juego quedó en «Seleccionar personaje» (un cambio de canal cortado a la mitad), aprieta «Jugar» y espera el mundo.
-            Solo en esa pantalla: en cualquier otra no hace nada."""
-            from core.cambio_canal import JUGAR, UMBRAL, pantalla
+            """Si el juego quedó en «Seleccionar personaje» o en «Elegir Servidor» (un cambio de canal cortado a la mitad), vuelve al
+            mundo: aprieta «Jugar», o elige el último canal en que estuvo (si está lleno, el siguiente) y entra. En cualquier otra
+            pantalla no hace nada."""
+            from core.cambio_canal import JUGAR, UMBRAL, Cambiador, pantalla
             foto = self.vigia.capture.capture
-            if pantalla(foto(), "personajes") < UMBRAL:
-                return "no está en «Seleccionar personaje»: no hago nada"
+            f = foto()
+            servidores = pantalla(f, "servidores") >= UMBRAL or pantalla(f, "lleno") >= UMBRAL
+            if not servidores and pantalla(f, "personajes") < UMBRAL:
+                return "no está en «Seleccionar personaje» ni en «Elegir Servidor»: no hago nada"
             rev = self.vigia.reviver()
             if not rev.traer_juego():
                 raise RuntimeError("no pude traer el juego al frente")
+            if servidores:
+                ultimo = _ultimo_canal()
+                c = Cambiador(foto, lambda x, y: self._clic_menu(x, y), self.tocar, lambda t: log.info("%s", t))
+                self.vigia.cambiando_canal = True
+                try:
+                    with self._mouse_lock:
+                        for n in [ultimo] + [k for k in range(1, 7) if k != ultimo]:
+                            if c._entrar(n):
+                                return f"entré al CH{n}"
+                            if not c.lleno:
+                                break
+                finally:
+                    self.vigia.cambiando_canal = False
+                raise RuntimeError(c.motivo.rstrip(".") or "no pude entrar")
             with self._mouse_lock:
                 if not self._clic_menu(*JUGAR):
                     raise RuntimeError("no encuentro el botón")

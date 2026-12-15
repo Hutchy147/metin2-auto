@@ -100,3 +100,13 @@ def test_iniciar_avisa_si_el_bot_no_contesta():
     r = movil.arrancar_bot(lanzar=lambda: None, vivo=lambda: False, dormir=lambda s: t.__setitem__(0, t[0] + s),
                            reloj=lambda: t[0], espera=10)
     assert not r["ok"] and "no contesta" in r["detalle"]
+
+
+def test_vuelve_al_ultimo_canal_de_la_mineria(tmp_path, monkeypatch):
+    from auto_m2 import automatizador
+    monkeypatch.setattr(automatizador, "BASE_DIR", str(tmp_path))
+    assert automatizador._ultimo_canal() == 1
+    d = tmp_path / "vetas" / "mineria" / "20261215_090435"
+    d.mkdir(parents=True)
+    (d / "eventos.csv").write_text("hora,canal\n1,CH3\n2,CH4\n3,\n", encoding="utf-8")
+    assert automatizador._ultimo_canal() == 4
