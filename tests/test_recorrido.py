@@ -233,3 +233,18 @@ def test_si_la_lagrima_que_corto_la_vuelta_ya_no_esta_sigue_la_vuelta():
     r.leido(1, 0.0, [(2.0, "Diamante", 139, 805)], [])
     r.eligio_lagrima()                                                     # Lágrima en el 2: se deja de recorrer
     assert r.leido(2, 30.0, [], []) == 3 and r.fase == RECORRER           # se fue: faltan canales por ver
+
+
+def test_si_lo_frenan_despues_de_salir_termina_de_entrar():
+    # 15/12 09:05: Frenar desde el celular justo al salir dejó al personaje en «Elegir Servidor» y el vigía avisó desconexión
+    log, c = _juego()
+    frenado = [False]
+    c._clic = lambda x, y, real=c._clic: (real(x, y), frenado.__setitem__(0, frenado[0] or (x, y) == cc.SALIR))
+    c.cancelar = lambda: frenado[0]
+    assert c.cambiar(4) and log == ["esc", cc.SALIR, (500, 229), cc.OK, cc.JUGAR] and not c.cancelado
+
+
+def test_si_lo_frenan_antes_de_salir_no_sale():
+    log, c = _juego()
+    c._tecla = lambda k, real=c._tecla: (real(k), setattr(c, "cancelar", lambda: True))
+    assert not c.cambiar(4) and c.cancelado and cc.SALIR not in log

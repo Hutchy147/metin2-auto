@@ -511,11 +511,21 @@ class Bot:
         from core.cambio_canal import Cambiador, pantalla
         from core.canal import leer_canal
         rev = self.vigia.reviver()
+        cam = []                                           # el Cambiador: si ya salió del mundo, termina aunque lo frenen
+
+        def seguir() -> bool:
+            return listo() or (bool(cam) and cam[0].comprometido and game_focused())
+
+        def dormir(s: float) -> None:
+            if cam and cam[0].comprometido and run.stop.is_set():
+                time.sleep(s)                              # con el freno puesto, run.stop.wait ya no espera nada
+            else:
+                run.stop.wait(s)
 
         def clic(x: int, y: int) -> None:
             ver()                                          # sin foco, espera
             d = rev.a_pantalla(int(x), int(y))
-            if not d or not listo():
+            if not d or not seguir():
                 return
             mover(*d)
             time.sleep(0.4)                                # los botones del menú piden que el mouse se pose antes
@@ -530,13 +540,14 @@ class Bot:
 
         def tecla(k: str) -> None:
             ver()
-            if listo():
+            if seguir():
                 self.tocar(k)
 
         self.vigia.cambiando_canal = True                  # el vigía no tiene que frenar todo al ver «Elegir Servidor»
         try:
-            c = Cambiador(ver, clic, tecla, lambda t: log.info("%s", t), lambda s: run.stop.wait(s), cancelar=run.stop.is_set,
+            c = Cambiador(ver, clic, tecla, lambda t: log.info("%s", t), dormir, cancelar=run.stop.is_set,
                           golpeado=self.golpes.bajo_ataque)
+            cam.append(c)
             if c.cambiar(n):
                 return leer_canal(ver()) or n              # manda lo que dice el cartel
             if c.lleno:
