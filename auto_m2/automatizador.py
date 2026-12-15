@@ -472,7 +472,17 @@ class Bot:
             self._muestras = Muestras()
         return self._muestras
 
+    _cambiando_canal = False
+
     def _cambiar_canal(self, n: int, ver, listo, run: Run):
+        """Marca que está cambiando de canal (el celular no puede pedir el inventario en medio) y lo cambia."""
+        self._cambiando_canal = True
+        try:
+            return self._cambiar_canal_ya(n, ver, listo, run)
+        finally:
+            self._cambiando_canal = False
+
+    def _cambiar_canal_ya(self, n: int, ver, listo, run: Run):
         """Esc → Salir → CHn → OK → Jugar (core/cambio_canal.py). El canal al que entró, "golpes", "lleno" o None."""
         import ctypes
         from auto_m2.mouse import mover
@@ -665,6 +675,9 @@ class Bot:
             """Abre el inventario, lo fotografía y lo vuelve a cerrar (para el celular). Mientras, el minero no lo cierra."""
             import cv2
             from core import ventanas
+            from core.canal import leer_canal
+            if self._cambiando_canal or leer_canal(self.vigia.capture.capture()) is None:
+                raise RuntimeError("ahora no: está cambiando de canal o no está en el juego; probá en unos segundos")
             if not self.vigia.reviver().traer_juego():
                 raise RuntimeError("no pude traer el juego al frente")
             m = getattr(self, "_minero_actual", None)
