@@ -39,6 +39,7 @@ class Juego:
         self.paginas = paginas or [base, [None] * 45, [None] * 45, [None] * 45]
         self.paquete = True
         self.slots, self.clics, self.destino = [None] * 40, [], None
+        self.ok_perdidos, self.cartel = 0, True          # clics en el OK final que no toman; si al publicar sale el cartel
 
     def cuadro(self):
         f = np.zeros((600, 800, 3), np.uint8)
@@ -60,6 +61,9 @@ class Juego:
         if self.nombre:
             z = np.s_[258:342, 250:550]
             f[z] = IM["nombre"][z]
+        if self.publicada and self.cartel:
+            z = np.s_[260:340, 320:480]
+            f[z] = IM["publicada"][z]
         if self.precio:
             z = np.s_[225:375, 300:500]
             f[z] = IM["precio"][z]
@@ -85,7 +89,10 @@ class Juego:
             if cerca(p, T._mas(NOMBRE, T.NOMBRE_OK)) and self.texto == T.NOMBRE:
                 self.nombre, self.tienda = False, True
         elif self.tienda and cerca(p, OK_FINAL, 30, 10):
-            self.tienda, self.publicada = False, True
+            if self.ok_perdidos:
+                self.ok_perdidos -= 1
+            else:
+                self.tienda, self.publicada = False, True
         elif self.agarrado and self.tienda and casillero(p, TIENDA, T.TIENDA_SLOT, 8) is not None:
             self.soltar(p)
         elif self.inv and abs(y - INV[1] - 35) < 9 and x > INV[0] - 10:
@@ -189,6 +196,51 @@ def test_prueba_arrastra_todo_con_sus_precios_y_no_publica(pegado):
     assert j.tienda and not j.publicada and not any(cerca(c, OK_FINAL, 34, 14) for c in j.clics)
 
 
+def test_si_el_ok_final_no_toma_lo_aprieta_una_vez_mas():
+    j = Juego()
+    j.ok_perdidos = 1
+    assert "publicada" in j.tendero(publicar=True).armar() and j.publicada and j.clics[-2:] == [OK_FINAL] * 2
+
+
+@pytest.mark.parametrize("pasa, dice", [("no toma", "no se publicó"), ("sin cartel", "no vi el cartel"), ("frenan", "fijate si quedó")])
+def test_si_no_confirma_que_se_publico_lo_dice(pasa, dice):
+    j = Juego()
+    j.ok_perdidos, j.cartel = (9 if pasa == "no toma" else 0), pasa != "sin cartel"
+    with pytest.raises(T.Problema, match=dice):
+        j.tendero(publicar=True, frenado=lambda: pasa == "frenan" and j.publicada).armar()
+    assert j.clics.count(OK_FINAL) == (2 if pasa == "no toma" else 1)
+
+
+def test_el_panel_tiene_un_boton_que_publica_y_otro_de_prueba(monkeypatch):
+    tk = pytest.importorskip("tkinter")
+    pedidos, clics = [], {}
+
+    class Oculta(tk.Tk):                                 # nunca se muestra: no le puede sacar el foco al juego
+        def __init__(self):
+            super().__init__()
+            self.withdraw()
+
+    def bind(w, evento=None, fn=None, add=None):
+        if isinstance(w, tk.Label):
+            clics[w.cget("text")] = fn
+    monkeypatch.setattr(tk, "Tk", Oculta)
+    monkeypatch.setattr(tk.Misc, "bind", bind)
+    monkeypatch.setattr(auto, "GAME_WINDOW", "")
+    monkeypatch.setattr(auto.windows, "needs_admin_for", lambda t: False)
+    b = auto.Bot(send_keys=False)
+    monkeypatch.setattr(b, "tienda", lambda publicar=False: pedidos.append(publicar))
+    try:
+        root = auto.create_hud(b)
+    except tk.TclError:
+        pytest.skip("sin pantalla")
+    try:
+        clics["Tienda"](None)
+        clics["Tienda (prueba)"](None)
+    finally:
+        root.destroy()
+    assert pedidos == [True, False]
+
+
 def test_publica_solo_si_se_pide():
     j = Juego()
     assert "publicada" in j.tendero(publicar=True).armar() and j.publicada and j.clics[-1] == OK_FINAL
@@ -233,7 +285,7 @@ def test_frenar_corta_en_el_acto():
 
 @pytest.mark.parametrize("cambia, dice", [
     (lambda j: setattr(j, "paquete", False), "Paquete"), (lambda j: setattr(j, "tienda", True), "ya hay una ventana"),
-    (lambda j: setattr(j, "publicada", True), "no salió el cuadro del nombre"),
+    (lambda j: setattr(j, "publicada", True), "ya está abierta al público"),
     (lambda j: setattr(j, "paginas", [[None] * 45] * 4), "nada para vender")])
 def test_si_algo_no_es_lo_esperado_lo_dice(cambia, dice):
     j = Juego()

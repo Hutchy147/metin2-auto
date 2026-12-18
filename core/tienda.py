@@ -4,7 +4,8 @@ Sale de la demostración de Mateo del 18/12 (`vetas/videos_evento/tienda_2026-12
 800×600, medidas desde el título de cada ventana. Cada paso se confirma mirando la pantalla y cada precio se lee del campo antes de
 aceptarlo: ante la menor duda se frena y deja todo como está.
 
-**Modo prueba (el de siempre):** carga todo y se detiene antes del OK que publica. Ese OK solo se aprieta con `publicar=True`."""
+El OK que publica se aprieta con `publicar=True` (el botón «Tienda» del panel; Mateo, 18/12). Sin eso es una prueba: carga todo y se
+detiene antes."""
 import time
 from collections import Counter
 from pathlib import Path
@@ -422,13 +423,26 @@ class Tendero:
         """El único lugar que aprieta el OK final."""
         if not self.publicar:
             raise Problema("modo prueba: no se publica")
-        t = titulo(self.ver(), "tienda")
-        if not t:
+        if not titulo(self.ver(), "tienda"):
             raise Problema("se cerró la ventana de la tienda")
-        self._publicando = True
+        apretado = False
         try:
-            self.clic(_mas(t, TIENDA_OK))
-        finally:
-            self._publicando = False
-        if not self.esperar(lambda f: titulo(f, "tienda") is None, 5.0):
-            raise Problema("apreté OK pero la ventana de la tienda sigue abierta")
+            for _ in range(2):                            # si la ventana sigue abierta, el OK no tomó: una vez más
+                t = titulo(self.ver(), "tienda")
+                if t:
+                    self._publicando = True
+                    try:
+                        self.clic(_mas(t, TIENDA_OK))
+                    finally:
+                        self._publicando = False
+                    apretado = True
+                if self.esperar(lambda f: titulo(f, "tienda") is None, 5.0):
+                    break
+            else:
+                raise Problema("apreté OK dos veces y la ventana de la tienda sigue abierta: no se publicó")
+            if not self.esperar(lambda f: ya_publicada(f) or None, 8.0):
+                raise Problema("apreté OK y la ventana se cerró, pero no vi el cartel de la tienda: fijate si quedó publicada")
+        except Frenado:
+            if not apretado:
+                raise
+            raise Problema("me frenaron justo después de apretar OK: fijate si quedó publicada") from None

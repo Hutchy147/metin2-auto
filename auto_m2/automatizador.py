@@ -75,8 +75,8 @@ MODES = {
                   zps=(1,), jitter=(1.0, 1.0), mineria=True),
 }
 
-# La tienda (core/tienda.py) no es un modo con tecla: se lanza desde el HUD (siempre en prueba) o con `python -m tools.tienda`.
-TIENDA = Mode("Tienda", "", "Carga la tienda en el canal 1 y se detiene antes de publicarla", zps=(1,), jitter=(1.0, 1.0))
+# La tienda (core/tienda.py) no es un modo con tecla: se lanza desde el HUD («Tienda» publica, «Tienda (prueba)» no) o con `python -m tools.tienda`.
+TIENDA = Mode("Tienda", "", "Carga la tienda en el canal 1, con sus precios", zps=(1,), jitter=(1.0, 1.0))
 
 
 RECONECTAR = Mode("Reconectando", "", "Vuelve a entrar tras una desconexión y sigue con lo que hacía", zps=(1,), jitter=(1.0, 1.0))
@@ -690,12 +690,15 @@ class Bot:
         finally:
             self._escribio = time.time() + 1.0
 
+    tienda_publica = False
+
     def tienda(self, publicar: bool = False) -> str:
         """Arma la tienda en un hilo. Sin `publicar=True` se detiene antes del OK que la publica."""
         if self.active:
             raise Rechazo(f"está prendido «{self.active}»: frenalo primero")
         if self._cambiando_canal or not self.vigia:
             raise Rechazo("ahora no: está cambiando de canal")
+        self.tienda_publica = publicar is True             # para pintar la fila que corresponde en el HUD
         run = self._run = Run(TIENDA, "tienda")
         self.vigia.cambiando_canal = True                  # arranca en «Elegir Servidor»: el vigía no tiene que tomarlo por desconexión
         log.info("Tienda: arranco (%s).", "PUBLICA al final" if publicar is True else "prueba, sin publicar")
@@ -1176,15 +1179,17 @@ def create_hud(bot: Bot, sample_requested: Optional[threading.Event] = None) -> 
     for mode_id, mode in sorted(MODES.items(), key=lambda kv: kv[1].hotkey):
         rows[mode_id] = make_row(mode.hotkey, mode.name, mode.desc,
                                  lambda m=mode_id: bot.toggle(m), "#3a3d48")
-    def tienda_de_prueba() -> None:
+    def armar_tienda(publicar: bool) -> None:
         try:
-            bot.tienda()
+            bot.tienda(publicar=publicar)
         except Rechazo as e:
             if bot.vigia:
                 bot.vigia.avisar("tienda", f"🛒 Tienda: {e}.", cooldown=0)
 
-    fila_tienda = make_row("🛒", "Tienda (prueba)", "Carga los ítems con sus precios en el canal 1 y se detiene antes de publicar",
-                           tienda_de_prueba, "#3a3d48")
+    filas_tienda = {
+        True: make_row("🛒", "Tienda", "Carga los ítems con sus precios en el canal 1 y la publica",
+                       lambda: armar_tienda(True), "#1f4d3a"),
+        False: make_row("🛒", "Tienda (prueba)", "Lo mismo, pero se detiene antes de publicar", lambda: armar_tienda(False), "#3a3d48")}
     make_row(STOP_HOTKEY, "Frenar", "", bot.frenar, "#6b2f2f")
     sample_requested = sample_requested or threading.Event()
     make_row(SAMPLE_HOTKEY.upper(), "Guardar muestra",
@@ -1226,7 +1231,8 @@ def create_hud(bot: Bot, sample_requested: Optional[threading.Event] = None) -> 
         active = bot.active
         for mode_id, row in rows.items():
             row.paint(CARD_ON if active == MODES[mode_id].name else CARD)
-        fila_tienda.paint(CARD_ON if active == TIENDA.name else CARD)
+        for publica, fila in filas_tienda.items():
+            fila.paint(CARD_ON if active == TIENDA.name and bot.tienda_publica is publica else CARD)
         status.configure(cursor="")
         if admin_needed():  # primero: si no, «andando» mentiría (las teclas no llegan)
             status.configure(text="⛔ El juego corre como administrador: así no me llegan las teclas. "
