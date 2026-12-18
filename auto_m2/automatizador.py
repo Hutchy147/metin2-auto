@@ -75,6 +75,21 @@ MODES = {
                   zps=(1,), jitter=(1.0, 1.0), mineria=True),
 }
 
+# La tienda (core/tienda.py) no es un modo con tecla: se lanza desde el HUD (siempre en prueba) o con `python -m tools.tienda`.
+TIENDA = Mode("Tienda", "", "Carga la tienda en el canal 1 y se detiene antes de publicarla", zps=(1,), jitter=(1.0, 1.0))
+
+
+RECONECTAR = Mode("Reconectando", "", "Vuelve a entrar tras una desconexión y sigue con lo que hacía", zps=(1,), jitter=(1.0, 1.0))
+ESPERAS_RECONEXION = (5, 30, 60, 120, 300)     # s antes de cada intento: si se cortó internet, hay que darle tiempo
+RECONEXIONES_POR_HORA = 5
+
+
+def usa_el_mouse(mode_id: str) -> bool:
+    """Los modos que hacen clic: el guardia los frena si el juego pierde el foco."""
+    m = MODES.get(mode_id)
+    return mode_id == "tienda" or bool(m and (m.radar or m.pesca or m.mineria))
+
+
 HOTKEYS = {mode.hotkey: mode_id for mode_id, mode in MODES.items()}
 STOP_HOTKEY = "0"
 # Corta todo, suelta las teclas y anota la causa (se cambia con `guardia.tecla_panico` en config.json).
@@ -513,15 +528,15 @@ class Bot:
         u.mouse_event(0x0004, 0, 0, 0, 0)
         return True
 
-    def _cambiar_canal(self, n: int, ver, listo, run: Run):
+    def _cambiar_canal(self, n: int, ver, listo, run: Run, antes_de_jugar=None):
         """Marca que está cambiando de canal (el celular no puede pedir el inventario en medio) y lo cambia."""
         self._cambiando_canal = True
         try:
-            return self._cambiar_canal_ya(n, ver, listo, run)
+            return self._cambiar_canal_ya(n, ver, listo, run, antes_de_jugar)
         finally:
             self._cambiando_canal = False
 
-    def _cambiar_canal_ya(self, n: int, ver, listo, run: Run):
+    def _cambiar_canal_ya(self, n: int, ver, listo, run: Run, antes_de_jugar=None):
         """Esc → Salir → CHn → OK → Jugar (core/cambio_canal.py). El canal al que entró, "golpes", "lleno" o None."""
         import ctypes
         from auto_m2.mouse import mover
@@ -563,14 +578,14 @@ class Bot:
         self.vigia.cambiando_canal = True                  # el vigía no tiene que frenar todo al ver «Elegir Servidor»
         try:
             c = Cambiador(ver, clic, tecla, lambda t: log.info("%s", t), dormir, cancelar=run.stop.is_set,
-                          golpeado=self.golpes.bajo_ataque)
+                          golpeado=self.golpes.bajo_ataque, antes_de_jugar=antes_de_jugar)
             cam.append(c)
             if c.cambiar(n):
                 return leer_canal(ver()) or n              # manda lo que dice el cartel
             if c.lleno:
                 return "lleno"
-            if c.sesion:                                   # 15/12 03:45: 7 canales seguidos «no llegué», con este cartel puesto
-                self.parar("se venció la sesión del juego: hay que abrir el lanzador e iniciar sesión a mano")
+            if c.sesion:                                   # ya le dio OK y reintentó (INTENTOS_SESION); probar otro canal no sirve
+                self.parar("no se pudo abrir el cliente tras reintentar: hay que abrir el lanzador e iniciar sesión a mano")
                 return None
             if not run.stop.is_set() and self._diario_actual is not None:
                 f = ver()
@@ -579,6 +594,213 @@ class Bot:
             return "golpes" if c.por_golpes else None
         finally:
             self.vigia.cambiando_canal = False
+
+    # -- reconexión ----------------------------------------------------------
+
+    def reconectar(self, modo_id: str) -> bool:
+        """Se cortó la conexión con `modo_id` andando: vuelve a entrar (mismo canal y personaje) y lo prende de nuevo. Se frena como
+        cualquier modo (0, Pause)."""
+        ahora = time.time()
+        self._reconexiones = [t for t in getattr(self, "_reconexiones", []) if ahora - t < 3600] + [ahora]
+        if len(self._reconexiones) > RECONEXIONES_POR_HORA:
+            self.vigia.avisar("reconexion", f"🔌 Se desconectó más de {RECONEXIONES_POR_HORA} veces en una hora: no reconecto más.",
+                              cooldown=0, grave=True)
+            return False
+        canal = getattr(getattr(self, "_minero_actual", None), "canal", None)
+        self.stop()
+        run = self._run = Run(RECONECTAR, "reconectar")
+        self.vigia.cambiando_canal = True                  # «Elegir Servidor» es esperado: el vigía no tiene que frenar esto
+        threading.Thread(target=self._reconectar_loop, args=(run, modo_id, canal if canal in range(1, 7) else _ultimo_canal()),
+                         daemon=True).start()
+        return True
+
+    def _reconectar_loop(self, run: Run, modo_id: str, canal: int) -> None:
+        motivo, entro = "", None
+        try:
+            for n, espera in enumerate(ESPERAS_RECONEXION, 1):
+                log.info("Reconexión: intento %d de %d en %d s.", n, len(ESPERAS_RECONEXION), espera)
+                if run.stop.wait(espera):
+                    return
+                entro, motivo, seguir = self._volver_a_entrar(run, canal)
+                if run.stop.is_set():
+                    return
+                if entro or not seguir:
+                    break
+                log.info("Reconexión: %s", motivo)
+        except Exception as e:
+            log.exception("Falló la reconexión")
+            motivo = f"error: {e}"
+        finally:
+            frenado = run.stop.is_set()
+            self.vigia.cambiando_canal = False
+            run.stop.set()
+            if self._run is run:
+                self._run = None
+        if frenado:
+            return
+        if not entro:
+            self.vigia.avisar("reconexion", f"🔌 No pude reconectar: {motivo}", cooldown=0, grave=True)
+            return
+        self._camara_arriba = True                         # al volver a entrar la cámara es la del juego
+        self.toggle(modo_id)
+        self.vigia.avisar("reconexion", f"🔌 Me reconecté ({entro}) y sigo con {MODES[modo_id].name}.", cooldown=0)
+
+    def _volver_a_entrar(self, run: Run, canal: int) -> Tuple[Optional[str], str, bool]:
+        """Un intento. (dónde entró o None, por qué no, ¿vale la pena otro intento?)."""
+        from core.cambio_canal import JUGAR, UMBRAL, Cambiador, _Cancelado, es_mundo, pantalla
+        if not self.vigia.reviver().traer_juego():
+            return None, "no pude traer el juego al frente.", True
+        foto = self.vigia.capture.capture
+        c = Cambiador(foto, self._clic_menu, self.tocar, lambda t: log.info("%s", t), run.stop.wait, cancelar=run.stop.is_set)
+        try:
+            with self._mouse_lock:
+                f = foto()
+                if pantalla(f, "personajes") >= UMBRAL:
+                    c.clic(*JUGAR)
+                    return ("mismo canal", "", True) if c.esperar_mundo(60) else (None, "no terminó de cargar el mundo.", True)
+                if not any(pantalla(f, k) >= UMBRAL for k in ("servidores", "lleno", "sesion", "cancelar")):
+                    if es_mundo(f):
+                        return None, "ya volvieron a entrar a mano: no toco nada.", False
+                    return None, "no reconozco la pantalla.", True
+                for n in [canal] + [k for k in range(1, 7) if k != canal]:
+                    if c._entrar(n):
+                        return f"CH{n}", "", True
+                    if not c.lleno:
+                        break
+        except _Cancelado:
+            return None, "lo frenaron.", False
+        return None, c.motivo, not c.sesion
+
+    # -- tienda (core/tienda.py) --------------------------------------------
+
+    _escribio = float("-inf")           # hasta cuándo las teclas 7, 8, 9 y 0 son texto del bot y no órdenes
+
+    def escribiendo(self) -> bool:
+        """El bot está escribiendo un precio: el 8 y el 9 también prenden modos y el 0 frena, y no tienen que hacerlo."""
+        return time.time() < self._escribio
+
+    def _escribir(self, texto: str, run: Run) -> None:
+        try:
+            for c in texto:
+                if run.stop.is_set() or not game_focused():
+                    return
+                self._escribio = time.time() + 1.0
+                self.tocar("space" if c == " " else c)
+                time.sleep(random.uniform(0.05, 0.11))
+        finally:
+            self._escribio = time.time() + 1.0
+
+    def tienda(self, publicar: bool = False) -> str:
+        """Arma la tienda en un hilo. Sin `publicar=True` se detiene antes del OK que la publica."""
+        if self.active:
+            raise Rechazo(f"está prendido «{self.active}»: frenalo primero")
+        if self._cambiando_canal or not self.vigia:
+            raise Rechazo("ahora no: está cambiando de canal")
+        run = self._run = Run(TIENDA, "tienda")
+        self.vigia.cambiando_canal = True                  # arranca en «Elegir Servidor»: el vigía no tiene que tomarlo por desconexión
+        log.info("Tienda: arranco (%s).", "PUBLICA al final" if publicar is True else "prueba, sin publicar")
+        threading.Thread(target=self._tienda_loop, args=(run, publicar is True), daemon=True).start()
+        return "arrancó la tienda " + ("y la PUBLICA al final" if publicar is True else "en prueba: no la publica")
+
+    def _tienda_loop(self, run: Run, publicar: bool) -> None:
+        from core.tienda import Frenado, Problema
+        texto, grave = "", True
+        try:
+            with self._mouse_lock:
+                texto, grave = self._armar_tienda(run, publicar), False
+        except Frenado:
+            texto = "la frenaron o el juego perdió el foco; quedó como estaba, sin publicar"
+        except Problema as e:
+            texto = f"frené: {e}"
+            try:
+                self.vigia.guardar_captura(self.vigia.capture.capture(), "tienda")
+            except Exception:
+                log.exception("No pude guardar la captura de la tienda")
+        except Exception as e:
+            log.exception("Falló la tienda")
+            texto = f"error: {e}"
+        finally:
+            self.vigia.cambiando_canal = False
+            soltar_todo()
+            run.stop.set()
+            if self._run is run:
+                self._run = None
+            self.vigia.avisar("tienda", f"🛒 Tienda: {texto}.", cooldown=0, grave=grave)
+
+    def _armar_tienda(self, run: Run, publicar: bool) -> str:
+        from auto_m2 import mouse
+        from core.tienda import Problema, Tendero
+        rev = self.vigia.reviver()
+        if not rev.traer_juego():
+            raise Problema("no pude traer el juego al frente")
+        foto = self.vigia.capture.capture
+
+        def en_pantalla(p) -> Tuple[int, int]:
+            d = rev.a_pantalla(int(p[0]), int(p[1]))
+            if not d:
+                raise Problema("no encuentro la ventana del juego")
+            return d
+
+        def clic(x: int, y: int) -> None:
+            if not self._clic_menu(x, y):
+                raise Problema("no pude hacer clic: el juego perdió el foco")
+
+        self._llegar_a_la_tienda(run, foto, clic)
+        self.vigia.cambiando_canal = False
+        t = Tendero(foto, clic, lambda x, y: mouse.clic_derecho(*en_pantalla((x, y))),
+                    lambda a, b: mouse.arrastrar(en_pantalla(a), en_pantalla(b)), lambda x, y: mouse.mover(*en_pantalla((x, y))),
+                    self.tocar, lambda s: self._escribir(s, run), lambda s: log.info("%s", s), run.stop.wait,
+                    frenado=lambda: run.stop.is_set() or not game_focused(), publicar=publicar)
+        return t.armar()
+
+    def _llegar_a_la_tienda(self, run: Run, foto, clic) -> None:
+        """Deja a hutchyStore en el mundo, en el canal 1, desde la selección de canales, la de personajes o el mundo."""
+        from core import ventanas
+        from core.cambio_canal import JUGAR, UMBRAL, es_mundo, pantalla
+        from core.canal import leer_canal
+        from core.tienda import Frenado, Problema, elegir_personaje
+
+        def listo() -> bool:
+            return not run.stop.is_set() and game_focused()
+
+        def ver():
+            while not game_focused() and not run.stop.wait(0.3):
+                pass
+            return foto()
+
+        def personaje() -> bool:
+            return elegir_personaje(foto, clic, run.stop.wait)
+
+        f = foto()
+        if pantalla(f, "personajes") >= UMBRAL:
+            if not personaje():
+                raise Problema("no encuentro a hutchyStore en «Seleccionar personaje»")
+            clic(*JUGAR)
+            fin = time.time() + 60
+            while not es_mundo(foto()):
+                if not listo():
+                    raise Frenado()
+                if time.time() >= fin:
+                    raise Problema("no terminó de cargar el mundo")
+                run.stop.wait(0.5)
+            run.stop.wait(2.0)
+        for nombre in ("inventario", "equipamiento"):      # tapan el cartel del canal
+            c = ventanas.cruz(foto(), nombre)
+            if c:
+                clic(*c)
+                run.stop.wait(0.6)
+        if not listo():
+            raise Frenado()
+        f = foto()
+        if leer_canal(f) == 1:
+            return
+        if not any(pantalla(f, k) >= UMBRAL for k in ("servidores", "lleno", "sesion")) and not es_mundo(f):
+            raise Problema("no reconozco la pantalla: dejá el juego en «Elegir Servidor» o adentro, con las ventanas cerradas")
+        r = self._cambiar_canal(1, ver, listo, run, personaje)
+        if run.stop.is_set():
+            raise Frenado()
+        if r != 1:
+            raise Problema("el canal 1 está lleno" if r == "lleno" else "no pude entrar al canal 1 con hutchyStore")
 
     def _start_actions(self, run: Run) -> None:
         for action in run.mode.on_start:
@@ -613,6 +835,8 @@ class Bot:
     def reanudar(self, mode_id: str) -> bool:
         """Prende el modo si no hay ninguno andando (a diferencia de `toggle`, nunca lo apaga). Si alguien lo frenó a
         mano mientras estaba muerto, no lo retoma: el revivir volvía a minar después de un «apagar» (3060, 11/12)."""
+        if mode_id == "tienda":                            # la tienda no se retoma sola
+            return False
         if self.frenado_hace_poco():
             log.info("Revivido, pero lo frenaron a mano hace poco: no retomo el modo.")
             return False
@@ -835,7 +1059,13 @@ class Bot:
             threading.Thread(target=cerrar, daemon=True).start()
             return "cerrando"
 
-        return {"salir": salir, "estado": estado, "prender": prender, "apagar": apagar, "panico": panico, "captura": captura,
+        def tienda(a):
+            """`prueba` (o nada) carga todo y no publica; para publicar hay que pedir `publicar`, con todas las letras."""
+            if a not in (None, "prueba", "publicar"):
+                raise ValueError(f"tienda: «prueba» o «publicar», no {a!r}")
+            return self.tienda(publicar=a == "publicar")
+
+        return {"salir": salir, "tienda": tienda, "estado": estado, "prender": prender, "apagar": apagar, "panico": panico, "captura": captura,
                 "inventario": inventario, "ver_inventario": ver_inventario,
                 "jugar": jugar}
 
@@ -946,6 +1176,15 @@ def create_hud(bot: Bot, sample_requested: Optional[threading.Event] = None) -> 
     for mode_id, mode in sorted(MODES.items(), key=lambda kv: kv[1].hotkey):
         rows[mode_id] = make_row(mode.hotkey, mode.name, mode.desc,
                                  lambda m=mode_id: bot.toggle(m), "#3a3d48")
+    def tienda_de_prueba() -> None:
+        try:
+            bot.tienda()
+        except Rechazo as e:
+            if bot.vigia:
+                bot.vigia.avisar("tienda", f"🛒 Tienda: {e}.", cooldown=0)
+
+    fila_tienda = make_row("🛒", "Tienda (prueba)", "Carga los ítems con sus precios en el canal 1 y se detiene antes de publicar",
+                           tienda_de_prueba, "#3a3d48")
     make_row(STOP_HOTKEY, "Frenar", "", bot.frenar, "#6b2f2f")
     sample_requested = sample_requested or threading.Event()
     make_row(SAMPLE_HOTKEY.upper(), "Guardar muestra",
@@ -987,6 +1226,7 @@ def create_hud(bot: Bot, sample_requested: Optional[threading.Event] = None) -> 
         active = bot.active
         for mode_id, row in rows.items():
             row.paint(CARD_ON if active == MODES[mode_id].name else CARD)
+        fila_tienda.paint(CARD_ON if active == TIENDA.name else CARD)
         status.configure(cursor="")
         if admin_needed():  # primero: si no, «andando» mentiría (las teclas no llegan)
             status.configure(text="⛔ El juego corre como administrador: así no me llegan las teclas. "
@@ -1089,14 +1329,14 @@ def main() -> None:
         vigia.iniciar()
     if cfg.get("teclas_modo", True):          # con false, el 0/7/8/9 no hacen nada (con dos clientes abiertos, las teclas del otro lo frenaban)
         for key, mode_id in HOTKEYS.items():
-            keyboard.add_hotkey(key, lambda m=mode_id: game_focused() and bot.toggle(m))   # solo con el juego en foco
-        keyboard.add_hotkey(STOP_HOTKEY, lambda: game_focused() and bot.frenar())          # (Pause sigue global)
+            keyboard.add_hotkey(key, lambda m=mode_id: game_focused() and not bot.escribiendo() and bot.toggle(m))   # solo con el juego en foco
+        keyboard.add_hotkey(STOP_HOTKEY, lambda: game_focused() and not bot.escribiendo() and bot.frenar())          # (Pause sigue global)
     cfg_guardia = cfg.get("guardia") if isinstance(cfg.get("guardia"), dict) else {}
     guardia = None
     if cfg_guardia.get("activo", True):
         panico = str(cfg_guardia.get("tecla_panico", PANICO_HOTKEY)).lower()
         keyboard.add_hotkey(panico, bot.panico)
-        guardia = Guardia(activo=lambda: bot.active_id, es_radar=lambda i: MODES[i].radar or MODES[i].pesca or MODES[i].mineria, foco=foco_para_guardia,
+        guardia = Guardia(activo=lambda: bot.active_id, es_radar=usa_el_mouse, foco=foco_para_guardia,
                           apretadas=apretadas, soltar=soltar_todo, parar=bot.parar,
                           periodo=float(cfg_guardia.get("periodo", 0.5)), lecturas=int(cfg_guardia.get("lecturas", 2)),
                           gracia=float(cfg_guardia.get("gracia", 10.0)))

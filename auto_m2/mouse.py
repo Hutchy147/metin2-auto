@@ -37,6 +37,20 @@ def clic_derecho(x: int, y: int, rng=random, dormir: Callable[[float], None] = t
     u.mouse_event(0x0010, 0, 0, 0, 0)       # y arriba
 
 
+def arrastrar(desde, hasta, rng=random, dormir: Callable[[float], None] = time.sleep) -> None:
+    """Aprieta el botón izquierdo en `desde`, va hasta `hasta` y lo suelta. Lo suelta pase lo que pase."""
+    mover(*desde, rng, dormir)
+    dormir(rng.uniform(0.2, 0.3))
+    u = ctypes.windll.user32
+    u.mouse_event(0x0002, 0, 0, 0, 0)
+    try:
+        dormir(rng.uniform(0.15, 0.25))
+        mover(*hasta, rng, dormir)
+        dormir(rng.uniform(0.2, 0.3))
+    finally:
+        u.mouse_event(0x0004, 0, 0, 0, 0)
+
+
 def doble_clic(x: int, y: int, rng=random, dormir: Callable[[float], None] = time.sleep) -> None:
     """Va al punto en curva humana y hace dos clics izquierdos seguidos."""
     mover(x, y, rng, dormir)

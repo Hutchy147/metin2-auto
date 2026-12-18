@@ -232,6 +232,8 @@ class Vigia:
                                 cooldown=0, grave=True)
                     if ev["id"] == "muerte" and self.bot and modo_id:  # solo si el bot estaba andando
                         self.reviver().disparar(modo_id)
+                    if ev["id"] == "desconexion_menu" and modo_id == "minar":   # Mateo, 18/12: que vuelva a entrar y siga
+                        self.bot.reconectar(modo_id)
             self.detector.process_frame(frame, ahora, cb)
 
         if not tapada and self.bot is not None and ahora - getattr(self, "_afk_t", -99.0) >= 5.0:

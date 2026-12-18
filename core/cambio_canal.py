@@ -15,12 +15,14 @@ ZONAS: Dict[str, Tuple[int, int, int, int]] = {
     "personajes": (10, 30, 140, 55), "mundo": (650, 25, 690, 135),
     "lleno": (272, 275, 530, 295),          # «¡Este canal está lleno! Por favor, selecciona otro.»
     "sesion": (275, 270, 522, 300),         # «No se ha podido abrir el cliente. Por favor, arranca de nuevo el lanzador…»
+    "cancelar": (371, 311, 430, 330),       # botón del cuadro «Te estás conectando al servidor» / «Registro en curso…»
 }
 UMBRAL = 0.6
 MARGEN = 25
 SALIR = (400, 358)           # botón «Salir» del menú de Esc (no «Fin del Juego», que cierra el juego)
 OK = (523, 490)
-ACEPTAR_LLENO = (400, 321)   # botón «OK» del aviso de canal lleno
+ACEPTAR_LLENO = (400, 321)   # botón «OK» del aviso de canal lleno; el de «No se ha podido abrir el cliente» está en el mismo lugar, y el «Cancelar» de «Te estás conectando», también
+INTENTOS_SESION = 3          # ese aviso a veces sale una o dos veces y después conecta (Mateo, 18/12)
 JUGAR = (355, 547)           # «Entrar» en Seleccionar personaje (se deja el personaje ya elegido)
 
 
@@ -82,8 +84,9 @@ class Cambiador:
     def __init__(self, capturar: Callable, clic: Callable[[int, int], None], tecla: Callable[[str], None],
                  avisar: Callable[[str], None] = print, dormir: Callable[[float], None] = time.sleep,
                  reloj: Callable[[], float] = time.time, cancelar: Callable[[], bool] = lambda: False,
-                 golpeado: Callable[[], bool] = lambda: False) -> None:
+                 golpeado: Callable[[], bool] = lambda: False, antes_de_jugar: Optional[Callable[[], bool]] = None) -> None:
         self.capturar, self.avisar = capturar, avisar
+        self.antes_de_jugar = antes_de_jugar    # en «Seleccionar personaje»: elige el personaje; False si no está
         self.golpeado = golpeado    # le pegan: los golpes cortan la cuenta regresiva de 10 s y el cambio no termina nunca
         self.por_golpes = False     # el último intento se abandonó porque le pegaban (no es culpa del canal)
         self.dormir, self.reloj, self.cancelar = dormir, reloj, cancelar
@@ -92,7 +95,7 @@ class Cambiador:
         self._clic, self._tecla = clic, tecla
         self.motivo = ""
         self.lleno = False          # el último intento terminó en «canal lleno»
-        self.sesion = False         # se venció la sesión: ningún canal va a entrar hasta abrir el lanzador a mano
+        self.sesion = False         # «No se ha podido abrir el cliente» en todos los intentos: hay que abrir el lanzador a mano
 
     def _cortar(self) -> bool:
         """Frenar corta el cambio solo antes de apretar «Salir». Después, cortarlo deja al personaje en «Elegir Servidor» y el vigía
@@ -189,17 +192,42 @@ class Cambiador:
         return True
 
     def _cerrar_aviso(self) -> bool:
-        """Mientras el aviso de «canal lleno» sigue puesto no se puede elegir otro, y el siguiente también parecería lleno."""
+        """Mientras un aviso («canal lleno», «no se ha podido abrir el cliente» o una conexión colgada) sigue puesto no se puede elegir canal, y el
+        siguiente parecería fallar por lo mismo."""
         for _ in range(5):
-            if pantalla(self.capturar(), "lleno") < UMBRAL:
+            if not self._hay_aviso():
                 return True
             self.clic(*ACEPTAR_LLENO)
             self.dormir(1.0)
-        return pantalla(self.capturar(), "lleno") < UMBRAL
+        return not self._hay_aviso()
+
+    def _hay_aviso(self) -> bool:
+        f = self.capturar()
+        return any(pantalla(f, n) >= UMBRAL for n in ("lleno", "sesion", "cancelar"))
 
     def _entrar(self, canal: int) -> bool:
+        """Elige el canal y entra. Si sale «No se ha podido abrir el cliente», le da OK y vuelve a conectar, hasta `INTENTOS_SESION`
+        veces en total. Si en el medio lo frenan, no insiste."""
+        for intento in range(1, INTENTOS_SESION + 1):
+            self.sesion = False
+            if self._conectar(canal):
+                if intento > 1:
+                    self.avisar(f"Cambio de canal: conectó en el intento {intento}.")
+                return True
+            if not self.sesion:
+                return False
+            self.avisar(f"Cambio de canal: «No se ha podido abrir el cliente» (intento {intento} de {INTENTOS_SESION}).")
+            if self.cancelar():
+                break
+            if intento < INTENTOS_SESION:
+                self.dormir(2.0)
+        return self._falla("no se pudo abrir el cliente: hay que abrir el lanzador e iniciar sesión.")
+
+    def _conectar(self, canal: int) -> bool:
+        """Un intento: cierra el aviso que haya, elige el canal, OK y Jugar."""
         if not self._cerrar_aviso():
-            return self._falla("no se cierra el aviso de canal lleno.")
+            self.sesion = pantalla(self.capturar(), "sesion") >= UMBRAL
+            return False if self.sesion else self._falla("no se cierra el aviso de la selección de canales.")
         x, y = fila_canal(canal)
         self.dormir(0.8)
         self.clic(x, y)
@@ -209,12 +237,14 @@ class Cambiador:
             return self._falla("no llegué a «Seleccionar personaje».")
         if pantalla(self.capturar(), "sesion") >= UMBRAL:
             self.sesion = True
-            return self._falla("se venció la sesión: hay que abrir el lanzador e iniciar sesión.")
+            return False
         if pantalla(self.capturar(), "lleno") >= UMBRAL:
             self.lleno = True
             self._cerrar_aviso()
             return self._falla(f"el CH{canal} está lleno.")
         self.dormir(0.8)
+        if self.antes_de_jugar is not None and not self.antes_de_jugar():
+            return self._falla("no encuentro el personaje.")
         self.clic(*JUGAR)
         if not self.esperar_mundo(60):
             return self._falla("no terminó de cargar el mundo.")

@@ -202,7 +202,7 @@ def test_canal_lleno_cierra_el_aviso_y_entra_al_siguiente(pierde):
     assert c.cambiar(2) and not c.lleno and e["fila"] == 2
 
 
-# -- sesión vencida (15/12 03:45): el juego pide reabrir el lanzador; reintentar canales no sirve ------------
+# -- «No se ha podido abrir el cliente» (15/12 03:45): OK y reconectar; a veces entra al 2.º o 3.er intento (Mateo, 18/12) ---
 
 def test_sesion_vencida_corta_y_lo_dice():
     vencida = cv2.imread(str(Path(__file__).parent / "datos" / "sesion_vencida.png"))
@@ -212,7 +212,51 @@ def test_sesion_vencida_corta_y_lo_dice():
     c = cc.Cambiador(lambda: IM["servidores"] if not clics else vencida, lambda x, y: clics.append((x, y)), lambda k: None,
                      lambda s: None, lambda s: t.__setitem__(0, t[0] + s), lambda: t[0])
     assert not c.cambiar(3) and c.sesion and not c.lleno and "lanzador" in c.motivo
-    assert t[0] < 10 and cc.JUGAR not in clics                       # no espera los 40 s ni sigue clicando
+    assert t[0] < 30 and cc.JUGAR not in clics                       # el aviso no se cierra nunca: no espera los 40 s ni sigue clicando
+
+
+def _juego_sin_cliente(falla, puesto=False, cancelar=lambda: False):
+    """Desde «Elegir Servidor»: los primeros `falla` intentos de conectar sacan el aviso, que es modal."""
+    aviso = cv2.imread(str(Path(__file__).parent / "datos" / "sesion_vencida.png"))
+    e, t, dice = {"p": "aviso" if puesto else "servidores", "fila": None, "intentos": 0, "oks": 0}, [0.0], []
+
+    def clic(x, y):
+        if e["p"] == "aviso":
+            if (x, y) == cc.ACEPTAR_LLENO:
+                e["p"], e["oks"] = "servidores", e["oks"] + 1
+        elif (x, y) == cc.OK:
+            e["intentos"] += 1
+            e["p"] = "aviso" if e["intentos"] <= falla else "personajes"
+        elif (x, y) == cc.JUGAR and e["p"] == "personajes":
+            e["p"] = "mundo_con_menu"
+        elif x == 500:
+            e["fila"] = (y - 178) // 17 + 1
+    ver = lambda: aviso if e["p"] == "aviso" else IM[e["p"]]
+    return e, dice, cc.Cambiador(ver, clic, lambda k: None, dice.append, lambda s: t.__setitem__(0, t[0] + s), lambda: t[0], cancelar)
+
+
+@pytest.mark.parametrize("falla", [0, 1, 2])
+def test_no_se_pudo_abrir_el_cliente_le_da_ok_y_vuelve_a_conectar(falla):
+    e, dice, c = _juego_sin_cliente(falla)
+    assert c.cambiar(3) and not c.sesion and e["p"] == "mundo_con_menu"
+    assert e["intentos"] == falla + 1 and e["oks"] == falla and e["fila"] == 3       # siempre al canal pedido
+    assert any(f"conectó en el intento {falla + 1}" in d for d in dice) is (falla > 0)
+
+
+def test_al_tercer_aviso_seguido_no_insiste_mas():
+    e, _, c = _juego_sin_cliente(99)
+    assert not c.cambiar(3) and c.sesion and e["intentos"] == 3 and "lanzador" in c.motivo
+
+
+def test_si_el_aviso_ya_estaba_puesto_lo_cierra_y_entra():
+    e, _, c = _juego_sin_cliente(0, puesto=True)
+    assert c.cambiar(2) and e["oks"] == 1 and e["intentos"] == 1
+
+
+def test_si_lo_frenan_con_el_aviso_no_reintenta():
+    e = {}
+    e, _, c = _juego_sin_cliente(99, cancelar=lambda: bool(e) and e["intentos"] >= 1)
+    assert not c.cambiar(3) and e["intentos"] == 1
 
 
 def test_si_la_que_iba_a_cosechar_ya_no_esta_va_a_la_siguiente_anotada():
