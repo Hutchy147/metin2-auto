@@ -280,10 +280,22 @@ class Manejador(BaseHTTPRequestHandler):
             return self._json(ordenar("apagar"))
         if camino == "/api/jugar":              # el juego quedó en «Seleccionar personaje»: apretar «Jugar»
             return self._json(ordenar("jugar", espera=75.0))
+        if camino == "/api/puzzle":             # evento de pesca: dónde poner la pieza que salió (no toca el juego)
+            return self._json(sugerir_pieza(cuerpo))
         if camino == "/api/iniciar":            # abre el bot si está cerrado (abrir el juego con el launcher viene más adelante)
             r = arrancar_bot()
             return self._json(r, 200 if r.get("ok") else 503)
         return self._enviar(404, b"{}")
+
+
+def sugerir_pieza(cuerpo: Dict[str, Any]) -> Dict[str, Any]:
+    """Asistente del rompecabezas de pez (Eventos → Pesca): `{"celdas": [[col, fila], ...] llenas, "pieza": "rojo"}`."""
+    from core import puzzle_pesca
+    try:
+        tablero = puzzle_pesca.desde_celdas(cuerpo.get("celdas") or [])
+        return {"ok": True, **puzzle_pesca.sugerir(tablero, str(cuerpo.get("pieza", "")))}
+    except (ValueError, TypeError) as e:
+        return {"ok": False, "detalle": str(e)}
 
 
 _arranque_lock = threading.Lock()

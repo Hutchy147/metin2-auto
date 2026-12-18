@@ -53,6 +53,24 @@
   .alerta { background:#3a1f22; border:1px solid #6b2f35; border-radius:var(--r); padding:12px 14px; margin-bottom:12px; font-size:14px; }
   .alerta b { color:var(--rojo); }
   .sincodigo { text-align:center; padding:40px 10px; color:var(--tenue); }
+  .evento { padding:10px 0; border-bottom:1px solid var(--borde); }
+  .evento:last-child { border:0; }
+  .evento > b { display:block; font-size:16px; }
+  .acciones { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+  .acciones button { padding:11px 8px; font-size:14px; }
+  .panel { margin-top:12px; font-size:14px; }
+  .panel ol { margin:0; padding-left:20px; } .panel li { margin-bottom:6px; }
+  .panel a { color:var(--azul); }
+  .tablero { display:grid; grid-template-columns:repeat(6,1fr); gap:4px; margin:10px 0; }
+  .celda { aspect-ratio:1; border-radius:6px; background:#00000040; border:1px solid var(--borde); }
+  .celda.sugerida { outline:3px solid #fff; animation:latido 1s infinite; }
+  @keyframes latido { 50% { opacity:.45; } }
+  .piezas { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
+  .piezas button { padding:8px 4px; display:grid; place-items:center; gap:4px; font-size:12px; font-weight:500; }
+  .mini { display:grid; gap:2px; }
+  .mini i { width:9px; height:9px; border-radius:2px; display:block; }
+  .consejo { background:#00000030; border-radius:12px; padding:10px; margin:10px 0; min-height:1.4em; }
+  .fila2 { display:flex; gap:8px; margin-top:8px; } .fila2 button { flex:1; padding:10px; font-size:14px; }
 </style>
 </head>
 <body>
@@ -86,6 +104,11 @@
     <button id="bPrender" class="principal">▶ Prender</button>
     <button id="bFrenar" class="peligro">■ Frenar</button>
   </div>
+  <button id="bEventos" style="width:100%;margin-bottom:12px">🎉 Eventos</button>
+  <section class="tarjeta" id="eventosTarjeta" hidden>
+    <h2>Eventos</h2>
+    <div id="eventosJuego"></div>
+  </section>
   <button id="bIniciar" class="principal" style="width:100%;margin-bottom:12px" hidden>⏻ Iniciar bot</button>
   <button id="bJugar" class="principal" style="width:100%;margin-bottom:12px" hidden>🎮 Volver al juego (quedó en el menú de canales)</button>
   <div class="aviso" id="aviso"></div>
@@ -241,6 +264,151 @@ $("bIniciar").onclick = e => accion(e.target, async () => {
   const r = await (await api("/api/iniciar", { method: "POST" })).json();
   $("aviso").textContent = r.detalle || (r.ok ? "listo" : "no se pudo");
 });
+// --- Eventos del juego --------------------------------------------------------------------------------------------------------
+// Uno por entrada, se van sumando acá. `modo`: el modo del bot que prende. Lo del evento de pesca sale de los videos que juntó
+// `tools/videos_youtube.py` (17/12) y del resumen en docs/evento-pesca.md.
+const PIEZAS = {   // celdas [columna, fila] y color; las mismas que core/puzzle_pesca.py
+  naranja: { celdas: [[0,0]], color: "#f39321", nombre: "1×1" },
+  azul: { celdas: [[0,0],[0,1],[0,2]], color: "#2f6fe0", nombre: "barra" },
+  verde: { celdas: [[0,0],[0,1],[1,1]], color: "#3cc43c", nombre: "L" },
+  amarillo: { celdas: [[0,0],[1,0],[1,1]], color: "#f2d024", nombre: "Γ" },
+  celeste: { celdas: [[0,0],[1,0],[0,1],[1,1]], color: "#27d3e6", nombre: "2×2" },
+  rojo: { celdas: [[0,0],[1,0],[1,1],[2,1]], color: "#e8402c", nombre: "Z" },
+  lujo: { celdas: [[0,0],[1,0],[0,1],[1,1],[0,2],[1,2]], color: "#e040e8", nombre: "lujo 2×3" },
+};
+const EVENTOS_JUEGO = [{
+  id: "pesca", nombre: "🎣 Pesca · Rompecabezas de pez", modo: "pesca",
+  nota: "El bot pesca y junta las cajas. El tablero lo armás vos, con el asistente.",
+  guia: [
+    "Necesitás nivel 30, caña (la de fibra de carbono rinde ~4 veces más) y cebo. El libro de pesca ayuda.",
+    "Pescando salen cajas «Rompecabezas de pez» (dan piezas chicas) y, pocas veces, la «de lujo» (una pieza grande de 2×3).",
+    "El evento se abre con la E del minimapa o con Ctrl+E → «Rompecabezas de pez».",
+    "Tablero de 6×4. Tocás la caja y sale una pieza al azar entre 6: 1×1, barra de 3, L, Γ, 2×2 y Z. No se giran.",
+    "Si la pieza no te sirve, clic derecho la descarta. Pongas o descartes, suma un intento («Cantidad»).",
+    "Al llenarlo: con 10 intentos o menos, cofre grande (3 aperturas); de 11 a 24, mediano (2); 25 o más, chico (1). Todas las aperturas dan lo mismo.",
+    "Consejos de los videos: empezar por las esquinas, no dejar huecos con formas que no existen y guardar la de lujo para un hueco de 2×3.",
+  ],
+  videos: {
+    "Español": [["Guía completa (Cheffius)", "ys9wVzHXm38"], ["Tips del rompecabezas (xLEOGAMERx)", "M5JaZ_16qWM"],
+                ["En Iberia: 15 won en 3 h (ApexCR)", "GGGGYJ1sdpc"], ["El mejor evento (MagoHay)", "Sbmfn2whAts"]],
+    "English": [["Fishing Jigsaw guide (Chad05)", "MBcjw4dlyI8"], ["Event tutorial (Pigulino)", "etvsJ8Y53p8"],
+                ["Tutorial (TigerGhost)", "P2crmU7Rp9s"], ["Best combination", "OZnXEJyBb3U"]],
+    "Türkçe": [["Balık eventi nasıl oynanır?", "627DC7i-WUc"], ["Balık yapboz oyunu (Zoe)", "oYqE5YLJQwE"],
+               ["Balık yapboz 2017", "ROv_h-rxdAc"], ["Altın balık sandığı", "BX3uTvW5E1U"]],
+    "Русский": [],
+  },
+}];
+
+function boton(texto, clase, fn) { const b = document.createElement("button"); b.textContent = texto; if (clase) b.className = clase; b.onclick = fn; return b; }
+function mini(p) {
+  const d = document.createElement("div"); d.className = "mini";
+  const w = Math.max(...p.celdas.map(c => c[0])) + 1, h = Math.max(...p.celdas.map(c => c[1])) + 1;
+  d.style.gridTemplateColumns = `repeat(${w},9px)`;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = document.createElement("i"); i.style.background = p.celdas.some(c => c[0] === x && c[1] === y) ? p.color : "transparent"; d.appendChild(i);
+  }
+  return d;
+}
+
+// Asistente del tablero: el estado queda en el celular (localStorage); el servidor solo calcula dónde va cada pieza.
+let tablero = JSON.parse(localStorage.getItem("puzzle") || "null") || { celdas: {}, intentos: 0 };
+let sugerencia = null;
+const guardarTablero = () => localStorage.setItem("puzzle", JSON.stringify(tablero));
+const llenas = () => Object.keys(tablero.celdas).map(k => k.split(",").map(Number));
+function cofre(n) { return n <= 10 ? "grande (3 aperturas)" : n <= 24 ? "mediano (2 aperturas)" : "chico (1 apertura)"; }
+
+function pintarTablero(caja) {
+  caja.innerHTML = "";
+  const grilla = document.createElement("div"); grilla.className = "tablero";
+  const sug = sugerencia && sugerencia.accion === "poner" ? sugerencia.celdas.map(c => c.join(",")) : [];
+  for (let f = 0; f < 4; f++) for (let c = 0; c < 6; c++) {
+    const k = c + "," + f, d = document.createElement("div"); d.className = "celda";
+    if (tablero.celdas[k]) d.style.background = PIEZAS[tablero.celdas[k]]?.color || "#6b7280";
+    if (sug.includes(k)) { d.classList.add("sugerida"); d.style.background = PIEZAS[sugerencia.pieza].color; }
+    d.onclick = () => {   // tocar una casilla la marca o desmarca a mano, por si el tablero del juego no coincide
+      if (tablero.celdas[k]) delete tablero.celdas[k]; else tablero.celdas[k] = "gris";
+      sugerencia = null; guardarTablero(); pintarTablero(caja);
+    };
+    grilla.appendChild(d);
+  }
+  const consejo = document.createElement("div"); consejo.className = "consejo";
+  const total = llenas().length;
+  if (total === 24) consejo.textContent = `¡Completo en ${tablero.intentos} intentos! Cofre ${cofre(tablero.intentos)}.`;
+  else if (!sugerencia) consejo.textContent = "Tocá la pieza que te salió en el juego.";
+  else if (sugerencia.cargando) consejo.textContent = "Pensando…";
+  else if (sugerencia.accion === "poner") consejo.textContent = `Ponela donde parpadea. Faltan ~${sugerencia.faltan} intentos.`;
+  else consejo.textContent = sugerencia.motivo === "no entra" ? "No entra: descartala con clic derecho." : `Conviene descartarla (clic derecho). Faltan ~${sugerencia.faltan}.`;
+  const piezas = document.createElement("div"); piezas.className = "piezas";
+  for (const [id, p] of Object.entries(PIEZAS)) {
+    const b = boton("", "", () => pedirSugerencia(id, caja)); b.append(mini(p), document.createTextNode(p.nombre));
+    b.disabled = total === 24 || !!(sugerencia && sugerencia.cargando); piezas.appendChild(b);
+  }
+  const fila = document.createElement("div"); fila.className = "fila2";
+  if (sugerencia && !sugerencia.cargando && sugerencia.accion) {
+    fila.append(boton(sugerencia.accion === "poner" ? "✔ La puse" : "✔ La descarté", "principal", () => {
+      if (sugerencia.accion === "poner") for (const c of sugerencia.celdas) tablero.celdas[c.join(",")] = sugerencia.pieza;
+      tablero.intentos++; sugerencia = null; guardarTablero(); pintarTablero(caja);
+    }), boton("✖ Cancelar", "", () => { sugerencia = null; pintarTablero(caja); }));
+  }
+  const pie = document.createElement("div"); pie.className = "fila2";
+  const cuenta = document.createElement("span"); cuenta.className = "sub"; cuenta.style.flex = "2"; cuenta.style.alignSelf = "center";
+  cuenta.textContent = `Intentos: ${tablero.intentos} · casillas llenas: ${total}/24`;
+  pie.append(cuenta, boton("↺ Nuevo", "peligro", () => {
+    if (total && !confirm("¿Empezar un tablero nuevo?")) return;
+    tablero = { celdas: {}, intentos: 0 }; sugerencia = null; guardarTablero(); pintarTablero(caja);
+  }));
+  caja.append(grilla, consejo, piezas, fila, pie);
+}
+
+async function pedirSugerencia(pieza, caja) {
+  sugerencia = { cargando: true }; pintarTablero(caja);
+  try {
+    const r = await (await api("/api/puzzle", { method: "POST", body: JSON.stringify({ celdas: llenas(), pieza }) })).json();
+    if (!r.ok) throw new Error(r.detalle || "no pude calcular (¿reiniciaste el panel?)");
+    sugerencia = { ...r, pieza };
+  } catch (err) { sugerencia = null; $("aviso").textContent = String(err.message || err); }
+  pintarTablero(caja);
+}
+
+function pintarEventosJuego() {
+  const caja = $("eventosJuego"); caja.innerHTML = "";
+  for (const ev of EVENTOS_JUEGO) {
+    const fila = document.createElement("div"); fila.className = "evento";
+    const b = document.createElement("b"); b.textContent = ev.nombre;
+    const s = document.createElement("div"); s.className = "sub"; s.textContent = ev.nota;
+    const panel = document.createElement("div"); panel.className = "panel";
+    let abierto = null;
+    const abrir = (cual, armar) => { panel.innerHTML = ""; if (abierto === cual) { abierto = null; return; } abierto = cual; armar(panel); };
+    const prender = boton("▶ Prender pesca", "principal", () => accion(prender, async () => {
+      const r = await (await api("/api/prender", { method: "POST", body: JSON.stringify({ modo: ev.modo }) })).json();
+      $("aviso").textContent = r.ok ? r.detalle : (r.detalle || "no se pudo");
+    }));
+    prender.disabled = $("bPrender").disabled;
+    const acciones = document.createElement("div"); acciones.className = "acciones";
+    acciones.append(prender,
+      boton("📖 Cómo funciona", "", () => abrir("guia", p => {
+        const ol = document.createElement("ol");
+        for (const t of ev.guia) { const li = document.createElement("li"); li.textContent = t; ol.appendChild(li); }
+        p.appendChild(ol);
+      })),
+      boton("🧩 Asistente del tablero", "", () => abrir("asistente", pintarTablero)),
+      boton("🎬 Videos", "", () => abrir("videos", p => {
+        for (const [idioma, lista] of Object.entries(ev.videos)) {
+          const h = document.createElement("h2"); h.textContent = idioma; h.style.marginTop = "10px"; p.appendChild(h);
+          if (!lista.length) { const n = document.createElement("div"); n.className = "sub"; n.textContent = "No encontré videos del evento en este idioma."; p.appendChild(n); }
+          for (const [titulo, id] of lista) {
+            const a = document.createElement("a"); a.href = "https://www.youtube.com/watch?v=" + id; a.target = "_blank"; a.rel = "noopener";
+            a.textContent = titulo; const d = document.createElement("div"); d.style.marginBottom = "6px"; d.appendChild(a); p.appendChild(d);
+          }
+        }
+      })));
+    fila.append(b, s, acciones, panel); caja.appendChild(fila);
+  }
+}
+$("bEventos").onclick = () => {
+  const t = $("eventosTarjeta"); t.hidden = !t.hidden;
+  if (!t.hidden) { pintarEventosJuego(); t.scrollIntoView({ behavior: "smooth" }); }
+};
 $("bFrenar").onclick = e => accion(e.target, async () => {
   if (!confirm("¿Frenar el bot?")) return;
   const r = await (await api("/api/frenar", { method: "POST" })).json();
