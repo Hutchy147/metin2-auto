@@ -76,9 +76,9 @@ class Veta:
 
 
 # Cuánto vale cada veta para elegir a cuál ir primero (por parte del nombre, sin mayúsculas ni tildes). Se pisa con
-# `radar.prioridad` en config.json. Decisión de Mateo (07/12/2026): de mejor a menor lágrima, ébano, diamante, oro blanco;
+# `radar.prioridad` en config.json. De mejor a menor: lágrima, diamante, ébano (Mateo, 18/12/2026: sacó el oro blanco y puso el diamante primero);
 # el resto NO sirve y no se va a buscar (valor 0). Una veta sin nombre leído («(nombre nuevo)») vale 1: se va a mirar.
-VALORES = {"lagrima de cielo": 4, "ebano": 3, "diamante": 2, "oro blanco": 1}
+VALORES = {"lagrima de cielo": 4, "diamante": 3, "ebano": 2}
 BONUS_POR_VALOR = 150.0   # unidades de mapa que «compensa» recorrer por cada punto de valor
 
 

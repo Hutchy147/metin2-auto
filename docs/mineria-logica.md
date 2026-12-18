@@ -57,7 +57,7 @@ en el minimapa.
 - **Caché por posición:** id de veta = mapa + x,y. Una veta ya leída no se vuelve a pasar con el mouse mientras el
   punto siga ahí.
 - El cartel de invasión que a veces aparece ya está resuelto (según Mateo); si tapa el minimapa, se espera y se relee.
-- **Vetas permitidas, en orden de prioridad** (Mateo, 12/12): Lágrima de Cielo, Ébano, Diamante, Oro Blanco. Las demás no
+- **Vetas permitidas, en orden de prioridad** (Mateo, 18/12; antes estaba Oro Blanco y Ébano iba segundo): Lágrima de Cielo, Diamante, Ébano. Las demás no
   se minan, y una sin nombre leído no se elige hasta leerlo. Entre dos del mismo tipo, la más cercana por camino, no en
   línea recta.
 
@@ -126,9 +126,9 @@ Ni OpenBot ni Syraxius sirven como código: leen memoria. Solo se toma la idea.
 
 - **Lágrima de Cielo:** nunca se abandona por gente ni por tiempo (entran hasta ~8 personajes). Se deja solo si el
   punto desaparece del minimapa, sale «Nada para extraer», muere, le pegan o cambia el canal. A los 10 min sin picar avisa y sigue.
-- **Cambio del 12/12, 21:12 (Mateo): no abandonar las vetas.** Ébano, Diamante y Oro Blanco siguen la misma regla que la Lágrima: se busca
+- **Cambio del 12/12, 21:12 (Mateo): no abandonar las vetas.** Ébano y Diamante siguen la misma regla que la Lágrima: se busca
   lugar hasta entrar o hasta que se agota. El tope de 15 s y el de gente, que siguen abajo, quedan solo para las de prueba (`tipos_extra`).
-- **Comunes** (Ébano, Diamante, Oro Blanco): 15 s al lado sin poder picar; si no, se descarta 2 min. Con 3 o más personajes
+- **Comunes** (Ébano, Diamante): 15 s al lado sin poder picar; si no, se descarta 2 min. Con 3 o más personajes
   alrededor y ningún hueco libre, se descarta sin probar. Con un hueco se entra: el 12/12 dejó un Diamante con 4 picando y
   medio anillo vacío.
 - **Aparece una de más prioridad** (Mateo, 12/12): se deja la actual, aunque la esté picando, y se va a la mejor. Vale para todo el

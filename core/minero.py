@@ -162,7 +162,7 @@ def es_lagrima(tipo: str) -> bool:
 
 
 def prioridad(tipo: str) -> float:
-    """Mayor = primero: Lágrima, Ébano, Diamante, Oro Blanco (`radar.VALORES`). 0 = no se mina, o no se sabe qué es."""
+    """Mayor = primero: Lágrima, Diamante, Ébano (`radar.VALORES`). 0 = no se mina, o no se sabe qué es."""
     return valor_de(tipo) if tipo and not tipo.startswith("(") else 0.0
 
 
@@ -619,7 +619,7 @@ class Minero:
 
     @staticmethod
     def _firme(v: Veta) -> bool:
-        """Una de las cuatro que interesan: no se abandona."""
+        """Una de las que interesan (`radar.VALORES`): no se abandona."""
         return prioridad(v.tipo) > 0
 
     def _lejos(self, v: Veta) -> float:

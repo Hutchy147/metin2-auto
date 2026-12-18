@@ -9,7 +9,7 @@ from core import minero as m
 from core.diario import Diario, DiarioMineria, nueva_sesion
 from core.minero import (BUSCAR, CONFIRMAR_INICIO, EVALUAR, IR, MINAR, PICAR, REUBICAR, Config, Minero)
 
-LAGRIMA, COMUN, OTRA, ORO = "Veta de Lágrima de Cielo", "Veta de Ébano", "Veta de Diamante", "Veta de Oro Blanco"
+LAGRIMA, COMUN, OTRA, ORO = "Veta de Lágrima de Cielo", "Veta de Diamante", "Veta de Ébano", "Veta de Oro Blanco"
 
 
 class Juego(Minero):
@@ -234,10 +234,10 @@ def test_un_mineral_ajeno_solo_se_registra():
 @pytest.mark.parametrize("tipo", [COMUN, LAGRIMA])
 def test_nada_para_extraer_marca_la_veta_agotada_y_sigue_con_la_proxima(tipo):
     j = Juego((505, 500, tipo)).minando()
-    j.puntos.append((530, 500, ORO))                   # vale menos que la agotada, que sigue a la vista
+    j.puntos.append((530, 500, OTRA))                  # vale menos que la agotada, que sigue a la vista
     j.pasos(0.5)
     j.pasos(0.1, "nada")
-    assert j.motivos("deja_veta") == ["agotada"] and j.veta.tipo == ORO
+    assert j.motivos("deja_veta") == ["agotada"] and j.veta.tipo == OTRA
     j.puntos = j.puntos[:1]
     j.pasos(300)
     assert j.estado == BUSCAR and j.veta is None       # no vuelve a la agotada aunque pase el tiempo
@@ -273,7 +273,7 @@ def test_sin_causa_se_descarta_la_de_prueba_y_las_buenas_se_siguen_picando():
         assert _sin_resultado(j, m.GOLPEA) == "sin_causa" and j.motivos("deja_veta") == [] and len(j.clics) == 2
 
 
-@pytest.mark.parametrize("tipo", [COMUN, OTRA, ORO])
+@pytest.mark.parametrize("tipo", [COMUN, OTRA])
 def test_las_buenas_no_se_abandonan_por_gente_ni_por_tiempo(tipo):
     j = Juego((505, 500, tipo))
     j.personajes, j.lugar, j.otro = 8, False, False
@@ -382,15 +382,15 @@ def test_si_no_llega_al_punto_medio_no_deja_de_minar():
 # -- regla de veta -------------------------------------------------------------------------
 
 def test_prioridad_por_tipo_aunque_este_mas_lejos_y_entre_iguales_la_mas_cercana():
-    vetas = [(510, 500, ORO), (530, 500, OTRA), (550, 500, COMUN), (580, 500, LAGRIMA)]
-    for tipo in (LAGRIMA, COMUN, OTRA, ORO):
+    vetas = [(530, 500, OTRA), (550, 500, COMUN), (580, 500, LAGRIMA)]
+    for tipo in (LAGRIMA, COMUN, OTRA):
         assert Juego(*vetas, llega=False).pasos(0.1).veta.tipo == tipo
         vetas.pop()
     j = Juego((560, 500, COMUN), (530, 500, COMUN), llega=False).pasos(0.1)
     assert j.veta.x == 530
 
 
-@pytest.mark.parametrize("tipo", ["Veta de Cobre", "Veta de Cristal", "", "(nombre nuevo)"])
+@pytest.mark.parametrize("tipo", [ORO, "Veta de Cobre", "Veta de Cristal", "", "(nombre nuevo)"])
 def test_los_otros_tipos_y_los_sin_nombre_no_se_eligen(tipo):
     assert Juego((505, 500, tipo)).pasos(5).estado == BUSCAR
 
