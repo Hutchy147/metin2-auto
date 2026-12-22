@@ -69,3 +69,45 @@ Los peces pequeños que salen al pescar sirven de cebo (según Gameforge, es el 
 
 ## 10. Atún dorado (09/12, captura de Mateo)
 Captura rara (una por día como máximo): al sacarlo aparece «Cazar atún dorado» con tres botones. Según la wiki oficial: **¡Liberarlo!** = buff 60 min de peces raros (o debuff de 5 min de velocidad); **¡Cortarlo en dos!** = abre el pez: almeja, perla blanca/azul/roja, cofre Kelpie o caña de fibra de carbono 30 días (sin probabilidades publicadas); **¡Usarlo como cebo!** = buff más fuerte pero 5 min. Decisión de Mateo: **abrir**. `core/atun.py` detecta la ventana por el texto (título + botón, letras blancas sobre panel oscuro; plantillas `core_templates/pesca/atun_*.png` de su captura) y `Pescador` hace clic en la opción de `pesca.atun_dorado` (`abrir` por defecto; `liberar`, `cebo`): se revisa al empezar cada ronda, esperando la ventana del minijuego y justo al cerrarse el minijuego (0,8 s después). Cada atún queda en el diario (`atun_dorado`) y en `res.atunes`. Las plantillas se midieron en una captura recortada; si en vivo la ventana sale con otra escala, hará falta una captura directa del juego (no un recorte) para reajustar.
+
+## 11. Guía de Cheffius «Sistema de pesca (actualizado)» (video del 22/12)
+Video `wkre7F_EzH4` (26 min, servidor oficial español, cliente a 1920×1080). Se leyeron los subtítulos y se miraron los cuadros
+enteros en 1080p de 16:10–17:35 y 19:40–20:20, con el chat legible. Cuadros y subtítulos en `vetas/videos_evento/pesca/wkre7F_EzH4/`.
+
+**Lo que muestra el chat en cada ronda** (exacto, de los cuadros):
+
+| Mensaje | Cuándo | Qué significa |
+|---|---|---|
+| «Has enganchado Gusano al anzuelo como cebo.» | al poner el cebo | ya conocido (§4) |
+| «Cambias el actual Cebo por Gusano.» | al cambiar de cebo con uno puesto | nuevo |
+| «Parece que hay **Lucioperca** enganchado.» | al picar, con la bola de pescar activa | qué pez es |
+| «Parece que **Llave de Plata** ha sido capturado.» | al picar, con la bola | un objeto en vez de un pez (vistos: Llave de Plata, Blanqueo, Pez Pequeño, Guante del Rey Sabio) |
+| «Algo ha mordido el cebo, pero no puedes ver qué es.» | al picar | según Cheffius, «no vas a pescar nada»: él cierra la ventana |
+| «Recibirás: Caja rompecabezas de pez - 5» | al sacar el pez durante el evento | +5 cajas del evento (`docs/evento-pesca.md`) |
+| «Perdiste el cebo.» | al perder el pez, cerrar la ventana o cancelar | ya conocido |
+
+**Lo que dice y hace:**
+- **Libro de pesca** (en el juego se activa y desactiva desde el inventario): según él, sin el libro la probabilidad de pescar algo o
+  de avanzar un evento es «prácticamente nula», y si no lo tenés «ni te plantees pescar». Sale en la Item Shop o, gratis, de los
+  baúles de hierro y los baúles perfectos (él sacó 3 libros de 3 h en unos 50 baúles). Se puede guardar en el almacén.
+  **Pendiente: confirmar con Mateo si lo tiene activo** antes de pescar en el evento del 24/12.
+- **Bola de pescar** (consumible del NPC Pescador): mientras está activa, el chat dice qué picó (tabla de arriba). Con ella se puede
+  decidir antes del minijuego si conviene seguir. **En el evento conviene seguir con cualquier pez**, porque todos suman cajas.
+- **Cañas**: la normal +0 da +20 % de pesca y la +20, +40 %; subirla es casi imposible y si falla solo se pierden puntos, la caña no
+  se rompe (cartel del video). La de fibra de carbono da +44 %, rinde «unas 4 veces más» en la práctica y dura 30 días. Se fabrica
+  en el NPC Pescador con 1 pieza de caña, 1 anilla, 1 mango y 3 fibras de carbono, al 100 %. Esas piezas salen de los baúles de ninfa
+  acuática, que se abren con llaves de ninfa acuática; las llaves salen mucho pescando.
+- **Cebo**: el Gusano es «el mejor que hay». Ctrl+clic sobre el cebo lo pone en el acceso rápido 1. El bot usa F1 (§8).
+- **Cancelar la animación** (19:40–20:20): al ver por la bola algo que no le sirve, sube y baja del caballo y vuelve a pescar enseguida.
+  También sirve cambiarse la armadura o sacarse y ponerse el arma. Dice que dos GM presentes le confirmaron que es legal. Rinde mucho
+  más, pero él no lo usa siempre porque lo estresa. **El bot no lo hace**: sería un paso aparte, con su riesgo (§6).
+- **Atún dorado**: se renueva cada 24 h a las 00:00 de España, que en diciembre son las 20:00 de Argentina. Él recomienda **liberarlo**:
+  da un buff de pesca de peces raros o un debuff, «ropa mojada», de −50 % de velocidad de movimiento por 5 min, que fue lo que le tocó.
+  Cortarlo en dos tiene una chance «mínima» de dar la caña de carbono y si no, piezas de caña. El bot sigue con `abrir`, decisión de
+  Mateo (§10).
+- **Peces con valor** (nombres tomados de los subtítulos automáticos, sin verlos escritos): de experiencia, la «langosta de yavi» (+100 % EXP 30 min, el más caro) y la Carpa Dorada (+50 EXP 30 min).
+  De resistencia: Miracielo (hielo), Cangrejo Gigante (oscuridad) y Chana (tierra). De daño: Eperlano (+5 % contra monstruos) y Shiri
+  (+3 % ataque físico y mágico). Valen poco la Anguila (+10 FUE), el Gardi (+10 DES) y la Perca (quita veneno y sangrado). Esos duran
+  10 min; los de experiencia, 30. El resto solo sirve para eventos.
+- **Quemar en vez de abrir**: el pez que interesa conviene quemarlo en la hoguera (NPC Pescador), que da el pez muerto seguro. Abrirlo
+  puede no darlo.

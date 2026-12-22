@@ -30,6 +30,29 @@ Antes: `docs/pesca.md`, sección 6.
 7. Consejos repetidos en los videos: empezar por las esquinas, no dejar huecos con formas que no existen, guardar la de lujo para un
    hueco de 2×3 y no obsesionarse con una combinación fija.
 
+## Cómo caen las cajas al pescar (visto el 22/12 en los dos videos de Cheffius)
+
+Mirado cuadro por cuadro, en 1080p, con el chat legible: la pesca durante el evento en `ys9wVzHXm38` (1:55–3:10) y en
+`wkre7F_EzH4` (16:10–17:35).
+
+- **Caen al sacar el pez, de a 5.** Cuando el minijuego termina bien, el chat dice **«Recibirás: Caja rompecabezas de pez - 5»** y la
+  pila de cajas del inventario sube 5. En el video del evento pasó de 40 → 45 → 55 → 60 en poco más de un minuto; una vez subió 10
+  entre dos cuadros sin que se viera el mensaje.
+- **No caen si se pierde el pez.** Picaron 5 peces: dos dieron cajas (Pez Loto y Lucioperca) y los otros tres terminaron en
+  «Perdiste el cebo.» sin cajas (Anguila, Trucha de Río, Pez Mandarín). Una sola caja de 5 por pez sacado.
+- En esos casos el chat no mostró «La longitud del pez capturado es de NN cm.» (`docs/pesca.md` §7), sino solo el «Recibirás».
+  Para el bot, **ese mensaje es la señal más clara de que el pez salió** y de cuántas cajas suma.
+- Ritmo: 600 a 700 cajas por hora para un experto equivale a unos 120 a 140 peces sacados por hora, uno cada 25 a 30 s, con el
+  truco de cancelar la animación (`docs/pesca.md` §11).
+- La **de lujo** (pieza violeta de 2×3) no apareció en los tramos mirados. Cheffius dice que sale «de a una» y poco.
+- Según Cheffius, **sin el libro de pesca la probabilidad de pescar o de avanzar el evento es «prácticamente nula»**. Antes de
+  correr el bot el 24/12, conviene confirmar que el libro esté activo.
+
+**¿Cambia algo del asistente del tablero?** No. Las piezas del cartel del evento son las mismas siete de la tabla, cada caja da una al
+azar y los cortes de premio (10 / 24 / 25) coinciden. Cheffius juega sin una combinación fija y suele terminar en el cofre mediano, lo
+mismo que logra el asistente en las simulaciones. Lo único nuevo sirve para más adelante: si el bot lee «Recibirás: Caja
+rompecabezas de pez - N», puede saber cuántas cajas hay sin abrir el inventario.
+
 ## Lo que hace el bot
 
 - **Pescar**: el modo Pesca de siempre (59 de 59 rondas en las pruebas del 12 y 13/12). Se prende desde el celular: Eventos → Pesca.
@@ -43,7 +66,7 @@ Antes: `docs/pesca.md`, sección 6.
 
 Los mejores, por idioma de búsqueda (la lista entera está en `vetas/videos_evento/pesca/indice.md`):
 
-- Español: [guía completa, Cheffius](https://www.youtube.com/watch?v=ys9wVzHXm38) · [tips del rompecabezas, xLEOGAMERx](https://www.youtube.com/watch?v=M5JaZ_16qWM) · [Iberia, ApexCR](https://www.youtube.com/watch?v=GGGGYJ1sdpc)
+- Español: [guía completa, Cheffius](https://www.youtube.com/watch?v=ys9wVzHXm38) · [guía del sistema de pesca, Cheffius](https://www.youtube.com/watch?v=wkre7F_EzH4) (la pesca en sí, ver `docs/pesca.md` §11) · [tips del rompecabezas, xLEOGAMERx](https://www.youtube.com/watch?v=M5JaZ_16qWM) · [Iberia, ApexCR](https://www.youtube.com/watch?v=GGGGYJ1sdpc)
 - English: [Fishing Jigsaw guide, Chad05](https://www.youtube.com/watch?v=MBcjw4dlyI8) · [tutorial, Pigulino](https://www.youtube.com/watch?v=etvsJ8Y53p8) · [tutorial, TigerGhost](https://www.youtube.com/watch?v=P2crmU7Rp9s)
 - Türkçe: [balık eventi nasıl oynanır](https://www.youtube.com/watch?v=627DC7i-WUc) · [balık yapboz oyunu](https://www.youtube.com/watch?v=oYqE5YLJQwE)
 - Русский: no apareció ningún video en ruso del evento. YouTube devuelve videos de otros idiomas con el título traducido, y Metin2 no
