@@ -91,6 +91,19 @@ enteros en 1080p de 16:10–17:35 y 19:40–20:20, con el chat legible. Cuadros 
   de avanzar un evento es «prácticamente nula», y si no lo tenés «ni te plantees pescar». Sale en la Item Shop o, gratis, de los
   baúles de hierro y los baúles perfectos (él sacó 3 libros de 3 h en unos 50 baúles). Se puede guardar en el almacén.
   **Pendiente: confirmar con Mateo si lo tiene activo** antes de pescar en el evento del 24/12.
+  **Dónde conseguirlo** (22/12, juntando los videos `wkre7F_EzH4` 3:00–8:40 y `GGGGYJ1sdpc` 1:20, más la wiki oficial):
+  - *Item Shop*: se compra directo, de pago.
+  - *Cofres/cajas/baúles de hierro*: caen en la Gruta del Exilio, el Bosque Encantado, los mapas de nivel 90 y, en general, en
+    todos los mapas de nivel alto. En la lista de contenido del baúl se ve «Libro de pesca (3h)», junto a collares +2 a +5,
+    Medalla del Dragón, Anillo de experiencia (5h), Pluma de los amantes (3h), Medalla de la Fortuna (30 min) y Guantes de ladrón
+    (30 min). Suerte de Cheffius: 3 libros en unos 40–50 baúles, o sea 9 h de libro. Otro jugador (`GGGGYJ1sdpc`) también lo saca
+    de la Gruta, de los baúles.
+  - *Baúles perfectos* (de pulsera, de talismán, de pendientes o de collar): se abren con una **Llave perfecta** (cualquier llave
+    abre cualquiera de los cuatro). También pueden dar el libro, triple guante o triple medalla de 30 min.
+  - *Bazar*: **el libro no se puede comerciar, pero los baúles sí**. Cheffius vende los de hierro a 1–2 kk cada uno, así que lo
+    más barato sin pagar es comprar baúles en el mercado y abrirlos.
+  - Efecto, según la wiki oficial en inglés (Fishing Book): hace falta para sacar peces raros y duplica la chance durante 3 h. Se
+    activa y desactiva desde el inventario, así que las horas solo corren mientras está prendido.
 - **Bola de pescar** (consumible del NPC Pescador): mientras está activa, el chat dice qué picó (tabla de arriba). Con ella se puede
   decidir antes del minijuego si conviene seguir. **En el evento conviene seguir con cualquier pez**, porque todos suman cajas.
 - **Cañas**: la normal +0 da +20 % de pesca y la +20, +40 %; subirla es casi imposible y si falla solo se pierden puntos, la caña no
