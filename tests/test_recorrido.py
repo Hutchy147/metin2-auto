@@ -53,12 +53,12 @@ def test_frena_en_el_primer_canal_con_una_lagrima(monkeypatch):
 
 
 def test_sin_lagrimas_va_al_canal_de_la_mejor_y_despues_recorre_de_nuevo(monkeypatch):
-    c = Canales(monkeypatch, {2: [(200, 849, DIAMANTE)], 4: [(200, 849, EBANO)], 6: [(200, 849, CRISTAL)]})
+    c = Canales(monkeypatch, {2: [(200, 849, EBANO)], 4: [(200, 849, DIAMANTE)], 6: [(200, 849, CRISTAL)]})
     c.j.hasta(lambda: c.j.m.estado == MINAR, tope=500)
-    assert c.viajes == [2, 3, 4, 5, 6, 2] and c.j.m.veta.tipo == DIAMANTE
+    assert c.viajes == [2, 3, 4, 5, 6, 2] and c.j.m.veta.tipo == EBANO
     c.corre(5)
     c.termina()
-    c.j.hasta(lambda: c.j.m.estado == MINAR and c.j.m.veta.tipo == EBANO, tope=600)
+    c.j.hasta(lambda: c.j.m.estado == MINAR and c.j.m.veta.tipo == DIAMANTE, tope=600)
     assert c.viajes[6:] == [3, 4, 5, 6, 1, 4] and "no_puedo_leer_la_posicion" not in c.j.motivos("aviso")
 
 

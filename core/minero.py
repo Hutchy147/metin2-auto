@@ -162,7 +162,7 @@ def es_lagrima(tipo: str) -> bool:
 
 
 def prioridad(tipo: str) -> float:
-    """Mayor = primero: Lágrima, Diamante, Ébano (`radar.VALORES`). 0 = no se mina, o no se sabe qué es."""
+    """Mayor = primero: Lágrima, Ébano, Diamante (`radar.VALORES`). 0 = no se mina, o no se sabe qué es."""
     return valor_de(tipo) if tipo and not tipo.startswith("(") else 0.0
 
 

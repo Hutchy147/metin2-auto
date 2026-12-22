@@ -9,7 +9,7 @@ from core import minero as m
 from core.diario import Diario, DiarioMineria, nueva_sesion
 from core.minero import (BUSCAR, CONFIRMAR_INICIO, EVALUAR, IR, MINAR, PICAR, REUBICAR, Config, Minero)
 
-LAGRIMA, COMUN, OTRA, ORO = "Veta de Lágrima de Cielo", "Veta de Diamante", "Veta de Ébano", "Veta de Oro Blanco"
+LAGRIMA, COMUN, OTRA, ORO = "Veta de Lágrima de Cielo", "Veta de Ébano", "Veta de Diamante", "Veta de Oro Blanco"
 
 
 class Juego(Minero):

@@ -23,7 +23,7 @@ def _corre(j, s):
         j.dormir(0.1)
 
 
-@pytest.mark.parametrize("actual, nueva", [(EBANO, LAGRIMA), (DIAMANTE, LAGRIMA), (EBANO, DIAMANTE), (CRISTAL, EBANO)])
+@pytest.mark.parametrize("actual, nueva", [(EBANO, LAGRIMA), (DIAMANTE, LAGRIMA), (DIAMANTE, EBANO), (CRISTAL, DIAMANTE)])
 def test_picando_aparece_una_mejor_y_va_a_esa(monkeypatch, actual, nueva):
     j = _minando(monkeypatch, actual, tipos_extra="cristal")
     _corre(j, 5)
@@ -32,7 +32,7 @@ def test_picando_aparece_una_mejor_y_va_a_esa(monkeypatch, actual, nueva):
     assert j.motivos("deja_veta") == ["aparecio_mejor"] and "va" not in j.motivos("punto_medio")
 
 
-@pytest.mark.parametrize("actual, nueva", [(DIAMANTE, EBANO), (EBANO, EBANO), (LAGRIMA, EBANO), (DIAMANTE, CRISTAL), (DIAMANTE, BLANCO)])
+@pytest.mark.parametrize("actual, nueva", [(EBANO, DIAMANTE), (EBANO, EBANO), (LAGRIMA, EBANO), (DIAMANTE, CRISTAL), (DIAMANTE, BLANCO)])
 def test_picando_aparece_una_igual_o_peor_y_sigue(monkeypatch, actual, nueva):
     j = _minando(monkeypatch, actual)
     j.vetas.append((*B, nueva))

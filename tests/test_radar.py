@@ -66,8 +66,8 @@ def _v(nombre, x, y):
 
 
 def test_el_valor_se_busca_por_parte_del_nombre():
-    assert valor_de("Veta de Lágrima de Cielo") == 4 and valor_de("Veta de Ébano") == 2
-    assert valor_de("Veta de Diamante") == 3 and valor_de("veta de oro blanco") == 0      # 18/12: Mateo lo sacó
+    assert valor_de("Veta de Lágrima de Cielo") == 4 and valor_de("Veta de Ébano") == 3
+    assert valor_de("Veta de Diamante") == 2 and valor_de("veta de oro blanco") == 0      # 18/12: Mateo lo sacó
     assert valor_de("Veta de Conchas fósiles") == 0 and valor_de("Veta de Cristal") == 0
     assert valor_de("(nombre nuevo)") == 1
 
@@ -81,9 +81,9 @@ def test_las_que_no_sirven_no_se_eligen():
     assert elegir_veta([_v("Veta de Cristal", 1, 1), _v("Veta de Amatista", 2, 2)], (0, 0)) is None
 
 
-def test_un_diamante_gana_a_un_ebano_algo_mas_cerca():
-    ebano, diamante = _v("Veta de Ébano", 20, 0), _v("Veta de Diamante", 100, 0)
-    assert elegir_veta([ebano, diamante], (0, 0)) is diamante
+def test_un_ebano_gana_a_un_diamante_algo_mas_cerca():
+    diamante, ebano = _v("Veta de Diamante", 20, 0), _v("Veta de Ébano", 100, 0)
+    assert elegir_veta([diamante, ebano], (0, 0)) is ebano
 
 
 def test_una_lagrima_demasiado_lejos_pierde_contra_una_veta_pegada():
