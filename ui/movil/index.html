@@ -53,6 +53,12 @@
   .alerta { background:#3a1f22; border:1px solid #6b2f35; border-radius:var(--r); padding:12px 14px; margin-bottom:12px; font-size:14px; }
   .alerta b { color:var(--rojo); }
   .sincodigo { text-align:center; padding:40px 10px; color:var(--tenue); }
+  .ventanas { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+  .ventana { background:#00000030; border:1px solid var(--borde); border-radius:12px; overflow:hidden; cursor:pointer; }
+  .ventana img, .ventana .sinfoto { display:block; width:100%; aspect-ratio:4/3; background:#000; }
+  .ventana .sinfoto { display:grid; place-items:center; color:var(--tenue); font-size:13px; }
+  .ventana [hidden] { display:none; }
+  .ventana .pie { padding:8px 10px 10px; } .ventana b { display:block; font-size:15px; }
   .evento { padding:10px 0; border-bottom:1px solid var(--borde); }
   .evento:last-child { border:0; }
   .evento > b { display:block; font-size:16px; }
@@ -96,6 +102,11 @@
       <div class="cifra"><b id="vida">–</b><span>vida</span></div>
     </div>
     <div class="modos" id="modos"></div>
+  </section>
+
+  <section class="tarjeta" id="ventanasTarjeta" hidden>
+    <h2>Ventanas del juego</h2>
+    <div class="ventanas" id="ventanas"></div>
   </section>
 
   <div class="botones">
@@ -199,6 +210,54 @@ function pintar(e) {
   }
 }
 
+// Con dos o más ventanas del juego abiertas, una tarjeta por cada una con su imagen y lo que se ve. Se toca para verla grande.
+const tarjetasVentana = new Map();
+function pintarVentanas(e) {
+  const lista = e.ventanas || [];
+  $("ventanasTarjeta").hidden = lista.length < 2;
+  for (const [id, t] of tarjetasVentana) if (lista.length < 2 || !lista.some(v => v.id === id)) {
+    if (t.url) URL.revokeObjectURL(t.url);
+    t.caja.remove(); tarjetasVentana.delete(id);
+  }
+  if (lista.length < 2) return;
+  for (const v of lista) {
+    let t = tarjetasVentana.get(v.id);
+    if (!t) {
+      const crear = (tag, clase) => { const n = document.createElement(tag); if (clase) n.className = clase; return n; };
+      t = { caja: crear("div", "ventana"), img: crear("img"), sinfoto: crear("div", "sinfoto"), titulo: crear("b"), sub: crear("div", "sub") };
+      const pie = crear("div", "pie"); pie.append(t.titulo, t.sub);
+      t.img.alt = ""; t.img.hidden = true; t.caja.append(t.img, t.sinfoto, pie);
+      t.caja.onclick = () => verVentana(t.v);
+      tarjetasVentana.set(v.id, t);
+    }
+    t.v = v;
+    t.titulo.textContent = (v.bot ? "🤖 " : "") + (v.clase === "mal" ? "⚠ " : "") + v.titulo;
+    t.sub.textContent = [v.monitor ? "Monitor " + v.monitor : v.nombre, v.detalle, v.vida != null ? "vida " + Math.round(v.vida * 100) + "%" : ""]
+      .filter(Boolean).join(" · ");
+    $("ventanas").appendChild(t.caja);                     // mantiene el orden de izquierda a derecha
+    if (v.imagen) fotoVentana(t); else { t.img.hidden = true; t.sinfoto.hidden = false; t.sinfoto.textContent = "sin imagen"; }
+  }
+}
+async function fotoVentana(t) {
+  if (t.pidiendo) return;
+  t.pidiendo = true;
+  try {
+    const r = await api("/api/ventana?chica=1&id=" + encodeURIComponent(t.v.id));
+    if (!r.ok) throw new Error("sin imagen");
+    const antes = t.url; t.url = URL.createObjectURL(await r.blob());
+    t.img.src = t.url; t.img.hidden = false; t.sinfoto.hidden = true;
+    if (antes) URL.revokeObjectURL(antes);
+  } catch (err) { t.img.hidden = true; t.sinfoto.hidden = false; t.sinfoto.textContent = "sin imagen"; }
+  t.pidiendo = false;
+}
+async function verVentana(v) {
+  try {
+    const r = await api("/api/ventana?id=" + encodeURIComponent(v.id));
+    if (!r.ok) throw new Error("No puedo ver esa ventana: está minimizada, tapada o cerrada.");
+    mostrar(v.titulo + (v.monitor ? " · Monitor " + v.monitor : ""), URL.createObjectURL(await r.blob()));
+  } catch (err) { $("aviso").textContent = String(err.message || err); }
+}
+
 let ultimoAviso = Number(localStorage.getItem("ultimoAviso") || 0);
 function pintarAvisos(e) {
   const lista = e.avisos || [];
@@ -221,7 +280,7 @@ function pintarAvisos(e) {
 }
 
 async function refrescar() {
-  try { const e = await (await api("/api/estado")).json(); pintar(e); pintarAvisos(e); }
+  try { const e = await (await api("/api/estado")).json(); pintar(e); pintarVentanas(e); pintarAvisos(e); }
   catch (err) { $("titulo").textContent = "Sin conexión con la PC"; $("sub").textContent = String(err.message || err);
                 $("anillo").className = "anillo mal"; }
 }

@@ -180,6 +180,28 @@ def avisos(ruta: str = os.path.join(CONTROL, "avisos.jsonl"), cuantos: int = 10)
     return r
 
 
+def ventanas(modo: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Qué se ve en cada ventana del juego (auto_m2/clientes.py). Lo mira el panel, sin pasar por el bot."""
+    from auto_m2 import clientes
+    from core.config import load_config
+    try:
+        cfg = load_config()
+        return clientes.listar(str(cfg.get("game_window") or "metin2"), modo, cfg.get("hp_bar"))
+    except Exception:
+        log.exception("No pude mirar las ventanas del juego")
+        return []
+
+
+def foto_ventana(ident: str):
+    from auto_m2 import clientes
+    from core.config import load_config
+    try:
+        return clientes.foto(str(load_config().get("game_window") or "metin2"), ident)
+    except Exception:
+        log.exception("No pude capturar la ventana %s", ident)
+        return None
+
+
 def estado_completo() -> Dict[str, Any]:
     bot = ordenar("estado", espera=3.0)
     e = {"bot": "cerrado" if bot.get("cerrado") else ("ok" if bot.get("ok") else "error"), "detalle": bot.get("detalle"),
@@ -190,6 +212,7 @@ def estado_completo() -> Dict[str, Any]:
     e["vida"] = d.get("vida")
     e["pantalla"] = d.get("pantalla")
     e["modos"] = MODOS
+    e["ventanas"] = ventanas(e["modo"])
     e["avisos"] = avisos()
     e["ahora"] = time.time()
     return e
@@ -234,10 +257,15 @@ class Manejador(BaseHTTPRequestHandler):
 
     def _imagen(self, ruta: str) -> None:
         import cv2
-        im = cv2.imread(ruta) if os.path.isfile(ruta) else None
+        self._jpg(cv2.imread(ruta) if os.path.isfile(ruta) else None)
+
+    def _jpg(self, im, chica: bool = False) -> None:
+        import cv2
         if im is None:
             return self._json({"ok": False, "detalle": "no hay imagen"}, 404)
-        ok, buf = cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, 82])
+        if chica:
+            im = cv2.resize(im, (400, round(400 * im.shape[0] / im.shape[1])), interpolation=cv2.INTER_AREA)
+        ok, buf = cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, 70 if chica else 82])
         self._enviar(200, buf.tobytes(), "image/jpeg")
 
     def do_GET(self) -> None:
@@ -255,6 +283,9 @@ class Manejador(BaseHTTPRequestHandler):
         if camino == "/api/pantalla":
             r = ordenar("captura", espera=8.0)
             return self._imagen(os.path.join(CONTROL, "captura.png")) if r.get("ok") else self._json(r, 503)
+        if camino == "/api/ventana":            # la captura de una ventana del juego, la del bot o la otra
+            q = parse_qs(urlparse(self.path).query)
+            return self._jpg(foto_ventana((q.get("id") or [""])[0]), chica="chica" in q)
         if camino == "/api/inventario":
             return self._imagen(os.path.join(CONTROL, "inventario.png"))
         return self._enviar(404, b"{}")
@@ -373,6 +404,8 @@ def main() -> None:
     _una_sola_instancia()
     logging.basicConfig(filename=os.path.join(BASE_DIR, "movil.log"), level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    from core import windows
+    windows.enable_dpi_awareness()                         # con el escalado de Windows, sin esto las capturas salen corridas
     srv, url = servir()
     with open(os.path.join(CONTROL, "movil_url.txt"), "w", encoding="utf-8") as f:
         f.write(url + "\n")
