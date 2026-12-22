@@ -66,10 +66,20 @@ def que_se_ve(frame, hp_bar=None) -> Dict[str, Any]:
     return r
 
 
-def listar(titulo: str, modo: Optional[str] = None, hp_bar=None, capturar: Callable = _captura) -> List[Dict[str, Any]]:
-    """Una entrada por ventana del juego. `modo`: lo que está haciendo el bot; se le pone a la ventana que maneja."""
+CERRADA = {"id": "bot-cerrado", "nombre": "Juego del bot", "monitor": None, "bot": True, "tapada": False, "imagen": False,
+           "clase": "mal", "titulo": "Juego del bot: cerrado", "detalle": "se cerró; el bot no toca el otro cliente", "vida": None}
+
+
+def listar(titulo: str, modo: Optional[str] = None, hp_bar=None, capturar: Callable = _captura, del_bot: Optional[str] = None,
+           cerrada: bool = False) -> List[Dict[str, Any]]:
+    """Una entrada por ventana del juego. `modo`: lo que está haciendo el bot; se le pone a la ventana que maneja. `del_bot`: esa
+    ventana, como la dice el bot (la que fijó al prender el modo); `cerrada`: el bot tenía una y se cerró (22/12), y entonces va
+    una tarjeta más que lo dice."""
     hs = ventanas_del_juego(titulo)
-    del_bot = windows.find_window(titulo) if modo else None              # la misma cuenta que hace el bot para elegir la suya
+    if del_bot:
+        del_bot = int(del_bot) if str(del_bot).isdigit() else None
+    elif modo and not cerrada:                                           # bot viejo, que no dice cuál es la suya: la cuenta de antes
+        del_bot = windows.find_window(titulo)
     r = []
     for n, h in enumerate(hs, 1):
         v: Dict[str, Any] = {"id": str(h), "nombre": f"Ventana {n}", "monitor": None, "bot": h == del_bot, "tapada": False,
@@ -88,9 +98,11 @@ def listar(titulo: str, modo: Optional[str] = None, hp_bar=None, capturar: Calla
             except Exception:
                 log.exception("No pude mirar la ventana %s", h)
                 v.update(clase="mal", titulo="No pude mirarla", detalle="", vida=None)
-        if v["bot"]:
+        if v["bot"] and modo:
             v["titulo"], v["detalle"] = str(modo), " · ".join(x for x in ("En el juego" != v["titulo"] and v["titulo"], v["detalle"]) if x)
         r.append(v)
+    if cerrada:
+        r.append(dict(CERRADA))
     return r
 
 

@@ -296,6 +296,20 @@ class Vigia:
             if texto:
                 log.info("Rendimiento · %s", texto)
 
+    def revisar_ventana(self) -> bool:
+        """Se cerró el cliente del juego del bot con un modo andando (22/12 16:59, el del minado): frena y avisa. No pasa a otro
+        cliente: con find_window atado a la ventana fijada, el bot ya no ve ninguna. True si frenó."""
+        from core import windows
+        modo = getattr(self.bot, "active", None) if self.bot is not None else None
+        if not modo or not windows.ventana_fija_cerrada():
+            return False
+        log.warning("Vigía: se cerró el juego del bot con «%s» andando", modo)
+        registrar_parada("se cerró el juego", modo)
+        self.bot.stop()
+        self.avisar("juego_cerrado", f"🛑 Se cerró el juego de «{modo}»: frené el bot. El otro cliente no lo toco.",
+                    cooldown=0, grave=True)
+        return True
+
     # -- hilo ---------------------------------------------------------------
 
     def run(self) -> None:
@@ -308,6 +322,8 @@ class Vigia:
                 continue
             ultimo = self._clock()
             try:
+                if self.revisar_ventana():
+                    continue
                 frame = self.capture.capture()
                 self.procesar(frame, bool(getattr(self.capture, "covered", False)))
             except Exception:

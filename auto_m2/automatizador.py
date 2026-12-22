@@ -192,7 +192,17 @@ def game_focused() -> bool:
         if _TURNO is not None and _TURNO.cedido:             # esperando el resultado de minar sin el turno: el otro cliente usa el foco
             return bool(game_hwnd())
         return windows.foreground_hwnd() == game_hwnd()
+    if windows.ventana_fija():                               # el bot ya tiene su cliente: tiene que estar adelante ese, no el otro
+        return bool(game_hwnd()) and windows.foreground_hwnd() == game_hwnd()
     return windows.title_matches(windows.foreground_title(), GAME_WINDOW)
+
+
+def juego_adelante() -> Optional[int]:
+    """La ventana del juego que está adelante, sea o no la del bot (para las teclas de modo); None si adelante hay otra cosa."""
+    if not GAME_WINDOW:
+        return None
+    fg = windows.foreground_hwnd()
+    return fg if fg and windows.window_title(fg).strip().lower() == GAME_WINDOW.strip().lower() else None
 
 
 class Run:
@@ -698,6 +708,7 @@ class Bot:
             raise Rechazo(f"está prendido «{self.active}»: frenalo primero")
         if self._cambiando_canal or not self.vigia:
             raise Rechazo("ahora no: está cambiando de canal")
+        self._tomar_ventana()
         self.tienda_publica = publicar is True             # para pintar la fila que corresponde en el HUD
         run = self._run = Run(TIENDA, "tienda")
         self.vigia.cambiando_canal = True                  # arranca en «Elegir Servidor»: el vigía no tiene que tomarlo por desconexión
@@ -852,8 +863,37 @@ class Bot:
             self.toggle(mode_id)
         return True
 
-    def toggle(self, mode_id: str) -> None:
-        """Prende el modo; si ya estaba prendido, lo apaga."""
+    def _tomar_ventana(self, ventana: Optional[int] = None) -> None:
+        """Al prender un modo, fija el cliente del juego que va a manejar (core/windows.py, `fijar_ventana`): `ventana` si se apretó
+        la tecla en uno; si no, el que ya tenía; y si no tenía, el que encuentre. Si el que tenía se cerró, no agarra otro (Mateo,
+        22/12: con la tienda en el otro cliente, sería tocar la tienda)."""
+        if not GAME_WINDOW:
+            return
+        if ventana:
+            windows.fijar_ventana(ventana, GAME_WINDOW)
+        elif windows.ventana_fija_cerrada():
+            raise Rechazo("se cerró el juego que manejaba; abrilo y prendé el modo con su tecla desde esa ventana")
+        elif not windows.ventana_fija_viva():
+            h = windows.find_window(GAME_WINDOW)
+            if h:
+                windows.fijar_ventana(h, GAME_WINDOW)
+
+    def tecla_modo(self, mode_id: str) -> None:
+        """7/8/9 apretado en un cliente del juego. Con un modo andando solo cuenta en el cliente del bot (las teclas del otro lo
+        frenaban); sin modo andando, el modo se prende en el cliente donde se apretó."""
+        if os.getenv("M2_VENTANA_N", "").strip().isdigit():  # dos bots, uno por cliente: cada uno con el suyo, como antes
+            if game_focused() and not self.escribiendo():
+                self.toggle(mode_id)
+            return
+        fg = juego_adelante()
+        if not fg or self.escribiendo():
+            return
+        if self.active and windows.ventana_fija() and fg != windows.ventana_fija():
+            return
+        self.toggle(mode_id, ventana=fg)
+
+    def toggle(self, mode_id: str, ventana: Optional[int] = None) -> None:
+        """Prende el modo; si ya estaba prendido, lo apaga. `ventana`: el cliente del juego donde se apretó la tecla."""
         if not MODES[mode_id].listo:  # no se toca lo que esté andando
             log.info("%s todavía no está armado", MODES[mode_id].name)
             if self.vigia:
@@ -861,6 +901,13 @@ class Bot:
             return
         if self.active == MODES[mode_id].name:
             self.frenar()
+            return
+        try:
+            self._tomar_ventana(ventana)
+        except Rechazo as e:
+            log.info("No prendo %s: %s", MODES[mode_id].name, e)
+            if self.vigia:
+                self.vigia.avisar("juego_cerrado", f"🛑 No prendo {MODES[mode_id].name}: {e}.", cooldown=5)
             return
         self.stop()
         run = self._run = Run(MODES[mode_id], mode_id)
@@ -921,7 +968,9 @@ class Bot:
 
         def estado(_a):
             hp = self.vigia.hp_actual() if self.vigia else None
-            r = {"modo": self.active, "foco": game_focused(), "teclas_apretadas": sorted(apretadas()), "vida": hp}
+            r = {"modo": self.active, "foco": game_focused(), "teclas_apretadas": sorted(apretadas()), "vida": hp,
+                 "ventana": str(windows.ventana_fija()) if windows.ventana_fija() else None,      # su cliente, para el celular
+                 "ventana_cerrada": windows.ventana_fija_cerrada()}
             try:                                           # en qué pantalla está el juego (para el celular)
                 from core.cambio_canal import UMBRAL, pantalla
                 f = self.vigia.capture.capture()
@@ -934,6 +983,7 @@ class Bot:
             if a not in MODES or not MODES[a].listo:
                 raise ValueError(f"modo desconocido o sin armar: {a!r}")
             if self.active_id != a:
+                self._tomar_ventana()                      # si se cerró su juego, el celular recibe el porqué
                 self.toggle(a)
             return f"{MODES[a].name} prendido"
 
@@ -1245,6 +1295,8 @@ def create_hud(bot: Bot, sample_requested: Optional[threading.Event] = None) -> 
             hp = bot.vigia.hp_actual() if bot.vigia else None
             vida = f" · vida {hp:.0%}" if hp is not None else ""
             status.configure(text=f"▶ {active} · andando{vida}", fg=GREEN)
+        elif GAME_WINDOW and windows.ventana_fija_cerrada():
+            status.configure(text="● Detenido · se cerró el juego que manejaba: prendé el modo con su tecla en el juego nuevo", fg=RED)
         elif GAME_WINDOW and not windows.find_window(GAME_WINDOW):
             status.configure(text=f"● Detenido · no veo la ventana «{GAME_WINDOW}»", fg=RED)
         else:
@@ -1335,7 +1387,7 @@ def main() -> None:
         vigia.iniciar()
     if cfg.get("teclas_modo", True):          # con false, el 0/7/8/9 no hacen nada (con dos clientes abiertos, las teclas del otro lo frenaban)
         for key, mode_id in HOTKEYS.items():
-            keyboard.add_hotkey(key, lambda m=mode_id: game_focused() and not bot.escribiendo() and bot.toggle(m))   # solo con el juego en foco
+            keyboard.add_hotkey(key, lambda m=mode_id: bot.tecla_modo(m))     # solo con un cliente del juego adelante (ver tecla_modo)
         keyboard.add_hotkey(STOP_HOTKEY, lambda: game_focused() and not bot.escribiendo() and bot.frenar())          # (Pause sigue global)
     cfg_guardia = cfg.get("guardia") if isinstance(cfg.get("guardia"), dict) else {}
     guardia = None

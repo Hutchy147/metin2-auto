@@ -181,13 +181,14 @@ def avisos(ruta: str = os.path.join(CONTROL, "avisos.jsonl"), cuantos: int = 10)
     return r
 
 
-def ventanas(modo: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Qué se ve en cada ventana del juego (auto_m2/clientes.py). Lo mira el panel, sin pasar por el bot."""
+def ventanas(modo: Optional[str] = None, del_bot: Optional[str] = None, cerrada: bool = False) -> List[Dict[str, Any]]:
+    """Qué se ve en cada ventana del juego (auto_m2/clientes.py). Lo mira el panel, sin pasar por el bot; del bot solo sale cuál
+    es la suya (`del_bot`) y si se cerró (`cerrada`)."""
     from auto_m2 import clientes
     from core.config import load_config
     try:
         cfg = load_config()
-        return clientes.listar(str(cfg.get("game_window") or "metin2"), modo, cfg.get("hp_bar"))
+        return clientes.listar(str(cfg.get("game_window") or "metin2"), modo, cfg.get("hp_bar"), del_bot=del_bot, cerrada=cerrada)
     except Exception:
         log.exception("No pude mirar las ventanas del juego")
         return []
@@ -213,7 +214,7 @@ def estado_completo() -> Dict[str, Any]:
     e["vida"] = d.get("vida")
     e["pantalla"] = d.get("pantalla")
     e["modos"] = MODOS
-    e["ventanas"] = ventanas(e["modo"])
+    e["ventanas"] = ventanas(e["modo"], d.get("ventana"), bool(d.get("ventana_cerrada")))
     e["avisos"] = avisos()
     e["ahora"] = time.time()
     return e

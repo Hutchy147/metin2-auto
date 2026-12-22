@@ -82,7 +82,7 @@ def test_una_pantalla_desconocida_lo_dice():
 def test_el_panel_da_el_estado_y_la_foto_de_cada_una(monkeypatch):
     monkeypatch.setattr(movil, "token", lambda: "codigo-de-prueba-123456")
     monkeypatch.setattr(movil, "ordenar", lambda *a, **k: {"ok": True, "detalle": {"modo": "Autocaza"}})
-    monkeypatch.setattr(clientes, "listar", lambda t, modo, hp: [{"id": "10", "titulo": modo}])
+    monkeypatch.setattr(clientes, "listar", lambda t, modo, hp, **k: [{"id": "10", "titulo": modo}])
     monkeypatch.setattr(clientes, "foto", lambda t, i: IM["mundo_ch5"] if i == "10" else None)
     srv, _ = movil.servir(0, host="127.0.0.1")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -99,7 +99,7 @@ def test_el_panel_da_el_estado_y_la_foto_de_cada_una(monkeypatch):
         assert json.load(pedir("/api/estado"))["ventanas"] == [{"id": "10", "titulo": "Autocaza"}]
         assert ancho("/api/ventana?id=10") == 800 and ancho("/api/ventana?id=10&chica=1") == 400
         assert codigo("/api/ventana?id=77") == 404 and codigo("/api/ventana?id=10", clave="otra") == 401
-        monkeypatch.setattr(clientes, "listar", lambda *a: 1 / 0)
+        monkeypatch.setattr(clientes, "listar", lambda *a, **k: 1 / 0)
         assert json.load(pedir("/api/estado"))["ventanas"] == []          # si falla, el resto del panel sigue
     finally:
         srv.shutdown()
