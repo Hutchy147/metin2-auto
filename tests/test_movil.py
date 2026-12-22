@@ -1,7 +1,10 @@
 import json
 import threading
 import time
+import urllib.error
 import urllib.request
+
+import pytest
 
 from auto_m2 import movil
 
@@ -110,3 +113,66 @@ def test_vuelve_al_ultimo_canal_de_la_mineria(tmp_path, monkeypatch):
     d.mkdir(parents=True)
     (d / "eventos.csv").write_text("hora,canal\n1,CH3\n2,CH4\n3,\n", encoding="utf-8")
     assert automatizador._ultimo_canal() == 4
+
+
+def _apagado(orden_bot):
+    """Corre apagar_pc con todo de mentira; devuelve (resultado, órdenes al bot, qué se hizo)."""
+    ordenes, hecho = [], []
+
+    def orden(cmd, espera=0):
+        ordenes.append(cmd)
+        return orden_bot(cmd)
+    r = movil.apagar_pc({"confirmar": "apagar"}, orden=orden, cerrar_juego=lambda: hecho.append("juego") or 2,
+                        apagar=lambda: hecho.append("windows"))
+    return r, ordenes, hecho
+
+
+def test_apagar_pc_frena_el_bot_cierra_el_juego_y_apaga():
+    r, ordenes, hecho = _apagado(lambda cmd: {"ok": True})
+    assert r["ok"] and ordenes == ["apagar", "salir"] and hecho == ["juego", "windows"]
+    assert "bot frenado" in r["detalle"] and "2 ventanas" in r["detalle"]
+
+
+def test_apagar_pc_con_el_bot_cerrado_apaga_igual():
+    r, ordenes, hecho = _apagado(lambda cmd: {"ok": False, "cerrado": True})
+    assert r["ok"] and ordenes == ["apagar"] and hecho == ["juego", "windows"] and "ya estaba cerrado" in r["detalle"]
+
+
+def test_apagar_pc_sin_confirmar_no_hace_nada():
+    for cuerpo in ({}, {"confirmar": True}, {"confirmar": "si"}):
+        r = movil.apagar_pc(cuerpo, orden=lambda *a, **k: pytest.fail("frenó el bot"),
+                            cerrar_juego=lambda: pytest.fail("cerró el juego"), apagar=lambda: pytest.fail("apagó"))
+        assert not r["ok"]
+
+
+def test_apagar_pc_avisa_si_windows_no_se_apaga():
+    def no(): raise OSError("acceso denegado")
+    r = movil.apagar_pc({"confirmar": "apagar"}, orden=lambda *a, **k: {"ok": True}, cerrar_juego=lambda: 1, apagar=no)
+    assert not r["ok"] and "no pude apagar Windows" in r["detalle"]
+
+
+def test_solo_cierra_las_ventanas_del_juego():
+    ventanas = [(1, "METIN2"), (2, "metin2-auto"), (3, "METIN2"), (4, "Metin2 Bot - Explorador"), (5, "metin2 ")]
+    pid = {1: 100, 2: 200, 3: 300, 4: 400, 5: 100}
+    assert movil.pids_del_juego("metin2", ventanas, pid.get) == [100, 300]
+
+
+def test_el_panel_no_apaga_sin_confirmar(monkeypatch):
+    monkeypatch.setattr(movil, "token", lambda: "codigo-de-prueba-123456")
+    pedidos = []
+    monkeypatch.setattr(movil, "apagar_pc", lambda cuerpo: pedidos.append(cuerpo) or {"ok": cuerpo.get("confirmar") == "apagar"})
+    srv, _ = movil.servir(0, host="127.0.0.1")
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    def pedir(cuerpo, clave="codigo-de-prueba-123456"):
+        req = urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}/api/apagar_pc", data=json.dumps(cuerpo).encode(),
+                                     headers={"X-Token": clave, "Content-Type": "application/json"}, method="POST")
+        try:
+            return urllib.request.urlopen(req).status
+        except urllib.error.HTTPError as e:
+            return e.code
+    try:
+        assert pedir({}) == 400 and pedir({"confirmar": "apagar"}, clave="otra") == 401
+        assert pedir({"confirmar": "apagar"}) == 200 and pedidos == [{}, {"confirmar": "apagar"}]
+    finally:
+        srv.shutdown()

@@ -139,6 +139,8 @@
     <ul class="eventos" id="avisos"></ul>
   </section>
 
+  <button id="bApagarPC" class="peligro" style="width:100%;margin-bottom:12px">⏻ Apagar PC</button>
+
   <section class="tarjeta">
     <h2>Próximamente</h2>
     <button disabled style="width:100%">🎮 Abrir el juego desde el celular</button>
@@ -472,6 +474,13 @@ $("bFrenar").onclick = e => accion(e.target, async () => {
   if (!confirm("¿Frenar el bot?")) return;
   const r = await (await api("/api/frenar", { method: "POST" })).json();
   $("aviso").textContent = r.ok ? "Frenado" : (r.detalle || "no se pudo");
+});
+$("bApagarPC").onclick = e => accion(e.target, async () => {
+  if (!confirm("¿Apagar la PC?\n\nFrena el bot, cierra el juego (también la tienda) y apaga Windows. " +
+               "Para prenderla de nuevo hay que mandar el encendido desde el servidor de la casa.")) return;
+  e.target.textContent = "apagando…";
+  const r = await (await api("/api/apagar_pc", { method: "POST", body: JSON.stringify({ confirmar: "apagar" }) })).json();
+  $("aviso").textContent = r.detalle || (r.ok ? "Apagando" : "no se pudo");
 });
 
 if (!TOKEN) { $("sincodigo").hidden = false; }

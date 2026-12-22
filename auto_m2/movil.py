@@ -2,6 +2,7 @@
 
 Corre aparte del bot (`movil.bat`), así puede decir «el bot está cerrado» y, más adelante, abrir el juego y el bot. No toca el juego
 por su cuenta: todo lo que hace pasa por el control por archivo del bot (`auto_m2/control.py`), con su lista cerrada de órdenes.
+La única excepción es «Apagar PC» (`apagar_pc`): con confirmación, cierra los clientes del juego y apaga Windows.
 
 Seguridad: solo atiende direcciones de la red de la casa (192.168.x, 10.x, 172.16-31.x) o de Tailscale (100.64/10), nunca de
 internet, y cada pedido trae un código (`movil.token` en config.json; si falta se crea uno y queda en control/movil_token.txt). No
@@ -316,6 +317,9 @@ class Manejador(BaseHTTPRequestHandler):
         if camino == "/api/iniciar":            # abre el bot si está cerrado (abrir el juego con el launcher viene más adelante)
             r = arrancar_bot()
             return self._json(r, 200 if r.get("ok") else 503)
+        if camino == "/api/apagar_pc":          # frena el bot, cierra el juego y apaga Windows; solo con {"confirmar": "apagar"}
+            r = apagar_pc(cuerpo)
+            return self._json(r, 200 if r.get("ok") else 400)
         return self._enviar(404, b"{}")
 
 
@@ -365,6 +369,72 @@ def arrancar_bot(espera: float = 30.0, lanzar=None, vivo=None, dormir=time.sleep
             if vivo():
                 return {"ok": True, "detalle": "Bot abierto. Elegí el modo y tocá Prender."}
         return {"ok": False, "detalle": "abrí el bot pero todavía no contesta; mirá la PC"}
+
+
+# --- apagar la PC (Mateo, 22/12: la apaga desde el celular y la prende el servidor de la casa por Wake-on-LAN) ---------------------
+
+CONFIRMAR_APAGADO = "apagar"     # lo tiene que mandar el celular, con todas las letras: un pedido vacío o repetido por error no apaga
+ESPERA_APAGADO = 15              # segundos que da Windows antes de apagar: el celular alcanza a recibir la respuesta
+
+
+def pids_del_juego(titulo: str, ventanas=None, pid_de=None) -> List[int]:
+    """Los procesos de las ventanas cuyo título es exactamente el del juego («METIN2»). Exacto a propósito: «metin2-auto» (el
+    Explorador o el editor) no se cierra nunca."""
+    from core import windows
+    ventanas = windows.list_windows() if ventanas is None else ventanas
+    pid_de = pid_de or windows.window_pid
+    pids = {pid_de(h) for h, t in ventanas if t.strip().lower() == titulo.strip().lower()}
+    return sorted(pids - {0, os.getpid()})
+
+
+def _cerrar_juego() -> int:
+    """Cierra todos los clientes del juego. Los termina directo: el juego pregunta «¿Salir?» y no hay nadie para contestar."""
+    import signal
+    from core.config import load_config
+    pids = pids_del_juego(str(load_config().get("game_window") or "metin2"))
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGTERM)                   # en Windows es TerminateProcess
+        except OSError:
+            log.exception("No pude cerrar el juego (pid %s)", pid)
+    return len(pids)
+
+
+def _apagar_windows() -> None:
+    """`shutdown /s` es un apagado completo, aunque el inicio rápido esté prendido: así la placa de red queda esperando el
+    paquete de Wake-on-LAN."""
+    import subprocess
+    subprocess.run(["shutdown", "/s", "/t", str(ESPERA_APAGADO), "/c", "Apagado pedido desde el celular (panel del bot)"],
+                   check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def apagar_pc(cuerpo: Dict[str, Any], orden=None, cerrar_juego=None, apagar=None) -> Dict[str, Any]:
+    """«Apagar PC» del celular: frena el modo, cierra el bot y el juego, y apaga Windows. Si algo de lo anterior falla, apaga
+    igual (Windows cierra todo de todos modos); si no puede apagar, lo dice."""
+    import subprocess
+    if cuerpo.get("confirmar") != CONFIRMAR_APAGADO:
+        return {"ok": False, "detalle": "falta confirmar el apagado"}
+    orden, cerrar_juego, apagar = orden or ordenar, cerrar_juego or _cerrar_juego, apagar or _apagar_windows
+    log.warning("Apagado de la PC pedido desde el celular")
+    pasos = []
+    r = orden("apagar", espera=10.0)
+    if r.get("cerrado"):
+        pasos.append("el bot ya estaba cerrado")
+    else:
+        pasos.append("bot frenado" if r.get("ok") else f"no pude frenar el bot ({r.get('detalle')})")
+        orden("salir", espera=5.0)
+    try:
+        n = cerrar_juego()
+        pasos.append(f"juego cerrado ({n} ventana{'s' if n != 1 else ''})" if n else "no había juego abierto")
+    except Exception as e:
+        log.exception("No pude cerrar el juego")
+        pasos.append(f"no pude cerrar el juego ({e})")
+    try:
+        apagar()
+    except (OSError, subprocess.SubprocessError) as e:
+        log.exception("No pude apagar Windows")
+        return {"ok": False, "detalle": "; ".join(pasos) + f"; no pude apagar Windows: {e}"}
+    return {"ok": True, "detalle": "; ".join(pasos) + f". Windows se apaga en {ESPERA_APAGADO} s."}
 
 
 def ip_local() -> str:
