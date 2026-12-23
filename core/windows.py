@@ -6,8 +6,9 @@ funciones devuelven valores neutros, así los tests corren en cualquier lado.
 import ctypes
 import os
 import sys
+from contextlib import contextmanager
 from ctypes import wintypes
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, Iterator, List, Optional, Sequence, Tuple
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -107,6 +108,18 @@ def ventana_fija_viva() -> bool:
 def ventana_fija_cerrada() -> bool:
     """Había una ventana fijada y ya no existe: se cerró (o se colgó y la cerraron) el juego del bot."""
     return bool(_fija["hwnd"]) and not ventana_fija_viva()
+
+
+@contextmanager
+def prestar_ventana(hwnd: int, titulo: str) -> Iterator[None]:
+    """Por un rato el bot trabaja en otra ventana del juego (el celular pidió el inventario de la tienda, Mateo 22/12): mientras
+    dura, find_window da esa; al salir vuelve exactamente la que tenía, o ninguna."""
+    antes = dict(_fija)
+    fijar_ventana(hwnd, titulo)
+    try:
+        yield
+    finally:
+        _fija.update(antes)
 
 
 def existe(hwnd: int) -> bool:

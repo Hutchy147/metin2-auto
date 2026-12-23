@@ -1008,14 +1008,31 @@ class Bot:
             self.tocar("i")
             return "apreté i"
 
-        def ver_inventario(_a):
+        def ver_inventario(a):
+            """El inventario de la ventana del bot, o de `a` (otra ventana del juego, la que se está mirando en el celular: la de
+            la tienda, Mateo 22/12). Para la otra, el bot tiene que estar quieto: le presta su lugar a esa ventana mientras dura."""
+            ventana = int(a) if a and str(a).isdigit() else None
+            if not ventana or not GAME_WINDOW or ventana == windows.ventana_fija():
+                return abrir_inventario()
+            if windows.window_title(ventana).strip().lower() != GAME_WINDOW.strip().lower():
+                raise Rechazo("esa ventana del juego ya no está abierta")
+            if self.active or self._run is not None or self._cambiando_canal:
+                que = self.active or (self._run.mode_id if self._run else "un cambio de canal")
+                raise Rechazo(f"el bot está con «{que}» en su juego: frenalo para mirar el inventario de esta ventana")
+            with windows.prestar_ventana(ventana, GAME_WINDOW):
+                return abrir_inventario()
+
+        def abrir_inventario():
             """Abre el inventario, cierra la ventana de equipamiento de arriba (con el mouse encima de un ítem su cartel tapaba
             todo, Mateo 15/12), corre el mouse a un lugar vacío, fotografía el panel y lo cierra. Tiene el mouse todo ese rato: el
-            minero espera para hacer clic, y no le cierra la ventana."""
+            minero espera para hacer clic, y no le cierra la ventana. Con la tienda publicada lo deja abierto: así se ve, en el
+            juego y en el celular, lo que queda sin vender."""
             import cv2
-            from core import ventanas
+            from core import tienda, ventanas
             from core.canal import leer_canal
-            if self._cambiando_canal or leer_canal(self.vigia.capture.capture()) is None:
+            f0 = self.vigia.capture.capture()
+            publicada = f0 is not None and tienda.ya_publicada(f0)
+            if self._cambiando_canal or (not publicada and leer_canal(f0) is None):
                 raise Rechazo("ahora no: está cambiando de canal o no está en el juego; probá en unos segundos")
             if not self.vigia.reviver().traer_juego():
                 raise RuntimeError("no pude traer el juego al frente")
@@ -1056,7 +1073,8 @@ class Bot:
                     ruta = os.path.join(BASE_DIR, "control", "inventario.png")
                     cv2.imwrite(ruta, recorte if recorte is not None else f)
                 finally:
-                    for nombre in ("inventario", "equipamiento"):          # cerrar por la cruz: la I abre las dos de nuevo
+                    cerrar = ("equipamiento",) if publicada else ("inventario", "equipamiento")
+                    for nombre in cerrar:                                  # cerrar por la cruz: la I abre las dos de nuevo
                         c = ventanas.cruz(foto(), nombre)
                         if c:
                             self._clic_menu(*c)

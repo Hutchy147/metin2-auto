@@ -98,10 +98,10 @@ class Reviver:
         hwnd = windows.find_window(wanted)
         if not hwnd:
             return False
-        if not windows.title_matches(windows.foreground_title(), wanted):
+        if windows.foreground_hwnd() != hwnd:             # esa ventana: con dos clientes, el otro también se llama METIN2
             ctypes.windll.user32.SetForegroundWindow(hwnd)
             self.dormir(0.4)
-        return windows.title_matches(windows.foreground_title(), wanted)
+        return windows.foreground_hwnd() == hwnd
 
     # -- lo que usa el vigía -------------------------------------------------
 

@@ -58,6 +58,7 @@
   .ventana img, .ventana .sinfoto { display:block; width:100%; aspect-ratio:4/3; background:#000; }
   .ventana .sinfoto { display:grid; place-items:center; color:var(--tenue); font-size:13px; }
   .ventana [hidden] { display:none; }
+  .ventana.mirada { border-color:var(--azul); box-shadow:0 0 0 2px var(--azul) inset; }
   .ventana .pie { padding:8px 10px 10px; } .ventana b { display:block; font-size:15px; }
   .evento { padding:10px 0; border-bottom:1px solid var(--borde); }
   .evento:last-child { border:0; }
@@ -220,6 +221,7 @@ function pintarVentanas(e) {
   for (const [id, t] of tarjetasVentana) if (lista.length < 2 || !lista.some(v => v.id === id)) {
     if (t.url) URL.revokeObjectURL(t.url);
     t.caja.remove(); tarjetasVentana.delete(id);
+    if (ventanaMirada && ventanaMirada.id === id) mirarVentana(null);
   }
   if (lista.length < 2) return;
   for (const v of lista) {
@@ -252,7 +254,15 @@ async function fotoVentana(t) {
   } catch (err) { t.img.hidden = true; t.sinfoto.hidden = false; t.sinfoto.textContent = "sin imagen"; }
   t.pidiendo = false;
 }
+// La ventana que se tocó por última vez: «Ver inventario» abre el de esa (la tienda, por ejemplo). «Pantalla» vuelve a la del bot.
+let ventanaMirada = null;
+function mirarVentana(v) {
+  ventanaMirada = v && /^\d+$/.test(v.id) ? v : null;
+  for (const [id, t] of tarjetasVentana) t.caja.classList.toggle("mirada", !!ventanaMirada && id === ventanaMirada.id);
+  $("bInventario").textContent = "🎒 Ver inventario" + (ventanaMirada ? " · " + ventanaMirada.nombre : "");
+}
 async function verVentana(v) {
+  mirarVentana(v);
   try {
     const r = await api("/api/ventana?id=" + encodeURIComponent(v.id));
     if (!r.ok) throw new Error("No puedo ver esa ventana: está minimizada, tapada o cerrada.");
@@ -299,6 +309,7 @@ async function accion(boton, fn) {
 }
 
 $("bPantalla").onclick = e => accion(e.target, async () => {
+  mirarVentana(null);
   e.target.textContent = "…";
   const r = await api("/api/pantalla");
   if (!r.ok) throw new Error((await r.json()).detalle || "no pude sacar la captura");
@@ -306,10 +317,13 @@ $("bPantalla").onclick = e => accion(e.target, async () => {
 });
 $("bInventario").onclick = e => accion(e.target, async () => {
   e.target.textContent = "abriendo…";
-  const r = await (await api("/api/inventario", { method: "POST" })).json();
+  const v = ventanaMirada;
+  const r = await (await api("/api/inventario", { method: "POST", body: JSON.stringify(v ? { ventana: v.id } : {}) })).json();
   if (!r.ok) throw new Error(r.detalle || "no pude ver el inventario");
   const img = await api("/api/inventario");
-  mostrar("Inventario", URL.createObjectURL(await img.blob()));
+  mostrar("Inventario" + (v ? " · " + v.nombre + " · " + v.titulo : ""), URL.createObjectURL(await img.blob()));
+  const t = v && tarjetasVentana.get(v.id);
+  if (t) fotoVentana(t);                                  // la tarjeta de esa ventana, ya con el inventario abierto
 });
 $("bPrender").onclick = e => accion(e.target, async () => {
   const r = await (await api("/api/prender", { method: "POST", body: JSON.stringify({ modo: modoElegido }) })).json();

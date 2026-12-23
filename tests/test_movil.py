@@ -176,3 +176,21 @@ def test_el_panel_no_apaga_sin_confirmar(monkeypatch):
         assert pedir({"confirmar": "apagar"}) == 200 and pedidos == [{}, {"confirmar": "apagar"}]
     finally:
         srv.shutdown()
+
+
+def test_el_inventario_de_la_ventana_que_se_mira(monkeypatch):
+    monkeypatch.setattr(movil, "token", lambda: "codigo-de-prueba-123456")
+    pedidos = []
+    monkeypatch.setattr(movil, "ordenar", lambda cmd, arg=None, espera=0: pedidos.append((cmd, arg)) or {"ok": True})
+    srv, _ = movil.servir(0, host="127.0.0.1")
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    def pedir(cuerpo):
+        req = urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}/api/inventario", data=json.dumps(cuerpo).encode(),
+                                     headers={"X-Token": "codigo-de-prueba-123456", "Content-Type": "application/json"}, method="POST")
+        return urllib.request.urlopen(req).status
+    try:
+        assert pedir({"ventana": "4588"}) == pedir({}) == pedir({"ventana": "../x"}) == 200
+        assert pedidos == [("ver_inventario", "4588"), ("ver_inventario", None), ("ver_inventario", None)]
+    finally:
+        srv.shutdown()

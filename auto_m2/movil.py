@@ -301,8 +301,9 @@ class Manejador(BaseHTTPRequestHandler):
             cuerpo = json.loads(self.rfile.read(largo) or b"{}")
         except (ValueError, OSError):
             cuerpo = {}
-        if camino == "/api/inventario":
-            r = ordenar("ver_inventario", espera=15.0)
+        if camino == "/api/inventario":         # {"ventana": id}: el de la ventana que se está mirando (la tienda); si no, el del bot
+            ventana = str(cuerpo.get("ventana") or "")
+            r = ordenar("ver_inventario", ventana if ventana.isdigit() else None, espera=15.0)
             return self._json(r, 200 if r.get("ok") else 503)
         if camino == "/api/prender":
             modo = str(cuerpo.get("modo", ""))

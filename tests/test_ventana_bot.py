@@ -110,3 +110,69 @@ def test_el_panel_muestra_el_juego_del_bot_cerrado(pc):
 def test_el_panel_marca_la_ventana_que_dice_el_bot(pc):
     vs = clientes.listar("metin2", "Minar", capturar=lambda r: None, del_bot=str(MINADO))
     assert [x["id"] for x in vs if x["bot"]] == [str(MINADO)] and next(x for x in vs if x["bot"])["titulo"] == "Minar"
+
+
+class VigiaQueMira:
+    """Anota qué ventana del juego ve el bot cada vez que saca una foto (no hace falta seguir para el test)."""
+
+    def __init__(self):
+        self.vistas = []
+        self.capture = type("C", (), {"capture": lambda _c: self.vistas.append(windows.find_window("metin2"))})()
+
+
+def test_inventario_de_la_ventana_que_se_mira_y_vuelve_a_la_suya(bot, pc, monkeypatch):
+    import core.canal
+    monkeypatch.setattr(core.canal, "leer_canal", lambda f: None)       # «no está en el juego»: corta después de la primera foto
+    bot.vigia = VigiaQueMira()
+    windows.fijar_ventana(MINADO, "metin2")
+    with pytest.raises(auto.Rechazo):
+        bot.manejadores_de_control()["ver_inventario"](str(TIENDA))
+    assert bot.vigia.vistas == [TIENDA]                                 # miró la de la tienda...
+    assert windows.ventana_fija() == MINADO and not windows.ventana_fija_cerrada()     # ...y el bot volvió a la suya
+
+
+def test_sin_ventana_pedida_es_el_inventario_del_bot(bot, pc, monkeypatch):
+    import core.canal
+    monkeypatch.setattr(core.canal, "leer_canal", lambda f: None)
+    bot.vigia = VigiaQueMira()
+    windows.fijar_ventana(MINADO, "metin2")
+    for a in (None, str(MINADO)):
+        with pytest.raises(auto.Rechazo):
+            bot.manejadores_de_control()["ver_inventario"](a)
+    assert bot.vigia.vistas == [MINADO, MINADO]
+
+
+def test_inventario_de_otra_ventana_con_el_bot_andando_no(bot, pc):
+    pc["adelante"] = MINADO
+    bot.tecla_modo("exp")
+    with pytest.raises(auto.Rechazo, match="frenalo"):
+        bot.manejadores_de_control()["ver_inventario"](str(TIENDA))
+    with pytest.raises(auto.Rechazo, match="ya no"):
+        bot.manejadores_de_control()["ver_inventario"](str(EXPLORADOR))  # solo ventanas del juego
+    assert windows.ventana_fija() == MINADO and bot.active
+
+
+def test_prestar_ventana_deja_todo_como_estaba(pc):
+    with windows.prestar_ventana(TIENDA, "metin2"):
+        assert windows.find_window("metin2") == TIENDA
+    assert windows.ventana_fija() is None and windows.find_window("metin2") == MINADO
+    windows.fijar_ventana(MINADO, "metin2")
+    del pc["abiertas"][MINADO]
+    with windows.prestar_ventana(TIENDA, "metin2"):
+        pass
+    assert windows.ventana_fija() == MINADO and windows.ventana_fija_cerrada()    # cerrada sigue cerrada
+
+
+def test_traer_juego_quiere_esa_ventana_no_otra_que_se_llame_igual(pc, monkeypatch):
+    import ctypes
+    from auto_m2 import revivir
+    r = revivir.Reviver({"game_window": "metin2"}, vigia=None, bot=None)
+    r.dormir = lambda s: None
+    pedidas = []
+    monkeypatch.setattr(ctypes, "windll", type("W", (), {"user32": type("U", (), {
+        "SetForegroundWindow": staticmethod(lambda h: pedidas.append(h))})})(), raising=False)
+    windows.fijar_ventana(MINADO, "metin2")
+    pc["adelante"] = TIENDA
+    assert not r.traer_juego() and pedidas == [MINADO]                  # antes daba True: la tienda también es «METIN2»
+    pc["adelante"] = MINADO
+    assert r.traer_juego() and pedidas == [MINADO]
