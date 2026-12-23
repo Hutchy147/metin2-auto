@@ -324,6 +324,8 @@ class Vigia:
             try:
                 if self.revisar_ventana():
                     continue
+                if self.bot is not None and hasattr(self.bot, "atender_cuentas"):
+                    self.bot.atender_cuentas()             # cuentas pedidas desde el celular: si el bot quedó quieto, las abre
                 frame = self.capture.capture()
                 self.procesar(frame, bool(getattr(self.capture, "covered", False)))
             except Exception:

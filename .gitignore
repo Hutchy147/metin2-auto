@@ -48,3 +48,6 @@ control/movil_url.txt
 movil.log
 control/avisos.jsonl
 vetas/chat_jugadores.csv
+
+# Capturas con nombres de cuenta: solo locales (el repo es público)
+tests/fixtures/launcher_cuentas_p2.png

@@ -43,6 +43,9 @@
   .chip { padding:8px 14px; border-radius:999px; border:1px solid var(--borde); background:#00000022; font-weight:500; font-size:14px; }
   .chip.activo { border-color:var(--verde); color:var(--verde); }
   .chip.pronto { opacity:.4; }
+  .cuenta { display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid var(--borde); }
+  .cuenta:last-child { border-bottom:0; } .cuenta .que { flex:1; min-width:0; } .cuenta b { display:block; }
+  .cuenta .sub { color:var(--tenue); font-size:13px; overflow-wrap:anywhere; } .cuenta button { padding:8px 14px; }
   img.vista { width:100%; border-radius:12px; display:block; margin-top:10px; background:#000; }
   ul.eventos { list-style:none; margin:0; padding:0; }
   ul.eventos li { display:flex; gap:10px; padding:7px 0; border-bottom:1px solid var(--borde); font-size:13px; }
@@ -110,6 +113,11 @@
     <div class="ventanas" id="ventanas"></div>
   </section>
 
+  <section class="tarjeta" id="cuentasTarjeta" hidden>
+    <h2>🎮 Cuentas</h2>
+    <div id="cuentas"></div>
+  </section>
+
   <div class="botones">
     <button id="bPantalla">📷 Ver pantalla</button>
     <button id="bInventario">🎒 Ver inventario</button>
@@ -142,10 +150,6 @@
 
   <button id="bApagarPC" class="peligro" style="width:100%;margin-bottom:12px">⏻ Apagar PC</button>
 
-  <section class="tarjeta">
-    <h2>Próximamente</h2>
-    <button disabled style="width:100%">🎮 Abrir el juego desde el celular</button>
-  </section>
 </main>
 
 <script>
@@ -270,6 +274,33 @@ async function verVentana(v) {
   } catch (err) { $("aviso").textContent = String(err.message || err); }
 }
 
+// Las cuentas del launcher (Mateo, 23/12): «Abrir» la pone en la cola del bot. Quieto, la abre ya; minando, cuando no vea vetas.
+// La de la tienda, además, arma la tienda y la publica. Para cerrar no hay botón: «Apagar PC» cierra todo.
+const ROLES = { principal:"principal", chamana:"chamana", tienda:"tienda" };
+const ESTADOS = { abierta:"✅ abierta", abriendo:"⏳ abriendo…", en_cola:"🕒 en cola" };
+function pintarCuentas(e) {
+  const lista = e.cuentas || [];
+  $("cuentasTarjeta").hidden = !lista.length || e.bot !== "ok";
+  const caja = $("cuentas"); caja.innerHTML = "";
+  for (const c of lista) {
+    const fila = document.createElement("div"); fila.className = "cuenta";
+    const que = document.createElement("div"); que.className = "que";
+    const b = document.createElement("b"); b.textContent = c.nombre + (ROLES[c.rol] ? " · " + ROLES[c.rol] : "");
+    const sub = document.createElement("div"); sub.className = "sub";
+    sub.textContent = ESTADOS[c.estado] || (c.detalle || "");
+    if (ESTADOS[c.estado] && c.estado !== "en_cola" && c.detalle && c.detalle !== "abriendo") sub.textContent += " · " + c.detalle;
+    que.append(b, sub);
+    const boton = document.createElement("button"); boton.textContent = "Abrir";
+    boton.disabled = !!c.estado;
+    boton.onclick = () => accion(boton, async () => {
+      boton.textContent = "…";
+      const r = await (await api("/api/cuenta", { method: "POST", body: JSON.stringify({ nombre: c.nombre }) })).json();
+      $("aviso").textContent = r.ok ? r.detalle : (r.detalle || "no se pudo");
+    });
+    fila.append(que, boton); caja.appendChild(fila);
+  }
+}
+
 let ultimoAviso = Number(localStorage.getItem("ultimoAviso") || 0);
 function pintarAvisos(e) {
   const lista = e.avisos || [];
@@ -292,7 +323,7 @@ function pintarAvisos(e) {
 }
 
 async function refrescar() {
-  try { const e = await (await api("/api/estado")).json(); pintar(e); pintarVentanas(e); pintarAvisos(e); }
+  try { const e = await (await api("/api/estado")).json(); pintar(e); pintarVentanas(e); pintarCuentas(e); pintarAvisos(e); }
   catch (err) { $("titulo").textContent = "Sin conexión con la PC"; $("sub").textContent = String(err.message || err);
                 $("anillo").className = "anillo mal"; }
 }

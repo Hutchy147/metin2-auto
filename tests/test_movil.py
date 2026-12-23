@@ -194,3 +194,31 @@ def test_el_inventario_de_la_ventana_que_se_mira(monkeypatch):
         assert pedidos == [("ver_inventario", "4588"), ("ver_inventario", None), ("ver_inventario", None)]
     finally:
         srv.shutdown()
+
+
+def test_abrir_cuenta_desde_el_celular(monkeypatch):
+    monkeypatch.setattr(movil, "token", lambda: "codigo-de-prueba-123456")
+    pedidos = []
+    monkeypatch.setattr(movil, "ordenar", lambda cmd, arg=None, espera=0: pedidos.append((cmd, arg)) or {"ok": True})
+    srv, _ = movil.servir(0, host="127.0.0.1")
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    def pedir(cuerpo):
+        req = urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}/api/cuenta", data=json.dumps(cuerpo).encode(),
+                                     headers={"X-Token": "codigo-de-prueba-123456", "Content-Type": "application/json"}, method="POST")
+        try:
+            return urllib.request.urlopen(req).status
+        except urllib.error.HTTPError as e:
+            return e.code
+    try:
+        assert pedir({"nombre": "tienda123"}) == 200 and pedir({}) == 400 and pedir({"nombre": "a b; rm"}) == 400
+        assert pedidos == [("abrir_cuenta", "tienda123")]
+    finally:
+        srv.shutdown()
+
+
+def test_las_tarjetas_dicen_de_que_cuenta_es_cada_ventana(monkeypatch):
+    from auto_m2 import clientes
+    monkeypatch.setattr(clientes, "listar", lambda *a, **k: [{"id": "50", "nombre": "Ventana 1"}, {"id": "60", "nombre": "Ventana 2"}])
+    vs = movil.ventanas(None, None, False, {"50": "tienda123"})
+    assert [v["nombre"] for v in vs] == ["tienda123", "Ventana 2"]

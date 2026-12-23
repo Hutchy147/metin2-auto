@@ -178,6 +178,16 @@ def bring_to_front(hwnd: int) -> bool:
     return u.GetForegroundWindow() == hwnd
 
 
+def mover(hwnd: int, x: int, y: int) -> bool:
+    """Lleva la ventana a (x, y) sin cambiarle el tamaño (la esquina de arriba a la izquierda, en píxeles de Windows)."""
+    if not IS_WINDOWS or not hwnd:
+        return False
+    u = ctypes.windll.user32
+    if u.IsIconic(hwnd):
+        u.ShowWindow(hwnd, 9)  # SW_RESTORE
+    return bool(u.SetWindowPos(hwnd, 0, int(x), int(y), 0, 0, 0x0001 | 0x0004 | 0x0010))   # sin tamaño, sin orden, sin foco
+
+
 def foreground_title() -> str:
     if not IS_WINDOWS:
         return ""

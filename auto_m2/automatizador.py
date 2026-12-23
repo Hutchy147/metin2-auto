@@ -19,7 +19,7 @@ import threading
 import time
 import tkinter as tk
 from dataclasses import dataclass, field
-from typing import Callable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import keyboard
 
@@ -38,6 +38,21 @@ GAME_WINDOW = str(load_config().get("game_window", "")).lower()
 # "segundo_plano": true en config.json = las teclas van por mensaje a la ventana del juego
 # y siguen aunque tengas otra app al frente. Solo escriben en esa ventana. Puede que el juego las ignore.
 BACKGROUND = bool(load_config().get("segundo_plano", False)) and bool(GAME_WINDOW)
+
+# Las cuentas del launcher de Gameforge (Mateo, 23/12) van en "cuentas" de config.json, que no se sube al repo (es público: los
+# nombres de cuenta no van en el código). Cada una con su papel y dónde va su ventana (la esquina de arriba a la izquierda, en
+# píxeles de Windows; el juego abre en 800×600 y su ventana mide 816×639), por ejemplo:
+#   "cuentas": [{"nombre": "...", "rol": "principal", "pos": [0, 0]}, {"nombre": "...", "rol": "chamana", "pos": [1104, 0]},
+#               {"nombre": "...", "rol": "tienda", "pos": [-816, 0]}, {"nombre": "..."}]
+CUENTAS_DEFECTO: List[Dict[str, Any]] = []
+POS_SIN_LUGAR = (552, 220)          # las que no tienen lugar: en el medio del monitor principal
+ESPERA_VENTANA_NUEVA = 120.0        # desde «jugar» en el launcher hasta que aparece la ventana del juego
+ESPERA_SERVIDORES = 120.0           # y de ahí hasta «Elegir Servidor» (la intro de Webzen tarda)
+
+
+def cuentas_conocidas() -> List[Dict[str, Any]]:
+    c = load_config().get("cuentas")
+    return [x for x in (c if isinstance(c, list) and c else CUENTAS_DEFECTO) if isinstance(x, dict) and x.get("nombre")]
 
 # Acciones: ("autocaza", "k") abre el auto caza, verifica Atacar y aprieta Empezar;
 # ("tecla", "f4") aprieta una tecla; ("espera", 2) espera segundos.
@@ -214,6 +229,7 @@ class Run:
         self.stop = threading.Event()
         self.attacks = threading.Event()  # se limpia mientras el bot usa el mouse (auto caza)
         self.attacks.set()
+        self.arrancado = threading.Event()  # terminaron las acciones de arranque (prender la autocaza del juego, etc.)
 
 
 class Bot:
@@ -224,6 +240,14 @@ class Bot:
         self._mouse_lock = threading.RLock()  # un dueño del mouse por vez (el minero y las órdenes del celular)
         self._run: Optional[Run] = None
         self._send_keys = send_keys
+        self._cuentas_lock = threading.Lock()
+        self._cola_cuentas: List[str] = []           # cuentas del launcher pedidas desde el celular, en orden (Mateo, 23/12)
+        self._cuenta_en_curso: Optional[str] = None
+        self._ventana_de_cuenta: Dict[str, int] = {}  # las que abrió el bot: así sabe qué ventana es cada cuenta
+        self._cuenta_detalle: Dict[str, str] = {}
+        self._ultima_tienda = ""
+        self._item_hp_vivo = False                   # el ítem de vida está activo: no se toman pociones (Mateo, 23/12)
+        self._tecla_pocion = "f4"
         from core.ataque import Golpes
         self.golpes = Golpes()  # la vida bajando rápido = le pegan (los nombres de los mobs van apagados)
 
@@ -248,10 +272,108 @@ class Bot:
             hp = self.vigia.hp_actual()
             self.golpes.registrar(hp)
             limite = max(umbral, umbral_veneno) if self.vigia.envenenado() else umbral
+            if self._item_hp_vivo:                         # cura el ítem de vida: las pociones esperan a que se termine
+                continue
             if hp is not None and hp < limite and time.time() - ultima >= espera:
                 ultima = time.time()
                 log.info("Vida %.0f %% → poción (%s)%s", hp * 100, cfg["tecla"], " [envenenado]" if limite != umbral else "")
                 self._do(run, ("tecla", str(cfg["tecla"]).lower()))
+
+    ITEM_HP_CADA = 1.0          # cada cuánto mira el elixir: con FALTAS (3) seguidas sin verlo, ~3 s y vuelven las rojas
+
+    def _preparar_item_hp(self, run: Run) -> bool:
+        """Con `item_hp.activo` en config.json, busca el Elixir del Sol en el inventario del juego del bot (si el inventario está
+        cerrado, lo abre con la I). True si está: entonces el modo no toma pociones hasta que se termine (`_item_hp_loop`)."""
+        from core import item_hp
+        self._item_hp_vivo = False
+        self._tecla_pocion = str((load_config().get("pocion_vida") or {}).get("tecla", "f4")).lower()
+        if not (self.vigia and (load_config().get("item_hp") or {}).get("activo")):
+            return False
+        caja = None
+        try:                                   # solo mira: el mouse y las teclas esperan a que arranque la autocaza
+            caja = item_hp.buscar(self.vigia.capture.capture())
+        except Exception:
+            log.exception("No pude buscar el ítem de vida")
+        if not caja:
+            log.info("Ítem de vida: todavía no veo el Elixir del Sol en el inventario; lo sigo buscando.")
+            self.vigia.avisar("item_hp", "❤ Todavía no veo el Elixir del Sol en el inventario (página I, abierto): tomo las "
+                                         "pociones hasta que lo vea.", cooldown=0)
+            return True                                    # `_item_hp_loop` lo sigue buscando
+        self._item_hp_vivo = True
+        log.info("Ítem de vida a la vista: no tomo pociones (%s) hasta que se termine.", self._tecla_pocion.upper())
+        self.vigia.avisar("item_hp", "❤ Uso el Elixir del Sol: no tomo pociones hasta que se termine.", cooldown=0)
+        return True
+
+    def _mouse_en(self, punto) -> bool:
+        """El mouse está (más o menos) en ese punto de la ventana del juego."""
+        import ctypes
+        from ctypes import wintypes
+        d = self.vigia.reviver().a_pantalla(*punto)
+        pt = wintypes.POINT()
+        ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
+        return bool(d) and abs(pt.x - d[0]) + abs(pt.y - d[1]) <= 8
+
+    def _item_hp_loop(self, run: Run) -> None:
+        """Deja el mouse encima del elixir (así su cartel muestra la cantidad restante). Si el inventario se cierra, lo vuelve a
+        abrir. Cuando el elixir desaparece del inventario, vuelven las pociones; avisa al celular y apaga la opción en config.json:
+        era para esta vez."""
+        import ctypes
+        from ctypes import wintypes
+        from auto_m2 import mouse
+        from core import item_hp
+        seg, abrio = item_hp.Seguimiento(), float("-inf")
+        while not run.arrancado.is_set():      # primero la autocaza (Mateo, 23/12): el mouse le cortaba los clics del arranque
+            if run.stop.wait(0.5):
+                return
+        while not run.stop.wait(self.ITEM_HP_CADA):
+            libre = game_focused() and not self._usuario() and run.attacks.is_set()
+            try:
+                f = self.vigia.capture.capture()
+                if seg.caja and item_hp.buscar(f) is None and self._mouse_en(item_hp.encima(seg.caja)) and libre:
+                    # con el mouse encima, el cartel del elixir tapa el título «Inventario» (y la flecha, el ícono): parece
+                    # cerrado y apretar la I lo cerraba de verdad (23/12). Saco el mouse y vuelvo a mirar.
+                    d = self.vigia.reviver().a_pantalla(*item_hp.LEJOS)
+                    if d:
+                        with self._mouse_lock:
+                            mouse.mover(*d)
+                    run.stop.wait(0.8)
+                    f = self.vigia.capture.capture()
+                r = seg.mirar(f)
+            except Exception:
+                log.exception("No pude mirar el ítem de vida")
+                continue
+            if r == "esta" and not self._item_hp_vivo:
+                self._item_hp_vivo = True
+                log.info("Ítem de vida: ahora veo el Elixir del Sol. No tomo pociones (%s) hasta que se termine.",
+                         self._tecla_pocion.upper())
+                self.vigia.avisar("item_hp", "❤ Ahora sí veo el Elixir del Sol: no tomo pociones hasta que se termine.",
+                                  cooldown=0)
+            if r == "esta" and seg.caja and libre:
+                d = self.vigia.reviver().a_pantalla(*item_hp.encima(seg.caja))
+                pt = wintypes.POINT()
+                ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
+                if d and abs(pt.x - d[0]) + abs(pt.y - d[1]) > 4:
+                    with self._mouse_lock:
+                        mouse.mover(*d)
+            elif r == "cerrado" and libre and time.time() - abrio >= 3:
+                abrio = time.time()
+                log.info("Ítem de vida: el inventario está cerrado; lo abro para ver el elixir.")
+                self.tocar("i")
+            elif r == "otra_pagina" and libre and time.time() - abrio >= 2:
+                abrio = time.time()                        # el elixir está en la página I: vuelvo a ella
+                c = item_hp.pestana(seg.ultimo, seg.pagina or 0)
+                d = self.vigia.reviver().a_pantalla(*c) if c else None
+                log.info("Ítem de vida: el inventario está en otra página; vuelvo a la %s.", "I II III IV".split()[seg.pagina or 0])
+                if d:
+                    with self._mouse_lock:
+                        mouse.clic(*d)
+            elif r == "terminado" and self._item_hp_vivo:
+                self._item_hp_vivo = False
+                log.info("Ítem de vida: se terminó. Vuelvo a tomar pociones (%s).", self._tecla_pocion.upper())
+                update_config_keys(item_hp={"activo": False})
+                self.vigia.avisar("item_hp", f"❤ Se terminó el Elixir del Sol: desde ahora tomo las pociones rojas "
+                                             f"({self._tecla_pocion.upper()}) como siempre.", cooldown=0)
+                return
 
     def _veneno_loop(self, run: Run) -> None:
         """Poción de curar veneno mientras se vea el ícono (si hay `curar_veneno.tecla` en config)."""
@@ -289,6 +411,8 @@ class Bot:
             if run.stop.is_set():
                 return
             if kind == "tecla":
+                if self._item_hp_vivo and str(arg).lower() == self._tecla_pocion:
+                    return                                 # la poción cada 2 s de la autocaza, tampoco
                 self._tap(str(arg), 0.08)
 
     # -- loops de una corrida -----------------------------------------------
@@ -489,7 +613,7 @@ class Bot:
         m = Minero(ver=ver, clic=lambda x, y: en_juego(mouse.clic, x, y), clic_der=lambda x, y: en_juego(mouse.clic_derecho, x, y),
                    tecla=tecla, seguir=lambda x, y: en_juego(mouse.mover, x, y), parado=run.stop.is_set, config=conf,
                    dormir=lambda s: run.stop.wait(s), reloj=reloj, al_lado=al_lado, caminante=caminante,
-                   pegan=self.golpes.bajo_ataque, cambiar=lambda n: self._cambiar_canal(n, ver, listo, run), evento=diario.evento, caso=diario.caso, ciclo_veta=diario.ciclo_veta,
+                   pegan=self.golpes.bajo_ataque, cambiar=lambda n: self._cambiar_o_atender(n, ver, listo, run), evento=diario.evento, caso=diario.caso, ciclo_veta=diario.ciclo_veta,
                    aviso=lambda t: self.vigia.avisar("mineria", f"⛏️ Minar: {t.replace('_', ' ')}.", cooldown=0),
                    muestra_roca=self._muestras_roca())
         log.info("Minar prendido · registro en %s", os.path.dirname(diario.carpeta))
@@ -537,6 +661,21 @@ class Bot:
         time.sleep(0.15)
         u.mouse_event(0x0004, 0, 0, 0, 0)
         return True
+
+    def _cambiar_o_atender(self, n: int, ver, listo, run: Run):
+        """El minero no ve más vetas y va a cambiar de canal: es el tiempo muerto (Mateo, 23/12). Si hay cuentas en cola, frena
+        acá, las abre y después vuelve a prender el modo (que arranca cambiando de canal, como iba a hacer)."""
+        with self._cuentas_lock:                           # marcada antes de frenar: así el vigía no arranca otro hilo
+            atender = bool(self._cola_cuentas) and self._cuenta_en_curso is None and not run.stop.is_set()
+            if atender:
+                self._cuenta_en_curso = self._cola_cuentas[0]
+        if atender:
+            log.info("Minar: sin vetas a la vista y hay cuentas para abrir (%s): las abro y sigo.", ", ".join(self._cola_cuentas))
+            modo = run.mode_id
+            self.stop()
+            threading.Thread(target=self._procesar_cuentas, args=(modo,), daemon=True, name="cuentas").start()
+            return None
+        return self._cambiar_canal(n, ver, listo, run)
 
     def _cambiar_canal(self, n: int, ver, listo, run: Run, antes_de_jugar=None):
         """Marca que está cambiando de canal (el celular no puede pedir el inventario en medio) y lo cambia."""
@@ -702,13 +841,14 @@ class Bot:
 
     tienda_publica = False
 
-    def tienda(self, publicar: bool = False) -> str:
-        """Arma la tienda en un hilo. Sin `publicar=True` se detiene antes del OK que la publica."""
+    def tienda(self, publicar: bool = False, ventana: Optional[int] = None) -> str:
+        """Arma la tienda en un hilo. Sin `publicar=True` se detiene antes del OK que la publica. `ventana`: la cuenta de la
+        tienda recién abierta desde el launcher."""
         if self.active:
             raise Rechazo(f"está prendido «{self.active}»: frenalo primero")
         if self._cambiando_canal or not self.vigia:
             raise Rechazo("ahora no: está cambiando de canal")
-        self._tomar_ventana()
+        self._tomar_ventana(ventana)
         self.tienda_publica = publicar is True             # para pintar la fila que corresponde en el HUD
         run = self._run = Run(TIENDA, "tienda")
         self.vigia.cambiando_canal = True                  # arranca en «Elegir Servidor»: el vigía no tiene que tomarlo por desconexión
@@ -739,6 +879,7 @@ class Bot:
             run.stop.set()
             if self._run is run:
                 self._run = None
+            self._ultima_tienda = texto
             self.vigia.avisar("tienda", f"🛒 Tienda: {texto}.", cooldown=0, grave=grave)
 
     def _armar_tienda(self, run: Run, publicar: bool) -> str:
@@ -817,13 +958,16 @@ class Bot:
             raise Problema("el canal 1 está lleno" if r == "lleno" else "no pude entrar al canal 1 con hutchyStore")
 
     def _start_actions(self, run: Run) -> None:
-        for action in run.mode.on_start:
-            if run.stop.is_set():
-                return
-            if action[0] == "autocaza":  # fuera de _do: usa el mouse y toca teclas por su cuenta
-                self._autocaza(run, str(action[1]))
-            else:
-                self._do(run, action)
+        try:
+            for action in run.mode.on_start:
+                if run.stop.is_set():
+                    return
+                if action[0] == "autocaza":  # fuera de _do: usa el mouse y toca teclas por su cuenta
+                    self._autocaza(run, str(action[1]))
+                else:
+                    self._do(run, action)
+        finally:
+            run.arrancado.set()
 
     # -- API pública --------------------------------------------------------
 
@@ -902,6 +1046,11 @@ class Bot:
         if self.active == MODES[mode_id].name:
             self.frenar()
             return
+        if self._cuenta_en_curso:
+            log.info("No prendo %s: estoy abriendo la cuenta «%s»", MODES[mode_id].name, self._cuenta_en_curso)
+            if self.vigia:
+                self.vigia.avisar("cuenta", f"🎮 Estoy abriendo «{self._cuenta_en_curso}»: {MODES[mode_id].name} después.", cooldown=5)
+            return
         try:
             self._tomar_ventana(ventana)
         except Rechazo as e:
@@ -920,6 +1069,9 @@ class Bot:
             threads = [lambda: self._attack_loop(run), lambda: self._start_actions(run),
                        lambda: self._hp_loop(run), lambda: self._veneno_loop(run)]
             threads += [lambda i=i, a=a: self._timer_loop(run, i, a) for i, a in run.mode.timers]
+        self._item_hp_vivo = False
+        if not run.mode.pesca and not run.mode.mineria and self._preparar_item_hp(run):
+            threads.append(lambda: self._item_hp_loop(run))
         for target in threads:
             threading.Thread(target=target, daemon=True).start()
 
@@ -970,7 +1122,8 @@ class Bot:
             hp = self.vigia.hp_actual() if self.vigia else None
             r = {"modo": self.active, "foco": game_focused(), "teclas_apretadas": sorted(apretadas()), "vida": hp,
                  "ventana": str(windows.ventana_fija()) if windows.ventana_fija() else None,      # su cliente, para el celular
-                 "ventana_cerrada": windows.ventana_fija_cerrada()}
+                 "ventana_cerrada": windows.ventana_fija_cerrada(), "cuentas": self.estado_cuentas(),
+                 "ventanas_cuentas": {str(h): n for n, h in self._ventana_de_cuenta.items() if windows.existe(h)}}
             try:                                           # en qué pantalla está el juego (para el celular)
                 from core.cambio_canal import UMBRAL, pantalla
                 f = self.vigia.capture.capture()
@@ -1134,11 +1287,193 @@ class Bot:
             """`prueba` (o nada) carga todo y no publica; para publicar hay que pedir `publicar`, con todas las letras."""
             if a not in (None, "prueba", "publicar"):
                 raise ValueError(f"tienda: «prueba» o «publicar», no {a!r}")
+            if self._cuenta_en_curso:
+                raise Rechazo(f"estoy abriendo la cuenta «{self._cuenta_en_curso}»: probá cuando termine")
             return self.tienda(publicar=a == "publicar")
+
+        def abrir_cuenta(a):
+            return self.pedir_cuenta(str(a or ""))
 
         return {"salir": salir, "tienda": tienda, "estado": estado, "prender": prender, "apagar": apagar, "panico": panico, "captura": captura,
                 "inventario": inventario, "ver_inventario": ver_inventario,
-                "jugar": jugar}
+                "jugar": jugar, "abrir_cuenta": abrir_cuenta}
+
+    # -- cuentas del launcher (Mateo, 23/12: «abrí tal cuenta» desde el celular) ----------------------------------------------
+
+    def _cuenta(self, nombre: str) -> Dict[str, Any]:
+        c = next((c for c in cuentas_conocidas() if str(c.get("nombre", "")).lower() == nombre.strip().lower()), None)
+        if not c:
+            raise Rechazo(f"no conozco la cuenta «{nombre}»")
+        return c
+
+    def pedir_cuenta(self, nombre: str) -> str:
+        """Pone la cuenta en la cola. Con el bot quieto la abre ya; minando, cuando el minero no vea vetas; con otro modo, cuando
+        termine (lo mira el vigía)."""
+        c = self._cuenta(nombre)
+        n = c["nombre"]
+        with self._cuentas_lock:
+            if n in self._cola_cuentas or self._cuenta_en_curso == n:
+                return f"«{n}» ya está en camino"
+            h = self._ventana_de_cuenta.get(n)
+            if h and windows.existe(h):
+                return f"«{n}» ya está abierta"
+            self._cola_cuentas.append(n)
+            self._cuenta_detalle[n] = "en cola"
+        if self.atender_cuentas():
+            return f"abriendo «{n}»"
+        if self._run is not None and self._run.mode.mineria:
+            return f"en cola: «{n}» se abre cuando el minero no vea más vetas"
+        que = self.active or (self._run.mode_id if self._run else "un cambio de canal")
+        return f"en cola: «{n}» se abre cuando termine «{que}»"
+
+    def atender_cuentas(self) -> bool:
+        """Si hay cuentas en cola y el bot está quieto, las abre en un hilo. True si arrancó."""
+        with self._cuentas_lock:
+            if not self._cola_cuentas or self._cuenta_en_curso or self._run is not None or self._cambiando_canal or not self.vigia:
+                return False
+            self._cuenta_en_curso = self._cola_cuentas[0]
+        threading.Thread(target=self._procesar_cuentas, args=(None,), daemon=True, name="cuentas").start()
+        return True
+
+    def estado_cuentas(self) -> List[Dict[str, Any]]:
+        r = []
+        for c in cuentas_conocidas():
+            n = c["nombre"]
+            h = self._ventana_de_cuenta.get(n)
+            estado = ("abriendo" if self._cuenta_en_curso == n else "en_cola" if n in self._cola_cuentas
+                      else "abierta" if h and windows.existe(h) else "")
+            r.append({"nombre": n, "rol": c.get("rol", ""), "estado": estado, "detalle": self._cuenta_detalle.get(n, "")})
+        return r
+
+    def _procesar_cuentas(self, reanudar: Optional[str]) -> None:
+        """Abre las cuentas de la cola de a una. `reanudar`: el modo que se frenó para hacerlo (Minar), que vuelve a prenderse en
+        la ventana que tenía."""
+        previa = windows.ventana_fija()
+        try:
+            while True:
+                with self._cuentas_lock:
+                    if not self._cola_cuentas:
+                        break
+                    n = self._cola_cuentas.pop(0)
+                    self._cuenta_en_curso = n
+                    self._cuenta_detalle[n] = "abriendo"
+                grave = True
+                try:
+                    texto, grave = self._abrir_cuenta(n), False
+                except (Rechazo, RuntimeError) as e:
+                    texto = f"frené: {e}"
+                except Exception as e:
+                    from core.launcher import Problema
+                    if not isinstance(e, Problema):
+                        log.exception("Falló abrir la cuenta %s", n)
+                    texto = f"frené: {e}"
+                self._cuenta_detalle[n] = texto
+                log.info("Cuenta %s: %s", n, texto)
+                self.vigia.avisar("cuenta", f"🎮 Cuenta «{n}»: {texto}.", cooldown=0, grave=grave)
+        finally:
+            with self._cuentas_lock:
+                self._cuenta_en_curso = None
+            self.vigia.cambiando_canal = False
+        if reanudar:
+            if previa and windows.existe(previa):
+                windows.bring_to_front(previa)
+                time.sleep(1.0)
+            log.info("Cuentas listas: vuelvo a %s.", MODES[reanudar].name if reanudar in MODES else reanudar)
+            self.reanudar(reanudar)
+
+    def _abrir_cuenta(self, nombre: str) -> str:
+        """Launcher → jugar en esa cuenta → espera su ventana → la acomoda → entra al juego. La de la tienda, además, arma la
+        tienda y la publica (primero la tienda, Mateo 23/12). El bot vuelve después a la ventana que tenía."""
+        from auto_m2 import clientes
+        c = self._cuenta(nombre)
+        antes = set(clientes.ventanas_del_juego(GAME_WINDOW))
+        r = self._lanzador().abrir(c["nombre"])
+        if r == "ya_abierta":
+            return "ya estaba abierta en el launcher (no sé cuál de las ventanas es)"
+        h = self._esperar_ventana_nueva(antes, ESPERA_VENTANA_NUEVA)
+        if not h:
+            raise RuntimeError("apreté jugar en el launcher pero no apareció la ventana del juego")
+        self._ventana_de_cuenta[c["nombre"]] = h
+        x, y = c.get("pos") or POS_SIN_LUGAR
+        windows.mover(h, int(x), int(y))
+        windows.bring_to_front(h)
+        self.vigia.cambiando_canal = True                  # «Elegir Servidor» es lo esperado: no es una desconexión
+        with windows.prestar_ventana(h, GAME_WINDOW):
+            if not self._esperar_pantalla(("servidores", "personajes", "lleno"), ESPERA_SERVIDORES):
+                raise RuntimeError("el juego abrió pero no llegó a «Elegir Servidor»")
+            windows.mover(h, int(x), int(y))               # por si el juego se acomodó solo al terminar la intro
+            windows.bring_to_front(h)
+            if c.get("rol") == "tienda":
+                self.vigia.cambiando_canal = False
+                self.tienda(publicar=True, ventana=h)
+                fin = time.time() + 15 * 60
+                while self._run is not None and time.time() < fin:
+                    time.sleep(1.0)
+                return f"abierta; tienda: {self._ultima_tienda}"
+            texto = self.manejadores_de_control()["jugar"](None)
+            return f"abierta y {texto}"
+
+    def _lanzador(self):
+        """El Gameforge Client, al frente y listo para leer. Si está cerrado lo abre (como usuario común, con explorer)."""
+        import subprocess
+        from auto_m2 import clientes, mouse
+        from core import launcher
+
+        def buscar() -> Optional[int]:
+            return next((h for h, t in windows.list_windows() if t.strip() == launcher.TITULO), None)
+
+        h = buscar()
+        if not h:
+            log.info("Abro el launcher de Gameforge.")
+            subprocess.Popen(["explorer.exe", launcher.PROTOCOLO])
+            fin = time.time() + 60
+            while not h and time.time() < fin:
+                time.sleep(2.0)
+                h = buscar()
+            if not h:
+                raise RuntimeError("abrí el launcher de Gameforge pero no aparece su ventana")
+            time.sleep(5.0)
+        windows.bring_to_front(h)
+        time.sleep(0.5)
+
+        def capturar():
+            rect = windows.client_rect(h)
+            if rect and windows.visible_fraction(h, rect) < 0.9:
+                windows.bring_to_front(h)
+                time.sleep(0.4)
+            return clientes._captura(rect) if rect else None
+
+        def clic(x: int, y: int) -> None:
+            rect = windows.client_rect(h)
+            if not rect:
+                raise launcher.Problema("se cerró o se minimizó el launcher")
+            with self._mouse_lock:
+                mouse.clic(rect["left"] + int(x), rect["top"] + int(y))
+
+        return launcher.Lanzador(capturar, clic, aviso=lambda t: log.info("%s", t))
+
+    def _esperar_ventana_nueva(self, antes, tope: float) -> Optional[int]:
+        from auto_m2 import clientes
+        fin = time.time() + tope
+        while time.time() < fin:
+            nuevas = [h for h in clientes.ventanas_del_juego(GAME_WINDOW) if h not in antes]
+            if nuevas:
+                return nuevas[0]
+            time.sleep(1.0)
+        return None
+
+    def _esperar_pantalla(self, nombres, tope: float) -> bool:
+        from core.cambio_canal import UMBRAL, pantalla
+        fin = time.time() + tope
+        while time.time() < fin:
+            try:
+                f = self.vigia.capture.capture()
+                if f is not None and any(pantalla(f, n) >= UMBRAL for n in nombres):
+                    return True
+            except Exception:
+                log.exception("No pude mirar la ventana nueva")
+            time.sleep(1.5)
+        return False
 
     def aceptar_afk(self, x: int, y: int) -> None:
         """Clic en el OK del cartel «Estás en modo AFK» (x, y en coordenadas del juego). Trae el juego al frente si hace falta."""

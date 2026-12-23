@@ -15,6 +15,7 @@ import glob
 import hmac
 import ipaddress
 import json
+import re
 import logging
 import os
 import secrets
@@ -181,14 +182,19 @@ def avisos(ruta: str = os.path.join(CONTROL, "avisos.jsonl"), cuantos: int = 10)
     return r
 
 
-def ventanas(modo: Optional[str] = None, del_bot: Optional[str] = None, cerrada: bool = False) -> List[Dict[str, Any]]:
+def ventanas(modo: Optional[str] = None, del_bot: Optional[str] = None, cerrada: bool = False,
+             cuentas: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
     """Qué se ve en cada ventana del juego (auto_m2/clientes.py). Lo mira el panel, sin pasar por el bot; del bot solo sale cuál
-    es la suya (`del_bot`) y si se cerró (`cerrada`)."""
+    es la suya (`del_bot`), si se cerró (`cerrada`) y de qué cuenta es cada una que abrió él (`cuentas`: ventana → cuenta)."""
     from auto_m2 import clientes
     from core.config import load_config
     try:
         cfg = load_config()
-        return clientes.listar(str(cfg.get("game_window") or "metin2"), modo, cfg.get("hp_bar"), del_bot=del_bot, cerrada=cerrada)
+        vs = clientes.listar(str(cfg.get("game_window") or "metin2"), modo, cfg.get("hp_bar"), del_bot=del_bot, cerrada=cerrada)
+        for v in vs:
+            if (cuentas or {}).get(v["id"]):
+                v["nombre"] = str(cuentas[v["id"]])
+        return vs
     except Exception:
         log.exception("No pude mirar las ventanas del juego")
         return []
@@ -214,7 +220,8 @@ def estado_completo() -> Dict[str, Any]:
     e["vida"] = d.get("vida")
     e["pantalla"] = d.get("pantalla")
     e["modos"] = MODOS
-    e["ventanas"] = ventanas(e["modo"], d.get("ventana"), bool(d.get("ventana_cerrada")))
+    e["ventanas"] = ventanas(e["modo"], d.get("ventana"), bool(d.get("ventana_cerrada")), d.get("ventanas_cuentas"))
+    e["cuentas"] = d.get("cuentas") or []
     e["avisos"] = avisos()
     e["ahora"] = time.time()
     return e
@@ -319,6 +326,11 @@ class Manejador(BaseHTTPRequestHandler):
         if camino == "/api/iniciar":            # abre el bot si está cerrado (abrir el juego con el launcher viene más adelante)
             r = arrancar_bot()
             return self._json(r, 200 if r.get("ok") else 503)
+        if camino == "/api/cuenta":             # abrir una cuenta del launcher: {"nombre": "hutchy"}; el bot la pone en cola
+            nombre = str(cuerpo.get("nombre") or "")
+            if not re.fullmatch(r"[\w.\-]{1,40}", nombre):
+                return self._json({"ok": False, "detalle": "falta el nombre de la cuenta"}, 400)
+            return self._json(ordenar("abrir_cuenta", nombre, espera=10.0))
         if camino == "/api/apagar_pc":          # frena el bot, cierra el juego y apaga Windows; solo con {"confirmar": "apagar"}
             r = apagar_pc(cuerpo)
             return self._json(r, 200 if r.get("ok") else 400)
