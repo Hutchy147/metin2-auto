@@ -9,6 +9,7 @@ hace clic donde está el texto. Todo lo de afuera (captura, OCR, clic, reloj) se
 import logging
 import re
 import time
+from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
 from core import ocr
@@ -19,6 +20,9 @@ TITULO = "Gameforge Client"
 PROTOCOLO = "gfclient:///"
 JUGAR_DX = -79                 # el botón de jugar de cada fila, a la izquierda del nombre (la ruedita, más cerca, no se toca)
 PAGINA_DX = {"anterior": 417, "siguiente": 472}      # las flechas, desde el «1 / 2»
+PLANTILLA_CERRAR = Path(__file__).resolve().parent.parent / "core_templates" / "launcher" / "cerrar_publicidad.png"
+UMBRAL_CERRAR = 0.85           # la X de la publicidad da 0,97-1,00; lo más parecido del resto del launcher, 0,69
+CIERRES_MAX = 4                # si con estos clics seguidos en la X la publicidad sigue ahí, frena
 FILA_DY = 10                   # misma fila: el nombre y su «Running» están a esta distancia en y, como mucho
 
 
@@ -26,21 +30,47 @@ class Problema(Exception):
     """El launcher no mostró lo que se esperaba: el bot frena y avisa; no sigue tocando a ciegas."""
 
 
+def cerrar_publicidad(im) -> Optional[Tuple[int, int]]:
+    """Dónde está la X redonda de la publicidad que el launcher muestra encima de todo al abrirse (Mateo, 24/12), o None si no
+    hay. Se busca la X y no el dibujo, que cambia con cada campaña."""
+    import cv2
+    x = cv2.imread(str(PLANTILLA_CERRAR))
+    if x is None:
+        raise Problema(f"falta la imagen {PLANTILLA_CERRAR.name}")
+    if im.shape[0] < x.shape[0] or im.shape[1] < x.shape[1]:
+        return None
+    _, score, _, (px, py) = cv2.minMaxLoc(cv2.matchTemplate(im, x, cv2.TM_CCOEFF_NORMED))
+    return (px + x.shape[1] // 2, py + x.shape[0] // 2) if score >= UMBRAL_CERRAR else None
+
+
 class Lanzador:
     def __init__(self, capturar: Callable, clic: Callable[[int, int], None], leer: Callable = ocr.leer,
                  dormir: Callable[[float], None] = time.sleep, reloj: Callable[[], float] = time.monotonic,
-                 aviso: Callable[[str], None] = lambda t: None, espera: float = 40.0) -> None:
+                 aviso: Callable[[str], None] = lambda t: None, espera: float = 40.0,
+                 publicidad: Callable = cerrar_publicidad) -> None:
         """`capturar()`: la imagen de la ventana del launcher (o None si no está); `clic(x, y)`: en coordenadas de esa imagen."""
         self.capturar, self.clic, self.leer, self.dormir, self.reloj, self.aviso = capturar, clic, leer, dormir, reloj, aviso
+        self.publicidad = publicidad                       # (imagen) → dónde está la X de la publicidad, o None
+        self.cerradas = 0                                  # publicidades cerradas hasta ahora
         self.espera = espera                               # el launcher a veces tarda en cargar Library
 
     # -- ver -----------------------------------------------------------------
 
     def ver(self) -> List[ocr.Linea]:
-        im = self.capturar()
-        if im is None:
-            raise Problema("no veo la ventana del launcher (¿minimizada o tapada?)")
-        return self.leer(im)
+        """Lo que se lee en el launcher. Si hay una publicidad encima la cierra primero: puede aparecer en cualquier paso."""
+        for intento in range(CIERRES_MAX + 1):
+            im = self.capturar()
+            if im is None:
+                raise Problema("no veo la ventana del launcher (¿minimizada o tapada?)")
+            x = self.publicidad(im)
+            if not x:
+                return self.leer(im)
+            if intento < CIERRES_MAX:
+                self.aviso("Launcher: cierro la publicidad")
+                self.clic(*x)
+                self.cerradas += 1
+                self.dormir(1.0)
+        raise Problema("la publicidad del launcher no se cierra")
 
     def esperar(self, que: Callable[[List[ocr.Linea]], object], tope: Optional[float] = None):
         fin = self.reloj() + (self.espera if tope is None else tope)
@@ -51,6 +81,21 @@ class Lanzador:
                 return r, ls
             if self.reloj() >= fin:
                 return None, ls
+            self.dormir(1.5)
+
+    def tocar(self, linea: ocr.Linea, que: Callable[[List[ocr.Linea]], object]):
+        """Clic en `linea` y espera a que aparezca `que`. Si en el medio salió una publicidad, el clic pudo no llegar: lo repite."""
+        self.clic(*linea.centro)
+        fin = self.reloj() + self.espera
+        while True:
+            cerradas = self.cerradas
+            r, ls = self.esperar(que, tope=0)
+            if r or self.reloj() >= fin:
+                return r, ls
+            if self.cerradas != cerradas:
+                otra = ocr.buscar(ls, linea.texto, exacto=True)
+                if otra:
+                    self.clic(*otra.centro)
             self.dormir(1.5)
 
     @staticmethod
@@ -65,20 +110,18 @@ class Lanzador:
         if self.en_cuentas(ls):
             return ls
         if not ocr.buscar(ls, "Settings", exacto=True):        # todavía no está en la página de Metin2
-            lib = ocr.buscar(ls, "Library", exacto=True) or ocr.buscar(ls, "Libra", exacto=True)
+            # recién abierto, la ventana aparece antes que el menú: se espera (24/12, frenó a los segundos de abrirlo)
+            lib, ls = self.esperar(lambda l: ocr.buscar(l, "Library", exacto=True) or ocr.buscar(l, "Libra", exacto=True))
             if not lib:
                 raise Problema("no encuentro «Library» en el launcher")
-            self.clic(*lib.centro)
-            m, ls = self.esperar(lambda l: ocr.buscar(l, "Metin2", exacto=True))
+            m, ls = self.tocar(lib, lambda l: ocr.buscar(l, "Metin2", exacto=True))
             if not m:
                 raise Problema("el launcher no mostró Metin2 en «Library» (a veces tarda: probá de nuevo)")
-            self.clic(*m.centro)
-            s, ls = self.esperar(lambda l: ocr.buscar(l, "Settings", exacto=True))
+            s, ls = self.tocar(m, lambda l: ocr.buscar(l, "Settings", exacto=True))
             if not s:
                 raise Problema("no aparece «Settings» en la página de Metin2")
         s = ocr.buscar(ls, "Settings", exacto=True)
-        self.clic(*s.centro)
-        ok, ls = self.esperar(lambda l: self.en_cuentas(l))
+        ok, ls = self.tocar(s, self.en_cuentas)
         if not ok:
             raise Problema("no se abrió la lista de cuentas (Settings → Game account)")
         return ls

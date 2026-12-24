@@ -9,6 +9,8 @@ from core import launcher as L
 from core import ocr
 from core.ocr import Linea
 
+CAPTURA_LAUNCHER = os.path.join(os.path.dirname(__file__), "fixtures", "launcher_cuentas_p2.png")
+
 METIN2 = [Linea("Home", 153, 25, 40, 14), Linea("Library", 221, 23, 50, 16), Linea("Metin2", 73, 76, 45, 14),
           Linea("AION", 72, 224, 34, 14), Linea("Play", 355, 96, 30, 14), Linea("tienda123 v", 749, 24, 80, 14),
           Linea("• hutchy", 230, 184, 60, 14), Linea("Settings", 315, 184, 55, 14), Linea("Support", 552, 185, 52, 14)]
@@ -67,7 +69,7 @@ class LauncherFalso:
 
 def lanzador(falso):
     return L.Lanzador(falso.capturar, falso.clic, leer=falso.leer, dormir=lambda s: None, reloj=iter(range(10 ** 6)).__next__,
-                      espera=5.0)
+                      espera=5.0, publicidad=getattr(falso, "publicidad", lambda im: None))
 
 
 def test_abre_la_cuenta_de_la_tienda_que_esta_en_la_pagina_2():
@@ -114,13 +116,82 @@ def test_si_library_no_carga_frena_sin_tocar_nada_mas():
     assert len(f.clics) == 1                                            # solo el clic en Library
 
 
+class ConPublicidad(LauncherFalso):
+    """Con la publicidad encima: tapa «Settings» y se come los clics, menos el de su X. `sale_tras`: con cuántos clics aparece."""
+    X = (776, 89)
+
+    def __init__(self, pantalla="metin2", sale_tras=0, se_cierra=True):
+        super().__init__(pantalla)
+        self.sale_tras, self.se_cierra, self.tapado, self.cierres = sale_tras, se_cierra, sale_tras == 0, 0
+
+    def publicidad(self, im):
+        return self.X if self.tapado else None
+
+    def leer(self, pantalla):
+        ls = super().leer(pantalla)
+        return [l for l in ls if l.texto != "Settings"] if self.tapado else ls
+
+    def clic(self, x, y):
+        if self.tapado:
+            if (x, y) == self.X:
+                self.cierres += 1
+                self.tapado = not self.se_cierra
+            return
+        if self.sale_tras and len(self.clics) + 1 == self.sale_tras:       # aparece justo antes de este clic, que se pierde
+            self.clics.append((x, y))
+            self.tapado, self.sale_tras = True, 0
+            return
+        super().clic(x, y)
+
+
+@pytest.mark.parametrize("pantalla", ["home", "metin2"])
+def test_cierra_la_publicidad_y_sigue(pantalla):
+    f = ConPublicidad(pantalla)
+    assert lanzador(f).abrir("hutchyDos") == "lanzada"
+    assert f.cierres == 1 and f.jugadas == ["hutchyDos"]
+
+
+@pytest.mark.parametrize("clic", [1, 2, 3])                              # el de Library, el de Metin2 o el de Settings
+def test_si_la_publicidad_sale_en_el_medio_repite_el_clic_que_se_perdio(clic):
+    f = ConPublicidad("home", sale_tras=clic)
+    assert lanzador(f).abrir("hutchyDos") == "lanzada"
+    assert f.cierres == 1 and f.jugadas == ["hutchyDos"]
+
+
+def test_si_la_publicidad_no_se_cierra_frena():
+    f = ConPublicidad(se_cierra=False)
+    with pytest.raises(L.Problema, match="publicidad"):
+        lanzador(f).abrir("hutchy")
+    assert f.cierres == L.CIERRES_MAX and f.clics == []
+
+
+def test_recien_abierto_espera_a_que_aparezca_library():
+    f = LauncherFalso("home")
+    vacia = [Linea("Loading", 480, 340, 60, 14)]
+    leer, veces = f.leer, iter([vacia, vacia])                            # las primeras miradas: la ventana todavía sin menú
+    f.leer = lambda p: next(veces, None) or leer(p)
+    assert lanzador(f).abrir("hutchy") == "lanzada"
+
+
+def test_encuentra_la_x_de_la_publicidad_en_la_captura_real():
+    """Captura del 24/12, recortada (sin la barra de arriba, que tiene el usuario). El aviso celeste tiene otra X: no es esa."""
+    import cv2
+    im = cv2.imread(os.path.join(os.path.dirname(__file__), "fixtures", "launcher_publicidad.png"))
+    assert L.cerrar_publicidad(im) == (216, 30)
+    im[15:45, 200:232] = 40                                              # sin la X de la publicidad queda solo la del aviso
+    assert L.cerrar_publicidad(im) is None
+
+
+@pytest.mark.skipif(not os.path.exists(CAPTURA_LAUNCHER), reason="la captura tiene los nombres de cuenta: solo en la PC de Mateo")
+def test_la_lista_de_cuentas_no_se_confunde_con_una_publicidad():
+    import cv2
+    assert L.cerrar_publicidad(cv2.imread(CAPTURA_LAUNCHER)) is None
+
+
 def test_pagina_y_nombres():
     assert L.pagina([Linea("2 / 2", 0, 0, 1, 1)]) == (2, 2) and L.pagina([Linea("12 days ago", 0, 0, 1, 1)]) is None
     assert L.fila_de(cuentas(2), "tienda123").texto == "tienda123"
     assert ocr.normal("pabl00508") == ocr.normal("pablo0508") and ocr.normal("hutchyDos") != ocr.normal("hutchy")
-
-
-CAPTURA_LAUNCHER = os.path.join(os.path.dirname(__file__), "fixtures", "launcher_cuentas_p2.png")
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="el OCR es el de Windows")
