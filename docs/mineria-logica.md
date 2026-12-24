@@ -139,7 +139,9 @@ Ni OpenBot ni Syraxius sirven como código: leen memoria. Solo se toma la idea.
   Lágrima, va al canal de la mejor (a igual prioridad, la vista hace menos) y mina lo que sirva ahí. Al terminar recorre de nuevo. Si no
   hay nada que sirva en ninguno, espera en el canal 1 hasta que aparezca una veta nueva, y ahí da otra vuelta.
 - **Lo matan** (Mateo, 12/12): revive «Aquí» y sigue minando, con lo mismo que el autocaza (`auto_m2/revivir.py`): hasta 3 muertes por
-  hora, y no revive si lo frenaron a mano hace menos de 2 min. Al retomar pone la cámara arriba y busca vetas de cero.
+  hora, y no revive si lo frenaron a mano hace menos de 2 min. Al retomar busca vetas de cero.
+- **Cámara:** cada vez que se prende Minar (a mano, desde el celular o al retomar) la aleja (F 3 s) y la sube (G 2 s). Las dos
+  tienen tope: si ya estaba así, no cambia nada (Mateo, 24/12).
 - **Agotada, cualquier tipo** (Mateo, 12/12): «Nada para extraer» sale cuando la veta se desvanece. Se marca agotada, no se
   vuelve a elegir y se sigue con la próxima, sin espera.
 - **Un minuto picando sin «satisfactoria», «falló» ni puntos** (Mateo, 12/12): primero se busca la causa. Volver a picar no

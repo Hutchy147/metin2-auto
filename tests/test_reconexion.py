@@ -94,7 +94,7 @@ def _corre(b, canal=5, frena_en=None):
 def test_entra_al_mismo_canal_y_sigue_minando(monkeypatch):
     j = Juego()
     b = _bot(monkeypatch, j)
-    assert _corre(b) == [5] and j.canales == [5] and b.prendidos == ["minar"] and b._camara_arriba
+    assert _corre(b) == [5] and j.canales == [5] and b.prendidos == ["minar"]
     assert "Me reconecté (CH5)" in b.vigia.avisos[-1]
 
 

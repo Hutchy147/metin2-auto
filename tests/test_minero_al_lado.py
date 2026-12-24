@@ -248,7 +248,7 @@ def test_despues_de_morir_al_lado_de_una_veta_no_retoma(bot):
 
 
 @pytest.mark.parametrize("bot", [False], indirect=True)
-def test_despues_de_morir_retoma_la_mineria_con_la_camara_de_arriba(bot, monkeypatch):
+def test_siempre_que_se_prende_minar_acomoda_la_camara(bot, monkeypatch):
     from auto_m2 import automatizador as auto
     monkeypatch.setattr(posicion, "leer_posicion", lambda f: (161, 849))
     bot._send_keys, teclas = True, []
@@ -256,13 +256,22 @@ def test_despues_de_morir_retoma_la_mineria_con_la_camara_de_arriba(bot, monkeyp
     monkeypatch.setattr(auto, "key_up", lambda k: teclas.append(k + "^"))
     assert bot.reanudar("minar") is True and bot.active == "Minar"
     eventos = lambda: "".join(p.read_text(encoding="utf-8") for p in bot.carpeta.rglob("eventos.csv"))
-    _esperar(lambda: "punto_medio" in eventos())
-    assert [k for k in teclas if k[0] in "fg"] == ["f", "f^", "g", "g^"]
+    camara = lambda: [k for k in teclas if k[0] in "fg"]
+    _esperar(lambda: "punto_medio" in eventos())           # al retomar después de morir
+    assert camara() == ["f", "f^", "g", "g^"]
     bot.stop()
     teclas.clear()
-    bot.toggle("minar")                                    # prendido a mano no toca la cámara
-    threading.Event().wait(0.5)
-    assert "f" not in teclas and "g" not in teclas
+    bot.toggle("minar")                                    # y prendido a mano o desde el celular (Mateo, 24/12)
+    _esperar(lambda: "g^" in teclas)
+    assert camara() == ["f", "f^", "g", "g^"]
+    bot.stop()
+    teclas.clear()
+    bot.toggle("minar")
+    _esperar(lambda: "f" in teclas)
+    bot.stop()                                             # frenado a la mitad: suelta la tecla y no sigue con la otra
+    _esperar(lambda: "f^" in teclas)
+    threading.Event().wait(0.3)
+    assert "g" not in teclas
 
 
 # -- paso 5: ¿está picando? -----------------------------------------------------------------------

@@ -595,9 +595,8 @@ class Bot:
                     finally:
                         key_up(k)
 
-        if self._camara_arriba:
-            self._camara_arriba = False
-            camara_arriba()
+        log.info("Minar: acomodo la cámara (lejos y desde arriba)")
+        camara_arriba()                                    # siempre al prender, también a mano o desde el celular (Mateo, 24/12)
         al_lado, caminante = bool(cfg.get("al_lado", False)), None      # true: ya estás parado junto a la veta, pica esa y termina
         if not al_lado:
             from core.caminante import Caminante
@@ -790,7 +789,6 @@ class Bot:
         if not entro:
             self.vigia.avisar("reconexion", f"🔌 No pude reconectar: {motivo}", cooldown=0, grave=True)
             return
-        self._camara_arriba = True                         # al volver a entrar la cámara es la del juego
         self.toggle(modo_id)
         self.vigia.avisar("reconexion", f"🔌 Me reconecté ({entro}) y sigo con {MODES[modo_id].name}.", cooldown=0)
 
@@ -984,7 +982,6 @@ class Bot:
         with self._lock:
             self._tap(key, 0.08)
 
-    _camara_arriba = False
     FRENO_RESPETA_S = 120.0     # un freno manual reciente gana sobre el revivir (que tarda ~15 s en volver)
 
     def frenado_hace_poco(self) -> bool:
@@ -1002,7 +999,6 @@ class Bot:
             if load_config().get("mineria", {}).get("al_lado", False):
                 log.info("Revivido, pero con `al_lado` Minar no camina: no retomo el modo.")
                 return False
-            self._camara_arriba = True                     # por si al revivir la cámara vuelve a la del juego
         if not self.active:
             self.toggle(mode_id)
         return True
