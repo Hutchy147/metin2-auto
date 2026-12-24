@@ -4,7 +4,7 @@ from core import puzzle_pesca as P
 def test_piezas_del_evento():
     tamanos = {n: len(c) for n, c in P.PIEZAS.items()}
     assert tamanos == {"naranja": 1, "azul": 3, "verde": 3, "amarillo": 3, "celeste": 4, "rojo": 4, "lujo": 6}
-    assert len(P.LUGARES["naranja"]) == 24 and len(P.LUGARES["lujo"]) == 5 * 2     # 2 de ancho por 3 de alto en 6×4
+    assert len(P.LUGARES["naranja"]) == 24 and len(P.LUGARES["lujo"]) == 4 * 3     # 3 de ancho por 2 de alto en 6×4
 
 
 def test_si_no_entra_se_descarta():

@@ -1,8 +1,8 @@
 """Rompecabezas de pez (evento de pesca): dónde poner cada pieza para llenar el tablero con pocos intentos.
 
 Lo que se sabe del evento (videos de `tools/videos_youtube.py`, 17/12): tablero de 6 columnas por 4 filas; cada caja da una pieza al
-azar entre seis, que **no se giran**; la caja de lujo da siempre un rectángulo de 2×3. Cada pieza sacada cuenta como intento («Cantidad»),
-se ponga o se descarte con clic derecho. Premio: hasta 10 intentos, cofre grande (3 aperturas); de 11 a 24, mediano (2); 25 o más,
+azar entre seis, que **no se giran**; la caja de lujo da siempre un rectángulo acostado de 3 de ancho × 2 de alto (visto el 24/12).
+Cada pieza sacada cuenta como intento («Cantidad»), se ponga o se descarte con clic derecho. Premio: hasta 10 intentos, cofre grande (3 aperturas); de 11 a 24, mediano (2); 25 o más,
 chico (1).
 
 `sugerir` prueba cada lugar posible para la pieza (y descartarla) y simula partidas al azar desde ahí con una política simple: se queda
@@ -22,7 +22,7 @@ PIEZAS: Dict[str, Tuple[Tuple[int, int], ...]] = {
     "amarillo": ((0, 0), (1, 0), (1, 1)),                  # ┐
     "celeste": ((0, 0), (1, 0), (0, 1), (1, 1)),           # cuadrado 2×2
     "rojo": ((0, 0), (1, 0), (1, 1), (2, 1)),              # Z
-    "lujo": tuple((x, y) for y in range(3) for x in range(2)),   # 2×3, solo de la caja de lujo
+    "lujo": tuple((x, y) for y in range(2) for x in range(3)),   # 3 de ancho × 2 de alto, solo de la caja de lujo (video de Cheffius, 5:14)
 }
 COMUNES = ("naranja", "azul", "verde", "amarillo", "celeste", "rojo")
 
@@ -93,7 +93,13 @@ def _simular(tablero: int, azar: random.Random, tope: int = 60) -> int:
     return intentos
 
 
-def sugerir(tablero: int, pieza: str, partidas: int = 60, semilla: int = 0) -> Dict:
+# Descartar cuesta un intento seguro; lo que ahorra es una estimación con ruido, y como se estima siempre con la misma suerte, un valor
+# bajo por azar hacía descartar todo lo que salía (simulador del 24/12: 39 descartes en 40 cajas). Se descarta solo si poner la pieza
+# es peor por más de este margen, en intentos esperados. Elegido con `tools/simular_evento_pesca.py`.
+MARGEN_DESCARTE = 1.0
+
+
+def sugerir(tablero: int, pieza: str, partidas: int = 60, semilla: int = 0, margen: float = MARGEN_DESCARTE) -> Dict:
     """Qué hacer con la pieza que salió. `tablero`: máscara de celdas llenas (ver `bit`). Devuelve `{"accion": "poner", "columna",
     "fila", "celdas": [[c, f], ...], "faltan": intentos esperados}` o `{"accion": "descartar", ...}` si no entra o conviene más tirarla."""
     if pieza not in PIEZAS:
@@ -101,16 +107,20 @@ def sugerir(tablero: int, pieza: str, partidas: int = 60, semilla: int = 0) -> D
     opciones = [(tablero | m, c, f) for m, c, f in caben(tablero, pieza)]
     if not opciones:
         return {"accion": "descartar", "motivo": "no entra", "faltan": None}
-    candidatos = [(None, None, tablero)] + [(c, f, t) for t, c, f in opciones]
-    mejor, mejor_valor = None, None
-    for c, f, t in candidatos:
+
+    def valor(t: int) -> float:
         azar = random.Random(semilla)                         # la misma suerte para todos: compara lugares, no rachas
-        valor = sum(_simular(t, azar) for _ in range(partidas)) / partidas
-        if mejor_valor is None or valor < mejor_valor - 1e-9:
-            mejor, mejor_valor = (c, f, t), valor
-    c, f, _t = mejor
-    if c is None:
-        return {"accion": "descartar", "motivo": "conviene", "faltan": round(mejor_valor, 1)}
+        return sum(_simular(t, azar) for _ in range(partidas)) / partidas
+
+    mejor, mejor_valor = None, None
+    for t, c, f in opciones:
+        v = valor(t)
+        if mejor_valor is None or v < mejor_valor - 1e-9:
+            mejor, mejor_valor = (c, f), v
+    quieto = valor(tablero)
+    if quieto + margen < mejor_valor:                         # tirarla solo si ponerla es claramente peor (ver MARGEN_DESCARTE)
+        return {"accion": "descartar", "motivo": "conviene", "faltan": round(quieto, 1)}
+    c, f = mejor
     celdas = [[c + x, f + y] for x, y in PIEZAS[pieza]]
     return {"accion": "poner", "columna": c, "fila": f, "celdas": celdas, "faltan": round(mejor_valor, 1)}
 

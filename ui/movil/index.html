@@ -380,19 +380,19 @@ const PIEZAS = {   // celdas [columna, fila] y color; las mismas que core/puzzle
   amarillo: { celdas: [[0,0],[1,0],[1,1]], color: "#f2d024", nombre: "Γ" },
   celeste: { celdas: [[0,0],[1,0],[0,1],[1,1]], color: "#27d3e6", nombre: "2×2" },
   rojo: { celdas: [[0,0],[1,0],[1,1],[2,1]], color: "#e8402c", nombre: "Z" },
-  lujo: { celdas: [[0,0],[1,0],[0,1],[1,1],[0,2],[1,2]], color: "#e040e8", nombre: "lujo 2×3" },
+  lujo: { celdas: [[0,0],[1,0],[2,0],[0,1],[1,1],[2,1]], color: "#e040e8", nombre: "lujo 3×2" },
 };
 const EVENTOS_JUEGO = [{
   id: "pesca", nombre: "🎣 Pesca · Rompecabezas de pez", modo: "pesca",
   nota: "El bot pesca y junta las cajas. El tablero lo armás vos, con el asistente.",
   guia: [
     "Necesitás nivel 30, caña (la de fibra de carbono rinde ~4 veces más) y cebo. El libro de pesca ayuda.",
-    "Pescando salen cajas «Rompecabezas de pez» (dan piezas chicas) y, pocas veces, la «de lujo» (una pieza grande de 2×3).",
+    "Pescando salen cajas «Rompecabezas de pez» (dan piezas chicas) y, pocas veces, la «de lujo» (una pieza grande, acostada, de 3 de ancho × 2 de alto).",
     "El evento se abre con la E del minimapa o con Ctrl+E → «Rompecabezas de pez».",
     "Tablero de 6×4. Tocás la caja y sale una pieza al azar entre 6: 1×1, barra de 3, L, Γ, 2×2 y Z. No se giran.",
     "Si la pieza no te sirve, clic derecho la descarta. Pongas o descartes, suma un intento («Cantidad»).",
     "Al llenarlo: con 10 intentos o menos, cofre grande (3 aperturas); de 11 a 24, mediano (2); 25 o más, chico (1). Todas las aperturas dan lo mismo.",
-    "Consejos de los videos: empezar por las esquinas, no dejar huecos con formas que no existen y guardar la de lujo para un hueco de 2×3.",
+    "Consejos de los videos: empezar por las esquinas, no dejar huecos con formas que no existen y guardar la de lujo para un hueco de 3×2 (acostado).",
   ],
   videos: {
     "Español": [["Guía completa (Cheffius)", "ys9wVzHXm38"], ["Tips del rompecabezas (xLEOGAMERx)", "M5JaZ_16qWM"],
