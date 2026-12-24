@@ -23,3 +23,4 @@ qué quedó sin comprobar y qué hay que decidir.
 | [trabado-contra-otro.md](trabado-contra-otro.md) | Corría contra otro jugador sin llegar a la veta | Con cuadros reales y simulado; falta en el juego |
 | [cierre-paso-06.md](cierre-paso-06.md) | Análisis de los registros del 12/12, últimos cambios y pendientes | **Empezar por acá al retomar** |
 | [pendientes-finales.md](pendientes-finales.md) | Para el final: limpiar historial y chiste del README | Esperando al final |
+| [autocaza-pendientes.md](autocaza-pendientes.md) | Autocaza: no se reconecta y área donde quedarse | Por revisar (Mateo, 24/12) |
