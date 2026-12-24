@@ -23,6 +23,7 @@ PAGINA_DX = {"anterior": 417, "siguiente": 472}      # las flechas, desde el «1
 PLANTILLA_CERRAR = Path(__file__).resolve().parent.parent / "core_templates" / "launcher" / "cerrar_publicidad.png"
 UMBRAL_CERRAR = 0.85           # la X de la publicidad da 0,97-1,00; lo más parecido del resto del launcher, 0,69
 CIERRES_MAX = 4                # si con estos clics seguidos en la X la publicidad sigue ahí, frena
+MENU_Y = 55                    # «Home» y «Library» están en la barra de arriba, hasta esta altura
 FILA_DY = 10                   # misma fila: el nombre y su «Running» están a esta distancia en y, como mucho
 
 
@@ -83,9 +84,10 @@ class Lanzador:
                 return None, ls
             self.dormir(1.5)
 
-    def tocar(self, linea: ocr.Linea, que: Callable[[List[ocr.Linea]], object]):
-        """Clic en `linea` y espera a que aparezca `que`. Si en el medio salió una publicidad, el clic pudo no llegar: lo repite."""
-        self.clic(*linea.centro)
+    def tocar(self, ls: List[ocr.Linea], donde: Callable[[List[ocr.Linea]], Optional[ocr.Linea]],
+              que: Callable[[List[ocr.Linea]], object]):
+        """Clic en `donde` y espera a que aparezca `que`. Si en el medio salió una publicidad, el clic pudo no llegar: lo repite."""
+        self.clic(*donde(ls).centro)
         fin = self.reloj() + self.espera
         while True:
             cerradas = self.cerradas
@@ -93,7 +95,7 @@ class Lanzador:
             if r or self.reloj() >= fin:
                 return r, ls
             if self.cerradas != cerradas:
-                otra = ocr.buscar(ls, linea.texto, exacto=True)
+                otra = donde(ls)
                 if otra:
                     self.clic(*otra.centro)
             self.dormir(1.5)
@@ -109,19 +111,18 @@ class Lanzador:
         ls = self.ver()
         if self.en_cuentas(ls):
             return ls
-        if not ocr.buscar(ls, "Settings", exacto=True):        # todavía no está en la página de Metin2
+        if not boton_settings(ls):        # todavía no está en la página de Metin2
             # recién abierto, la ventana aparece antes que el menú: se espera (24/12, frenó a los segundos de abrirlo)
-            lib, ls = self.esperar(lambda l: ocr.buscar(l, "Library", exacto=True) or ocr.buscar(l, "Libra", exacto=True))
+            lib, ls = self.esperar(boton_library)
             if not lib:
                 raise Problema("no encuentro «Library» en el launcher")
-            m, ls = self.tocar(lib, lambda l: ocr.buscar(l, "Metin2", exacto=True))
+            m, ls = self.tocar(ls, boton_library, boton_metin2)
             if not m:
                 raise Problema("el launcher no mostró Metin2 en «Library» (a veces tarda: probá de nuevo)")
-            s, ls = self.tocar(m, lambda l: ocr.buscar(l, "Settings", exacto=True))
+            s, ls = self.tocar(ls, boton_metin2, boton_settings)
             if not s:
                 raise Problema("no aparece «Settings» en la página de Metin2")
-        s = ocr.buscar(ls, "Settings", exacto=True)
-        ok, ls = self.tocar(s, self.en_cuentas)
+        ok, ls = self.tocar(ls, boton_settings, self.en_cuentas)
         if not ok:
             raise Problema("no se abrió la lista de cuentas (Settings → Game account)")
         return ls
@@ -170,6 +171,25 @@ class Lanzador:
         if not ok:
             log.info("Launcher: «%s» todavía no dice Running; espero la ventana igual", nombre)
         return "lanzada"
+
+
+def boton_library(ls: List[ocr.Linea]) -> Optional[ocr.Linea]:
+    """«Library», en el menú de arriba, aunque el OCR la lea junto con «Home»."""
+    return next((p for t in ("Library", "Libra") for p in ocr.buscar_palabra(ls, t) if p.y < MENU_Y), None)
+
+
+def boton_metin2(ls: List[ocr.Linea]) -> Optional[ocr.Linea]:
+    return ocr.buscar(ls, "Metin2", exacto=True)
+
+
+def boton_settings(ls: List[ocr.Linea]) -> Optional[ocr.Linea]:
+    """El botón «Settings» de la página de Metin2. El OCR a veces lo junta con el de al lado («• hutchy Settings», 24/12): ahí se
+    toma la palabra, pero solo si está en la fila de botones (con «Support», «Shop» o «Forum»), no en una noticia."""
+    s = ocr.buscar(ls, "Settings", exacto=True)
+    if s:
+        return s
+    fila = [p for t in ("Support", "Shop", "Forum") for p in ocr.buscar_palabra(ls, t)]
+    return next((p for p in ocr.buscar_palabra(ls, "Settings") if any(abs(p.centro[1] - o.centro[1]) <= FILA_DY for o in fila)), None)
 
 
 def pagina(ls: List[ocr.Linea]) -> Optional[Tuple[int, int]]:

@@ -9,7 +9,7 @@ import os
 import subprocess
 import tempfile
 from dataclasses import dataclass
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 import numpy as np
 
@@ -39,10 +39,11 @@ $lineas = @(foreach ($l in $r.Lines) {
     $y0 = ($ws | ForEach-Object { $_.BoundingRect.Y } | Measure-Object -Minimum).Minimum
     $x1 = ($ws | ForEach-Object { $_.BoundingRect.X + $_.BoundingRect.Width } | Measure-Object -Maximum).Maximum
     $y1 = ($ws | ForEach-Object { $_.BoundingRect.Y + $_.BoundingRect.Height } | Measure-Object -Maximum).Maximum
-    [pscustomobject]@{ t = $l.Text; x = $x0; y = $y0; w = $x1 - $x0; h = $y1 - $y0 }
+    $ps = @($ws | ForEach-Object { $b = $_.BoundingRect; [pscustomobject]@{ t = $_.Text; x = $b.X; y = $b.Y; w = $b.Width; h = $b.Height } })
+    [pscustomobject]@{ t = $l.Text; x = $x0; y = $y0; w = $x1 - $x0; h = $y1 - $y0; p = $ps }
 })
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-ConvertTo-Json -InputObject $lineas -Compress
+ConvertTo-Json -InputObject $lineas -Compress -Depth 5
 """
 
 
@@ -53,6 +54,7 @@ class Linea:
     y: int
     w: int
     h: int
+    palabras: Tuple["Linea", ...] = ()       # cada palabra con su lugar: el OCR a veces junta dos botones vecinos en una línea
 
     @property
     def centro(self):
@@ -86,8 +88,11 @@ def leer(imagen: np.ndarray, escala: float = 2.0, idioma: str = "es-ES", timeout
         datos = json.loads(salida)
         if isinstance(datos, dict):
             datos = [datos]
-        return [Linea(str(d["t"]), int(d["x"] / escala), int(d["y"] / escala), int(d["w"] / escala), int(d["h"] / escala))
-                for d in datos or [] if d and d.get("t")]
+
+        def linea(d, palabras=()) -> Linea:
+            return Linea(str(d["t"]), int(d["x"] / escala), int(d["y"] / escala), int(d["w"] / escala), int(d["h"] / escala), palabras)
+
+        return [linea(d, tuple(linea(p) for p in d.get("p") or [])) for d in datos or [] if d and d.get("t")]
     except (OSError, ValueError, subprocess.TimeoutExpired) as e:
         log.warning("OCR: no anduvo: %s", e)
         return []
@@ -103,6 +108,12 @@ def normal(texto: str) -> str:
     """Para comparar nombres: sin espacios ni mayúsculas, y con las confusiones típicas del OCR (0/o, 1/l/I)."""
     t = "".join(texto.lower().split())
     return t.translate(str.maketrans({"0": "o", "1": "l", "i": "l", "|": "l"}))
+
+
+def buscar_palabra(lineas: List[Linea], texto: str) -> List[Linea]:
+    """Todas las palabras que son exactamente ese texto, aunque la línea tenga otras al lado."""
+    q = normal(texto)
+    return [p for l in lineas for p in (l.palabras or (l,)) if normal(p.texto) == q]
 
 
 def buscar(lineas: List[Linea], texto: str, exacto: bool = False) -> Optional[Linea]:

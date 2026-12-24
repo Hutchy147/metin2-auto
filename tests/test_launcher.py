@@ -116,6 +116,37 @@ def test_si_library_no_carga_frena_sin_tocar_nada_mas():
     assert len(f.clics) == 1                                            # solo el clic en Library
 
 
+def junta(*palabras):
+    """Una línea del OCR con varias palabras."""
+    x, y = palabras[0].x, palabras[0].y
+    return Linea(" ".join(p.texto for p in palabras), x, y, palabras[-1].x + palabras[-1].w - x, palabras[0].h, tuple(palabras))
+
+
+def test_si_el_ocr_junta_los_botones_toca_la_palabra_y_no_el_medio_de_la_linea(monkeypatch):
+    """24/12: leyó «• hutchy Settings» en una sola línea y el bot frenó con el botón a la vista."""
+    home, library, hutchy, settings = METIN2[0], METIN2[1], Linea("hutchy", 330, 184, 45, 14), Linea("Settings", 437, 184, 53, 15)
+    resto = [Linea("Metin2", 73, 76, 42, 11), Linea("Support", 551, 185, 53, 13)]
+    assert L.boton_settings([junta(hutchy, settings)] + resto) == settings
+    assert L.boton_library([junta(home, library)]) == library
+    noticia = junta(Linea("New", 299, 490, 30, 14), Linea("settings", 335, 490, 50, 14))
+    assert L.boton_settings([noticia] + resto) is None                    # la palabra en una noticia no es el botón
+    monkeypatch.setattr(sys.modules[__name__], "METIN2", [junta(home, library), junta(hutchy, settings)] + resto)
+    f = LauncherFalso("metin2")
+    clic = f.clic
+    f.clic = lambda x, y: setattr(f, "pantalla", "cuentas1") if (x, y) == settings.centro else clic(x, y)
+    assert lanzador(f).abrir("hutchyDos") == "lanzada" and f.jugadas == ["hutchyDos"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="el OCR es el de Windows")
+def test_el_ocr_da_el_lugar_de_cada_palabra():
+    import cv2
+    import numpy as np
+    im = np.zeros((80, 400, 3), np.uint8)
+    cv2.putText(im, "Forum Settings", (20, 45), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 1, cv2.LINE_AA)
+    (s,), (f,) = (ocr.buscar_palabra(ocr.leer(im), t) for t in ("Settings", "Forum"))
+    assert f.x < 30 and f.x + f.w < s.x and s.w < 120
+
+
 class ConPublicidad(LauncherFalso):
     """Con la publicidad encima: tapa «Settings» y se come los clics, menos el de su X. `sale_tras`: con cuántos clics aparece."""
     X = (776, 89)
