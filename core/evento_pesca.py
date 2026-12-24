@@ -40,6 +40,7 @@ class Evento:
 
     def __post_init__(self):
         self._azar = random.Random(self.semilla)
+        self._rerolls = 0                                     # descartes del tablero en curso
 
     def abrir(self, caja: str) -> str:
         if self.en_mano is not None:
@@ -78,9 +79,9 @@ class Evento:
         self.en_mano = None
         if self.tablero != P.LLENO:
             return None
-        cofre = {"intentos": self.cantidad, "cofre": tipo_cofre(self.cantidad)}
+        cofre = {"intentos": self.cantidad, "rerolls": self._rerolls, "cofre": tipo_cofre(self.cantidad)}
         self.cofres.append(cofre)
-        self.tablero, self.cantidad = 0, 0
+        self.tablero, self.cantidad, self._rerolls = 0, 0, 0
         return cofre
 
     def descartar(self) -> None:
@@ -88,36 +89,28 @@ class Evento:
             raise JugadaInvalida("no hay pieza en la mano")
         self.en_mano = None
         self.descartes += 1
+        self._rerolls += 1
 
 
-@dataclass
 class Jugador:
-    """La lógica del bot. `partidas`: simulaciones por lugar en `sugerir` (más es mejor y más lento)."""
-    partidas: int = 60
-    semilla: int = 0
-    margen: float = P.MARGEN_DESCARTE
+    """La lógica del bot: qué caja abrir y qué hacer con la pieza (la tabla exacta de `core.puzzle_pesca`)."""
 
     def caja(self, tablero: int, cantidad: int, comunes: int, lujo: int) -> Optional[str]:
         """Qué caja abrir, o None si no quedan. La de lujo sale poco: se usa cuando cierra el tablero, cuando con ella el cofre sube
         de tamaño (según los intentos esperados) o cuando ya no quedan comunes; si no, se guarda."""
         if comunes <= 0:
             return "lujo" if lujo > 0 else None
-        if lujo <= 0 or not P.caben(tablero, "lujo"):
+        lugares = P.caben(tablero, "lujo")
+        if lujo <= 0 or not lugares:
             return "comun"
-        sin = cantidad + self._esperados(tablero)
-        con = cantidad + 1 + min(self._esperados(tablero | m) for m, _, _ in P.caben(tablero, "lujo"))
+        sin = cantidad + P.esperados(tablero)
+        con = cantidad + 1 + min(P.esperados(tablero | m) for m, _, _ in lugares)
         if con <= cantidad + 1 or APERTURAS[tipo_cofre(round(con))] > APERTURAS[tipo_cofre(round(sin))]:
             return "lujo"
         return "comun"
 
     def pieza(self, tablero: int, pieza: str) -> Dict:
-        return P.sugerir(tablero, pieza, partidas=self.partidas, semilla=self.semilla, margen=self.margen)
-
-    def _esperados(self, tablero: int) -> float:
-        if tablero == P.LLENO:
-            return 0.0
-        azar = random.Random(self.semilla)
-        return sum(P._simular(tablero, azar) for _ in range(self.partidas)) / self.partidas
+        return P.sugerir(tablero, pieza)
 
 
 def jugar(evento: Evento, jugador: Jugador, registro: Optional[List[Dict]] = None) -> Dict:
@@ -145,30 +138,36 @@ def resumen(evento: Evento) -> Dict:
         "cofres": tipos,
         "aperturas": sum(APERTURAS[c["cofre"]] for c in evento.cofres),
         "intentos": [c["intentos"] for c in evento.cofres],
+        "rerolls": [c["rerolls"] for c in evento.cofres],
         "descartes": evento.descartes,
         "salidas": dict(evento.salidas),
         "sin_terminar": {"celdas": bin(evento.tablero).count("1"), "intentos": evento.cantidad},
     }
 
 
-def jugar_tableros(n: int, semilla: int = 0, partidas: int = 60, pesos: Optional[Dict[str, float]] = None,
-                   margen: float = P.MARGEN_DESCARTE) -> List[int]:
-    """Intentos de `n` tableros sueltos, cada uno con cajas de sobra (para medir la lógica sin el corte de las cajas)."""
-    intentos = []
+def jugar_tableros(n: int, semilla: int = 0, pesos: Optional[Dict[str, float]] = None) -> List[Dict]:
+    """`n` tableros sueltos, cada uno con cajas de sobra (mide la lógica sin el corte de las cajas): intentos y rerolls de cada uno."""
+    salida = []
     for i in range(n):
         ev = Evento(comunes=10 ** 6, semilla=semilla + i, pesos=pesos)
-        jugador = Jugador(partidas=partidas, semilla=semilla + i, margen=margen)
+        jugador = Jugador()
         while not ev.cofres:
             pieza = ev.abrir("comun")
             d = jugador.pieza(ev.tablero, pieza)
             ev.poner(d["columna"], d["fila"]) if d["accion"] == "poner" else ev.descartar()
-        intentos.append(ev.cofres[0]["intentos"])
-    return intentos
+        salida.append({"intentos": ev.cofres[0]["intentos"], "rerolls": ev.descartes})
+    return salida
 
 
-def contar(valores: Sequence[int]) -> Dict:
-    v = sorted(valores)
-    if not v:
+def contar(tableros: Sequence[Dict]) -> Dict:
+    """Resumen de tableros `{"intentos", "rerolls"}`: lo principal son los rerolls (fichas descartadas) y el cofre que sale."""
+    if not tableros:
         return {}
-    return {"n": len(v), "promedio": round(sum(v) / len(v), 2), "min": v[0], "mediana": v[len(v) // 2], "max": v[-1],
-            "grande": sum(1 for x in v if x <= 10), "mediano": sum(1 for x in v if 10 < x <= 24), "chico": sum(1 for x in v if x > 24)}
+    def med(clave):
+        v = sorted(t[clave] for t in tableros)
+        return {"promedio": round(sum(v) / len(v), 2), "mediana": v[len(v) // 2], "max": v[-1]}
+    n = len(tableros)
+    cofres = {c: sum(1 for t in tableros if tipo_cofre(t["intentos"]) == c) for c in APERTURAS}
+    return {"tableros": n, "rerolls": med("rerolls"), "intentos": med("intentos"),
+            "sin_rerolls": sum(1 for t in tableros if t["rerolls"] == 0),
+            "cofres": cofres, "aperturas_por_tablero": round(sum(APERTURAS[c] * k for c, k in cofres.items()) / n, 2)}
