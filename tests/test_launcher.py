@@ -13,7 +13,7 @@ CAPTURA_LAUNCHER = os.path.join(os.path.dirname(__file__), "fixtures", "launcher
 
 METIN2 = [Linea("Home", 153, 25, 40, 14), Linea("Library", 221, 23, 50, 16), Linea("Metin2", 73, 76, 45, 14),
           Linea("AION", 72, 224, 34, 14), Linea("Play", 355, 96, 30, 14), Linea("tienda123 v", 749, 24, 80, 14),
-          Linea("• hutchy", 230, 184, 60, 14), Linea("Settings", 315, 184, 55, 14), Linea("Support", 552, 185, 52, 14)]
+          Linea("• hutchy", 315, 184, 65, 14), Linea("Settings", 438, 184, 53, 14), Linea("Support", 552, 185, 52, 14)]
 HOME = [Linea("Home", 153, 25, 40, 14), Linea("Library", 221, 23, 50, 16), Linea("CURRENT EVENTS", 282, 242, 120, 14)]
 LIBRERIA = [Linea("Home", 153, 25, 40, 14), Linea("Library", 221, 23, 50, 16), Linea("Metin2", 73, 76, 45, 14),
             Linea("OGame", 73, 101, 45, 14)]
@@ -63,8 +63,10 @@ class LauncherFalso:
             self.pantalla = "libreria"
         elif cerca and cerca.texto == "Metin2":
             self.pantalla = "metin2"
-        elif cerca and cerca.texto == "Settings":
+        elif cerca and "hutchy" in cerca.texto:              # el botón de la cuenta elegida abre la lista
             self.pantalla = "cuentas1"
+        elif cerca and cerca.texto == "Settings":
+            raise AssertionError("tocó «Settings»: en el video no se toca")
 
 
 def lanzador(falso):
@@ -122,7 +124,25 @@ def junta(*palabras):
     return Linea(" ".join(p.texto for p in palabras), x, y, palabras[-1].x + palabras[-1].w - x, palabras[0].h, tuple(palabras))
 
 
-def test_si_el_ocr_junta_los_botones_toca_la_palabra_y_no_el_medio_de_la_linea(monkeypatch):
+@pytest.mark.parametrize("leido", [
+    [junta(Linea("•", 315, 184, 7, 14), Linea("hutchy", 336, 184, 44, 14), Linea("Settings", 437, 184, 53, 15))],     # todo junto
+    [junta(Linea("•", 314, 184, 8, 14), Linea("hutchy", 336, 184, 44, 14)), Linea("Settings", 438, 186, 52, 13)],
+    [Linea("Settings", 438, 186, 52, 13), Linea("utchy", 345, 185, 35, 14)],                                         # el mouse encima
+    [junta(Linea("•", 314, 184, 8, 14), Linea("minero01", 336, 184, 60, 14)), Linea("Settings", 455, 186, 52, 13)],  # otra cuenta
+    [junta(Linea("O", 412, 184, 14, 14), Linea("Settings", 438, 184, 52, 14))],                                      # solo el engranaje
+])
+def test_el_boton_de_la_cuenta_es_el_de_la_personita(leido):
+    """Lo que leyó el OCR en el video y en vivo (24/12). El botón va de x=298 a 394; «4Story» es de la lista de juegos."""
+    ls = [Linea("4Story", 73, 175, 39, 13), Linea("Support", 551, 185, 53, 13)] + leido
+    x, y = L.boton_cuenta(ls).centro
+    assert 300 <= x <= 390 and 180 <= y <= 205
+
+
+def test_sin_la_fila_de_botones_no_hay_boton_de_la_cuenta():
+    assert L.boton_cuenta(HOME) is None and L.boton_cuenta(LIBRERIA) is None
+
+
+def test_si_el_ocr_junta_los_botones_los_separa_igual(monkeypatch):
     """24/12: leyó «• hutchy Settings» en una sola línea y el bot frenó con el botón a la vista."""
     home, library, hutchy, settings = METIN2[0], METIN2[1], Linea("hutchy", 330, 184, 45, 14), Linea("Settings", 437, 184, 53, 15)
     resto = [Linea("Metin2", 73, 76, 42, 11), Linea("Support", 551, 185, 53, 13)]
@@ -133,7 +153,7 @@ def test_si_el_ocr_junta_los_botones_toca_la_palabra_y_no_el_medio_de_la_linea(m
     monkeypatch.setattr(sys.modules[__name__], "METIN2", [junta(home, library), junta(hutchy, settings)] + resto)
     f = LauncherFalso("metin2")
     clic = f.clic
-    f.clic = lambda x, y: setattr(f, "pantalla", "cuentas1") if (x, y) == settings.centro else clic(x, y)
+    f.clic = lambda x, y: setattr(f, "pantalla", "cuentas1") if (x, y) == hutchy.centro else clic(x, y)
     assert lanzador(f).abrir("hutchyDos") == "lanzada" and f.jugadas == ["hutchyDos"]
 
 
@@ -182,7 +202,7 @@ def test_cierra_la_publicidad_y_sigue(pantalla):
     assert f.cierres == 1 and f.jugadas == ["hutchyDos"]
 
 
-@pytest.mark.parametrize("clic", [1, 2, 3])                              # el de Library, el de Metin2 o el de Settings
+@pytest.mark.parametrize("clic", [1, 2, 3])                              # el de Library, el de Metin2 o el de la cuenta
 def test_si_la_publicidad_sale_en_el_medio_repite_el_clic_que_se_perdio(clic):
     f = ConPublicidad("home", sale_tras=clic)
     assert lanzador(f).abrir("hutchyDos") == "lanzada"

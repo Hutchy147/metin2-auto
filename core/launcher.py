@@ -1,6 +1,7 @@
 """Abrir una cuenta del juego desde el Gameforge Client (Mateo, 23/12, video del launcher):
 
-    Library → Metin2 → «Settings» → «Game account»: la lista de cuentas (4 por página, «1 / 2»), cada una con su botón de jugar
+    Library → Metin2 → el botón chico con la personita y el nombre de la cuenta elegida (a la izquierda de «Settings», que no se
+    toca) → la lista de cuentas (4 por página, «1 / 2»), cada una con su botón de jugar
     a la izquierda del nombre y «Running» a la derecha si ya está abierta.
 
 El launcher es un navegador por dentro y Windows no deja leer sus botones: se lee la imagen con el OCR de Windows (core/ocr.py) y se
@@ -23,6 +24,9 @@ PAGINA_DX = {"anterior": 417, "siguiente": 472}      # las flechas, desde el «1
 PLANTILLA_CERRAR = Path(__file__).resolve().parent.parent / "core_templates" / "launcher" / "cerrar_publicidad.png"
 UMBRAL_CERRAR = 0.85           # la X de la publicidad da 0,97-1,00; lo más parecido del resto del launcher, 0,69
 CIERRES_MAX = 4                # si con estos clics seguidos en la X la publicidad sigue ahí, frena
+LATERAL_X = 262                # a la izquierda de esto está la lista de juegos, no la página
+PERSONITA_X = 318              # el dibujo del botón de la cuenta: siempre en el mismo lugar, diga el nombre que diga
+ENGRANAJE_DX = 30              # lo que está a menos de esto de «Settings» es su engranaje, no el botón de la cuenta
 MENU_Y = 55                    # «Home» y «Library» están en la barra de arriba, hasta esta altura
 FILA_DY = 10                   # misma fila: el nombre y su «Running» están a esta distancia en y, como mucho
 
@@ -102,7 +106,7 @@ class Lanzador:
 
     @staticmethod
     def en_cuentas(ls: List[ocr.Linea]) -> bool:
-        """¿Está abierta la lista de cuentas (Settings → Game account)?"""
+        """¿Está abierta la lista de cuentas?"""
         return bool(ocr.buscar(ls, "Game account name") and pagina(ls))
 
     # -- llegar a la lista -----------------------------------------------------
@@ -111,7 +115,7 @@ class Lanzador:
         ls = self.ver()
         if self.en_cuentas(ls):
             return ls
-        if not boton_settings(ls):        # todavía no está en la página de Metin2
+        if not boton_cuenta(ls):        # todavía no está en la página de Metin2
             # recién abierto, la ventana aparece antes que el menú: se espera (24/12, frenó a los segundos de abrirlo)
             lib, ls = self.esperar(boton_library)
             if not lib:
@@ -119,12 +123,12 @@ class Lanzador:
             m, ls = self.tocar(ls, boton_library, boton_metin2)
             if not m:
                 raise Problema("el launcher no mostró Metin2 en «Library» (a veces tarda: probá de nuevo)")
-            s, ls = self.tocar(ls, boton_metin2, boton_settings)
+            s, ls = self.tocar(ls, boton_metin2, boton_cuenta)
             if not s:
-                raise Problema("no aparece «Settings» en la página de Metin2")
-        ok, ls = self.tocar(ls, boton_settings, self.en_cuentas)
+                raise Problema("no aparece el botón de la cuenta en la página de Metin2")
+        ok, ls = self.tocar(ls, boton_cuenta, self.en_cuentas)
         if not ok:
-            raise Problema("no se abrió la lista de cuentas (Settings → Game account)")
+            raise Problema("toqué el botón de la cuenta y no se abrió la lista")
         return ls
 
     # -- la cuenta -----------------------------------------------------------
@@ -183,13 +187,25 @@ def boton_metin2(ls: List[ocr.Linea]) -> Optional[ocr.Linea]:
 
 
 def boton_settings(ls: List[ocr.Linea]) -> Optional[ocr.Linea]:
-    """El botón «Settings» de la página de Metin2. El OCR a veces lo junta con el de al lado («• hutchy Settings», 24/12): ahí se
+    """El botón «Settings» de la página de Metin2: no se toca, sirve para ubicar el de la cuenta. El OCR a veces lo junta con el de al lado («• hutchy Settings», 24/12): ahí se
     toma la palabra, pero solo si está en la fila de botones (con «Support», «Shop» o «Forum»), no en una noticia."""
     s = ocr.buscar(ls, "Settings", exacto=True)
     if s:
         return s
     fila = [p for t in ("Support", "Shop", "Forum") for p in ocr.buscar_palabra(ls, t)]
     return next((p for p in ocr.buscar_palabra(ls, "Settings") if any(abs(p.centro[1] - o.centro[1]) <= FILA_DY for o in fila)), None)
+
+
+def boton_cuenta(ls: List[ocr.Linea]) -> Optional[ocr.Linea]:
+    """El botón chico de la personita con el nombre de la cuenta elegida, el primero de la fila: abre la lista con todas (es el que
+    toca Mateo en el video). El nombre cambia, así que se ubica por «Settings», que está a su derecha: lo que más a la izquierda
+    se lea en esa fila, o la personita si no se leyó nada."""
+    s = boton_settings(ls)
+    if not s:
+        return None
+    fila = [p for l in ls for p in (l.palabras or (l,))
+            if p.x >= LATERAL_X and p.x + p.w < s.x - ENGRANAJE_DX and abs(p.centro[1] - s.centro[1]) <= FILA_DY]
+    return min(fila, key=lambda p: p.x) if fila else ocr.Linea("", PERSONITA_X - 4, s.y, 8, s.h)
 
 
 def pagina(ls: List[ocr.Linea]) -> Optional[Tuple[int, int]]:

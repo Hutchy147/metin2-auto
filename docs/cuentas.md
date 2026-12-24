@@ -15,7 +15,8 @@ En el panel del celular, la tarjeta **🎮 Cuentas** lista todas las cuentas del
 
 Todos están en `auto_m2/automatizador.py` (`_abrir_cuenta`) y `core/launcher.py`.
 
-1. **Launcher:** si está cerrado, lo abre con `gfclient:///`. Lo trae al frente y va a Library → Metin2 → «Settings» → «Game account».
+1. **Launcher:** si está cerrado, lo abre con `gfclient:///`. Lo trae al frente y va a Library → Metin2 → el botón chico con la
+   personita y el nombre de la cuenta elegida, que abre la lista con todas. Está a la izquierda de «Settings», que no se toca.
    - El launcher es un navegador por dentro y Windows no deja leer sus botones. Por eso se lee la imagen con el OCR que trae Windows (`core/ocr.py`), sin instalar nada.
    - Al abrirse suele mostrar una publicidad encima. El bot la reconoce por su X redonda (`core_templates/launcher/cerrar_publicidad.png`),
      la cierra y sigue. Si no aparece, sigue igual; si aparece en el medio, la cierra y repite el clic. Si no se cierra, frena y avisa.
