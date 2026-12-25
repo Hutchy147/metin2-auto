@@ -52,3 +52,12 @@ vetas/chat_jugadores.csv
 # Capturas con nombres de cuenta: solo locales (el repo es público)
 tests/fixtures/launcher_cuentas_p2.png
 vetas/puzzle_pesca/
+
+# Generados que faltaban (25/12): quedan en disco, no en git
+automatizador.*.log
+control/*/
+pesca/sesiones/
+scratchpad_capturas/
+vetas/evidencia_videos/
+# Restos del sistema anterior (`sondeo`, `turno`, `tablero`): no los usa el código actual
+mapas/sondeo/

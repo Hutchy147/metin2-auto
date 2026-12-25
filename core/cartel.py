@@ -156,11 +156,3 @@ def leer_cartel(img: np.ndarray, punto: Tuple[float, float]) -> Optional[dict]:
     return {"nombre": _buscar(banda, fin) or _buscar_sufijo(rec), "x": int(sx), "y": int(sy), "recorte": rec}
 
 
-def guardar_nombre(recorte: np.ndarray, nombre: str) -> Path:
-    """Agrega un nombre a la biblioteca y lo deja disponible al instante."""
-    DIR_NOMBRES.mkdir(parents=True, exist_ok=True)
-    p = DIR_NOMBRES / f"{nombre}.png"
-    ok, buf = cv2.imencode(".png", recorte.astype(np.uint8) * 255)
-    buf.tofile(str(p))
-    cargar_nombres()[nombre] = recorte.copy()
-    return p

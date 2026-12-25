@@ -11,7 +11,6 @@ stop, así que apagar y prender rápido nunca deja timers viejos vivos.
 Las teclas solo se mandan mientras la ventana del juego tiene el foco.
 """
 import logging
-import math
 import os
 import random
 import sys
@@ -19,7 +18,7 @@ import threading
 import time
 import tkinter as tk
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import keyboard
 
@@ -156,27 +155,8 @@ def soltar_todo() -> None:
             log.exception("No pude soltar %r", k)
 
 
-_TURNO = None   # core.turno.Turno de esta instancia (solo con M2_VENTANA_N)
-
-
-def traer_mi_ventana() -> bool:
-    """Con varios clientes: antes de una tecla o un clic, pone al frente SU ventana (el teclado y el mouse son globales:
-    sin esto un Esc o un clic caen en la ventana de la otra instancia). Sin M2_VENTANA_N no hace nada."""
-    if not os.getenv("M2_VENTANA_N", "").strip().isdigit():
-        return True
-    hw = game_hwnd()
-    if not hw:
-        return False
-    if windows.foreground_hwnd() != hw:
-        windows.bring_to_front(hw)
-        time.sleep(0.25)
-    return windows.foreground_hwnd() == hw
-
-
 def foco_para_guardia() -> bool:
-    """Para el guardia: con varios clientes, no tener el foco es lo normal mientras otra instancia usa su turno."""
-    if _TURNO is not None and _TURNO.activo and not _TURNO.tengo:
-        return True
+    """Para el guardia: ¿el juego tiene el foco?"""
     return game_focused()
 
 
@@ -204,8 +184,6 @@ def game_focused() -> bool:
         hwnd = game_hwnd()
         return bool(hwnd) and not windows.is_minimized(hwnd)
     if os.getenv("M2_VENTANA_N", "").strip().isdigit():     # varios clientes con el mismo título: tiene que ser LA mía
-        if _TURNO is not None and _TURNO.cedido:             # esperando el resultado de minar sin el turno: el otro cliente usa el foco
-            return bool(game_hwnd())
         return windows.foreground_hwnd() == game_hwnd()
     if windows.ventana_fija():                               # el bot ya tiene su cliente: tiene que estar adelante ese, no el otro
         return bool(game_hwnd()) and windows.foreground_hwnd() == game_hwnd()
