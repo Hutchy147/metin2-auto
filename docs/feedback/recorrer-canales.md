@@ -1,6 +1,6 @@
 # Recorrer los canales
 
-12/12/2026. Pedido y reglas de Mateo: están en `docs/mineria-logica.md`, sección 6. Se prende con `"cambia_canal": true` en `mineria`.
+12/12/2026. Pedido y reglas de Mateo: están en `docs/mineria-logica.md`, sección 6. Prendido por defecto desde el 25/12; se apaga con `"cambia_canal": false` en `mineria`.
 
 ## Resultado
 **En el juego (20:42 a 20:46): vuelta entera a los seis canales en 3 min 20 s, sin un fallo.** No había Lágrimas; anotó un Diamante en los

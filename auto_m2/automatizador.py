@@ -638,7 +638,7 @@ class Bot:
             return lambda *a, **k: None
         if getattr(self, "_muestras", None) is None:
             from core.ia_rocas import Muestras
-            self._muestras = Muestras()
+            self._muestras = Muestras(os.path.join(BASE_DIR, "datasets", "rocas"))     # de BASE_DIR: así los tests no escriben en el real
         return self._muestras
 
     _cambiando_canal = False
