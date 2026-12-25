@@ -57,8 +57,8 @@ en el minimapa.
 - **Caché por posición:** id de veta = mapa + x,y. Una veta ya leída no se vuelve a pasar con el mouse mientras el
   punto siga ahí.
 - El cartel de invasión que a veces aparece ya está resuelto (según Mateo); si tapa el minimapa, se espera y se relee.
-- **Vetas permitidas, en orden de prioridad** (22/12: Ébano vuelve antes que Diamante; Oro Blanco sigue afuera desde el 18/12): Lágrima de Cielo, Ébano, Diamante. Las demás no
-  se minan, y una sin nombre leído no se elige hasta leerlo. Entre dos del mismo tipo, la más cercana por camino, no en
+- **Vetas permitidas** (25/12, Mateo: solo Lágrima; antes, desde el 22/12, Lágrima > Ébano > Diamante, en `radar.VALORES_TRES`): **solo Lágrima de Cielo**. Las demás
+  (Ébano, Diamante, Oro Blanco, Cristal, comunes) no se minan, y una sin nombre leído no se elige hasta leerlo. Entre dos del mismo tipo, la más cercana por camino, no en
   línea recta.
 
 ### Punto medio (Mateo, 12/12; recuperado del bot viejo)
