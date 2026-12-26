@@ -9,9 +9,8 @@
   "revivir": {"activo": true, "max_muertes_hora": 3, "autocaza": true, "tecla_autocaza": "k", "reanudar": true},
   "alerta_sin_exp_min": 0,
   "detener_autocaza_al_frenar": true,
-  "minar_modo": "radar",
   "mapa": "templo_hwang",
   "control": {"activo": false},
-  "radar": {"vigilante": true, "zoom_revision": false},
+  "mineria": {"cambia_canal": true},
   "pesca": {"tecla_cebo": "f1", "cebo_pez": true, "atun_dorado": "abrir", "tecla_cebo_alternas": [], "cebo": [775, 294], "max_fallos": 6, "max_sin_ventana": 3, "espera_ventana": 6.0, "espera_cebo": 2.0, "pausa_ronda": 3.0, "enfriar_tras_golpe": 1.35}
 }

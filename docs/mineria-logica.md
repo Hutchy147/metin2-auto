@@ -57,8 +57,8 @@ en el minimapa.
 - **Caché por posición:** id de veta = mapa + x,y. Una veta ya leída no se vuelve a pasar con el mouse mientras el
   punto siga ahí.
 - El cartel de invasión que a veces aparece ya está resuelto (según Mateo); si tapa el minimapa, se espera y se relee.
-- **Vetas permitidas, en orden de prioridad** (22/12: Ébano vuelve antes que Diamante; Oro Blanco sigue afuera desde el 18/12): Lágrima de Cielo, Ébano, Diamante. Las demás no
-  se minan, y una sin nombre leído no se elige hasta leerlo. Entre dos del mismo tipo, la más cercana por camino, no en
+- **Vetas permitidas** (25/12, Mateo: solo Lágrima; antes, desde el 22/12, Lágrima > Ébano > Diamante, en `radar.VALORES_TRES`): **solo Lágrima de Cielo**. Las demás
+  (Ébano, Diamante, Oro Blanco, Cristal, comunes) no se minan, y una sin nombre leído no se elige hasta leerlo. Entre dos del mismo tipo, la más cercana por camino, no en
   línea recta.
 
 ### Punto medio (Mateo, 12/12; recuperado del bot viejo)
@@ -134,7 +134,7 @@ Ni OpenBot ni Syraxius sirven como código: leen memoria. Solo se toma la idea.
 - **Aparece una de más prioridad** (Mateo, 12/12): se deja la actual, aunque la esté picando, y se va a la mejor. Vale para todo el
   orden, no solo para la Lágrima. La que se dejó no se descarta: si sigue ahí, se vuelve.
 - **Encadenar** (Mateo, 12/12): al terminar una veta, si hay otra conocida que sirve, va directo, sin pasar por el punto medio.
-- **Recorrer los canales** (Mateo, 12/12; `core/recorrido.py`, se prende con `cambia_canal`): va de canal en canal mirando desde el punto
+- **Recorrer los canales** (Mateo, 12/12; `core/recorrido.py`, prendido por defecto desde el 25/12; se apaga con `"cambia_canal": false`): va de canal en canal mirando desde el punto
   medio. En el primero con una Lágrima deja de recorrer y la mina. Las otras de la lista se anotan con su canal; si en la vuelta no hubo
   Lágrima, va al canal de la mejor (a igual prioridad, la vista hace menos) y mina lo que sirva ahí. Al terminar recorre de nuevo. Si no
   hay nada que sirva en ninguno, espera en el canal 1 hasta que aparezca una veta nueva, y ahí da otra vuelta.

@@ -51,17 +51,6 @@ def arrastrar(desde, hasta, rng=random, dormir: Callable[[float], None] = time.s
         u.mouse_event(0x0004, 0, 0, 0, 0)
 
 
-def doble_clic(x: int, y: int, rng=random, dormir: Callable[[float], None] = time.sleep) -> None:
-    """Va al punto en curva humana y hace dos clics izquierdos seguidos."""
-    mover(x, y, rng, dormir)
-    dormir(rng.uniform(0.08, 0.18))
-    u = ctypes.windll.user32
-    for i in range(2):
-        u.mouse_event(0x0002, 0, 0, 0, 0)
-        dormir(rng.uniform(0.03, 0.06))
-        u.mouse_event(0x0004, 0, 0, 0, 0)
-        if i == 0:
-            dormir(rng.uniform(0.06, 0.12))  # dentro del intervalo de doble clic de Windows (500 ms)
 
 
 

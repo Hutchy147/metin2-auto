@@ -223,6 +223,7 @@ def test_el_modo_7_pica_hasta_agotar_avisa_y_se_apaga_solo(bot):
     assert len(bot.juego.clics) == 2 and bot.juego.zetas and "agotada" in bot.avisos[-1]
     sesion = next((bot.carpeta / "vetas" / "mineria").iterdir())
     assert (sesion / "eventos.csv").exists() and "agotada" in (sesion / "vetas.csv").read_text(encoding="utf-8")
+    assert bot._muestras_roca().carpeta == bot.carpeta / "datasets" / "rocas"       # no en el datasets/rocas real
 
 
 def test_sin_foco_espera_sin_tocar_nada(bot):

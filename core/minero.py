@@ -109,7 +109,7 @@ class Config:
     lejos_de_veta: float = 12.0        # unidades: más lejos que esto no se puede estar picando (a medir en el paso 4)
     contexto: float = 3.0              # s de clics y teclas que se guardan con «Minería finalizada»
     # recorrer los canales (`core/recorrido.py`)
-    cambia_canal: bool = False         # True: busca una Lágrima en todos los canales; si no hay, va a la mejor que anotó
+    cambia_canal: bool = True          # busca una Lágrima en todos los canales; si no hay, espera en el canal 1 a que salgan vetas. Prendido por defecto (Mateo, 25/12)
     mirar_canal: float = 3.0           # s en el punto medio, con todo leído, para dar un canal por mirado
     tras_golpes: float = 20.0          # s antes de volver a intentar un cambio que cortaron los golpes
     # ritmo de la sesión (`core/ritmo.py`)
@@ -162,7 +162,7 @@ def es_lagrima(tipo: str) -> bool:
 
 
 def prioridad(tipo: str) -> float:
-    """Mayor = primero: Lágrima, Ébano, Diamante (`radar.VALORES`). 0 = no se mina, o no se sabe qué es."""
+    """Mayor = primero (`radar.VALORES`: desde el 25/12, solo Lágrima). 0 = no se mina, o no se sabe qué es."""
     return valor_de(tipo) if tipo and not tipo.startswith("(") else 0.0
 
 

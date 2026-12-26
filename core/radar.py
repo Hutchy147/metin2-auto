@@ -75,10 +75,12 @@ class Veta:
     intentos: int = 0        # veces que se pasó el mouse para leer su nombre
 
 
-# Cuánto vale cada veta para elegir a cuál ir primero (por parte del nombre, sin mayúsculas ni tildes). Se pisa con
-# `radar.prioridad` en config.json. De mejor a menor: lágrima, ébano, diamante (22/12/2026: el ébano vuelve antes que el diamante; el oro blanco sigue afuera desde el 18/12);
-# el resto NO sirve y no se va a buscar (valor 0). Una veta sin nombre leído («(nombre nuevo)») vale 1: se va a mirar.
-VALORES = {"lagrima de cielo": 4, "ebano": 3, "diamante": 2}
+# Cuánto vale cada veta para elegir a cuál ir primero (por parte del nombre, sin mayúsculas ni tildes).
+# 25/12/2026 (Mateo): SOLO Lágrima de Cielo. Ébano, Diamante, Oro Blanco, Cristal y las comunes NO sirven y no se van a buscar
+# (valor 0). Una veta sin nombre leído («(nombre nuevo)») vale 1: se va a mirar, por si es una Lágrima.
+VALORES = {"lagrima de cielo": 4}
+# La tabla anterior (22/12), por si se vuelve a ella. Los tests de la lógica de prioridades la usan.
+VALORES_TRES = {"lagrima de cielo": 4, "ebano": 3, "diamante": 2}
 BONUS_POR_VALOR = 150.0   # unidades de mapa que «compensa» recorrer por cada punto de valor
 
 

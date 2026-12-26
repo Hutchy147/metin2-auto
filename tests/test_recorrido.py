@@ -292,3 +292,9 @@ def test_si_lo_frenan_antes_de_salir_no_sale():
     log, c = _juego()
     c._tecla = lambda k, real=c._tecla: (real(k), setattr(c, "cancelar", lambda: True))
     assert not c.cambiar(4) and c.cancelado and cc.SALIR not in log
+
+
+def test_recorrer_canales_viene_prendido():
+    """Mateo, 25/12: un config.json sin `cambia_canal` no puede dejar al bot minando lo primero que ve en un solo canal."""
+    from core.minero import Config
+    assert Config().cambia_canal
