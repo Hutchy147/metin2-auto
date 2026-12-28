@@ -20,7 +20,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
-from core import canal, cartel, chat, detector_rocas, ia_lugar, lugar, posicion, ventanas, vetas, vista
+from core import aviso_sale, canal, cartel, chat, detector_rocas, ia_lugar, lugar, posicion, ventanas, vetas, vista
 from core.caminante import seccion
 from core.recorrido import Recorrido
 from core.ritmo import Ritmo
@@ -126,6 +126,7 @@ class Config:
     ceder_buscando: float = 0.8        # buscando o esperando no hay apuro: la otra puede haber terminado de picar y estar quieta (Mateo, 28/12)
     sin_nada: float = 15.0             # s que la segunda cuenta se queda sin veta antes de volver a «Elegir Servidor»
     tecla_inventario: str = "i"        # cierra la ventana de equipamiento si está abierta: tapa el minimapa y el chat (Mateo, 15/12)
+    revisar_cartel: float = 1.0        # s entre miradas al cartel «SALE», que tapa el chat
     revisar_ventana: float = 3.0       # s entre miradas; al entrar a un canal, enseguida
     # picar
     espera_cartel: float = 0.35        # s con el mouse sobre la roca hasta que sale «Veta de …»
@@ -256,6 +257,7 @@ class Minero:
         self._se_movio = float("-inf")             # última vez que se lo vio caminar
         self._pos_antes: Optional[Tuple[int, int]] = None
         self._ventana_mirada, self._ventana_intentos = float("-inf"), 0
+        self._cartel_desde, self._cartel_clics = float("-inf"), 0
         self._anillo: Optional[Tuple[float, int, List[float]]] = None     # (cuándo, desde dónde, fracción en cada punto): la última mirada
         self._intento: Optional[Tuple[int, int, List[float]]] = None      # el clic en la roca que todavía no se sabe si picó
         self.modelo_lugar = ia_lugar.cargar() if self.cfg.ia_lugar else None
@@ -381,7 +383,7 @@ class Minero:
 
     def paso(self) -> None:
         f = self._mirar()
-        if self._cerrar_equipamiento(f):
+        if self._cerrar_equipamiento(f) or self._cerrar_cartel(f):
             return
         if self._interrumpido(f) or self._regla_de_veta() or self.terminado:
             return
@@ -460,6 +462,26 @@ class Minero:
             self._ventana_intentos = 0
             return False
         self.tecla(self.cfg.tecla_inventario)
+        self.dormir(0.4)
+        return True
+
+    def _cerrar_cartel(self, f) -> bool:
+        """El cartel «SALE» tapa el chat: se cierra apenas sale, también picando. True si hizo el clic (este paso ya se usó)."""
+        ahora = self.reloj()
+        if ahora < self._cartel_desde:
+            return False
+        self._cartel_desde = ahora + self.cfg.revisar_cartel
+        cruz = aviso_sale.cruz(f)
+        if cruz is None:
+            self._cartel_clics = 0
+            return False
+        self._cartel_clics += 1
+        self._anotar("cartel_sale", resultado="cierra", mensaje=f"clic={self._cartel_clics}")
+        if self._cartel_clics >= 5:                        # no se cierra: avisa y lo vuelve a probar en un rato
+            self._avisar("no_puedo_cerrar_el_cartel_que_tapa_el_chat")
+            self._cartel_clics, self._cartel_desde = 0, ahora + 60.0
+        self.clic(*cruz)
+        self._mouse_a_casa()                               # el cursor quedaría encima del chat
         self.dormir(0.4)
         return True
 

@@ -44,8 +44,15 @@ con una sola y avisa.
   (fila `roca_prevista`). Además la segunda se para de otro costado.
 - Sin resultado del chat, vuelve a hacer clic a los 45 s en vez de 60.
 
+## Segunda prueba (28/12, 12:21 a 13:01)
+
+- **Anduvo:** Lágrima en el CH5 a las 12:46. Las dos encontraron la roca al primer intento, cada una de su costado, y picaron unos 10 minutos.
+  Al dejarla no hubo bucle: la segunda volvió a «Elegir Servidor» y la líder siguió con los canales.
+- **Quedaron 4 minutos paradas:** a las dos les salió el cartel «SALE» encima del chat y no leyeron que la veta se había agotado. En 15 de las 65
+  capturas de «sin resultado» estaba ese cartel. Ahora se cierra con su cruz apenas aparece (`core/aviso_sale.py`, fila `cartel_sale`).
+
 ## Falta
 
-- Ver en el juego los arreglos de la primera prueba.
+- Ver en el juego que el cartel «SALE» se cierre.
 - Contar la Lágrima de la segunda: el total del panel es solo de la líder.
-- El conteo de la líder falló las dos veces y le dejó el inventario abierto.
+- El conteo de la líder falló las dos primeras veces y le dejó el inventario abierto.
