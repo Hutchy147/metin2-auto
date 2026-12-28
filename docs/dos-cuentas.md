@@ -48,11 +48,12 @@ con una sola y avisa.
 
 - **Anduvo:** Lágrima en el CH5 a las 12:46. Las dos encontraron la roca al primer intento, cada una de su costado, y picaron unos 10 minutos.
   Al dejarla no hubo bucle: la segunda volvió a «Elegir Servidor» y la líder siguió con los canales.
-- **Quedaron 4 minutos paradas:** a las dos les salió el cartel «SALE» encima del chat y no leyeron que la veta se había agotado. En 15 de las 65
+- **Quedaron 4 minutos paradas:** a las dos les salió el cartel «SALE» encima del chat. Tapa el principio de las líneas: las largas se leen igual,
+  «Nada para extraer aquí» no, y no supieron que la veta se había agotado. En 15 de las 65
   capturas de «sin resultado» estaba ese cartel. Ahora se cierra con su cruz apenas aparece (`core/aviso_sale.py`, fila `cartel_sale`).
 
 ## Falta
 
 - Ver en el juego que el cartel «SALE» se cierre.
 - Contar la Lágrima de la segunda: el total del panel es solo de la líder.
-- El conteo de la líder falló las dos primeras veces y le dejó el inventario abierto.
+- El conteo de la líder falló las tres veces de hoy y las dos primeras le dejó el inventario abierto.
