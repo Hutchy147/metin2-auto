@@ -1,1 +1,2 @@
 pytest>=8
+yt-dlp     # tools/videos_youtube.py (buscar y mirar videos de eventos); además necesita ffmpeg

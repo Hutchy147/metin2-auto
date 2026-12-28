@@ -49,6 +49,3 @@ def boton(frame: np.ndarray, opcion: str = "abrir") -> Optional[Tuple[int, int]]
         return None
     return b[0], b[1]
 
-
-def hay_dialogo(frame: np.ndarray) -> bool:
-    return boton(frame, "abrir") is not None

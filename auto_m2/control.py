@@ -28,6 +28,10 @@ VENCE_SEG = 60.0
 Manejador = Callable[[Optional[str]], Any]
 
 
+class Rechazo(RuntimeError):
+    """La orden no se puede hacer ahora (está cambiando de canal, no está en el juego…). Se contesta sin ensuciar el log."""
+
+
 class Control:
     def __init__(self, manejadores: Dict[str, Manejador], carpeta: str = CARPETA, periodo: float = 0.5,
                  reloj: Callable[[], float] = time.time) -> None:
@@ -54,6 +58,9 @@ class Control:
                 log.warning("Control: %s %s", cmd, arg or "")
                 r["detalle"] = self.manejadores[cmd](None if arg is None else str(arg))
                 r["ok"] = True
+        except Rechazo as e:
+            log.warning("Control: no ahora (%s)", e)
+            r["detalle"] = str(e)
         except Exception as e:   # la orden falló: se cuenta, no se cae el bot
             log.exception("Falló la orden de control")
             r["detalle"] = f"error: {e}"

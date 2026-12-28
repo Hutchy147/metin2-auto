@@ -98,3 +98,18 @@ def test_nueva_sesion_poda_las_viejas_y_deja_las_ultimas(tmp_path):
     assert podar_sesiones(str(tmp_path / "no_existe")) == 0
     nueva_sesion(str(tmp_path), conservar=3)  # deja 2 viejas + la nueva
     assert sorted(p.name for p in tmp_path.iterdir()) == ["20260103_000000", "20260104_000000"]
+
+
+def test_podar_mineria_deja_los_csv_de_las_viejas(tmp_path):
+    # 15/12: con muchos reinicios se borraron las corridas del 12 y con ellas los datos de la IA de dónde pararse
+    from core.diario import podar_sesiones
+    for n in ("20261212_010000", "20261213_010000", "20261215_010000"):
+        d = tmp_path / n
+        (d / "casos").mkdir(parents=True)
+        (d / "casos" / "x.png").write_bytes(b"png")
+        (d / "eventos.csv").write_text("hora\n", encoding="utf-8")
+        (d / "linea.txt").write_text("x", encoding="utf-8")
+    assert podar_sesiones(str(tmp_path), 1, dejar=("eventos.csv",)) == 2
+    for n in ("20261212_010000", "20261213_010000"):
+        assert sorted(p.name for p in (tmp_path / n).iterdir()) == ["eventos.csv"]
+    assert (tmp_path / "20261215_010000" / "casos" / "x.png").exists()

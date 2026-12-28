@@ -1,0 +1,9 @@
+{
+  "name": "Auto M2",
+  "short_name": "Auto M2",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#180a0c",
+  "theme_color": "#180a0c",
+  "icons": [{"src": "/icono.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]
+}

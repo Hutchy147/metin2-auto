@@ -27,14 +27,47 @@ rendimiento.csv
 docs/evidencia_visor/
 paradas.log
 vetas/sesiones/
+vetas/ver_chat/
+vetas/videos_evento/
+vetas/mineria/
 
 # Capturas y pruebas de control por archivo
 control/*.png
 control/cam/
 control/orden.json
+control/invocacion.json
+control/zonas_caza.json*
 control/respuesta.json
 datasets/
 referencias/wiki/*/
 .venv-ia/
 core_templates/catalogo/
 core_templates/detector/
+
+# Panel del celular: el código de acceso es local
+control/movil_token.txt
+control/movil_url.txt
+movil.log
+control/avisos.jsonl
+vetas/chat_jugadores.csv
+
+# Capturas con nombres de cuenta: solo locales (el repo es público)
+tests/fixtures/launcher_cuentas_p2.png
+vetas/puzzle_pesca/
+
+# Generados que faltaban (25/12): quedan en disco, no en git
+automatizador.*.log
+control/*/
+pesca/sesiones/
+pesca/items_vistos.npz
+scratchpad_capturas/
+vetas/evidencia_videos/
+# Restos del sistema anterior (`sondeo`, `turno`, `tablero`): no los usa el código actual
+mapas/sondeo/
+control/lagrima.json*
+
+# Generados (28/12): el modelo base lo baja solo ultralytics
+runs/
+yolov8n.pt
+dual.log
+control/dual_entrada.txt

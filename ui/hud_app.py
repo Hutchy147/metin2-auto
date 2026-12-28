@@ -1,13 +1,12 @@
 import base64
 import os
-import sys
 import tkinter as tk
-from tkinter import ttk, filedialog, simpledialog, messagebox
+from tkinter import ttk, messagebox
 
 import cv2
 
 from core import windows
-from core.config import BASE_DIR, load_config, save_config, ensure_dirs
+from core.config import load_config, save_config, ensure_dirs
 from core.samples import SAMPLES_DIR
 from core.screen_capture import ScreenCaptureService
 

@@ -101,3 +101,70 @@ def test_read_bar_no_se_confunde_con_la_textura_oscura_de_la_barra():
     assert read_bar(img, ROI) > 0.97
     img[40:60, 150:250] = (30, 30, 30)          # mitad vacía
     assert abs(read_bar(img, ROI) - 0.5) < 0.03
+
+
+def test_vida_baja_avisa_solo_si_sigue_baja_y_no_en_un_cambio_de_canal(monkeypatch):
+    # 15/12 01:57 y 02:26: «Vida baja: 2 %» en cambios de canal (la pantalla de carga leída como barra casi vacía)
+    t = [0.0]
+    monkeypatch.setattr("core.scale.read_exp", lambda f: (None, 10.0, []))
+    monkeypatch.setattr(v, "anotar_aviso", lambda *a, **k: None)
+    vg = v.Vigia({"hp_bar": ROI}, bot=FakeBot(), clock=lambda: t[0])
+    vg.procesar(barra(0.05))
+    t[0] = 0.5; vg.procesar(barra(1.0))            # una lectura suelta: nada
+    t[0] = 1.0; vg.procesar(barra(0.05))
+    assert vg.ultimo_aviso is None or "Vida" not in vg.ultimo_aviso[1]
+    vg.cambiando_canal = True
+    t[0] = 5.0; vg.procesar(barra(0.05))
+    assert vg.ultimo_aviso is None or "Vida" not in vg.ultimo_aviso[1]
+    vg.cambiando_canal = False
+    t[0] = 6.0; vg.procesar(barra(0.05))
+    t[0] = 8.5; vg.procesar(barra(0.05))           # baja 2,5 s seguidos: avisa
+    assert "Vida baja" in vg.ultimo_aviso[1]
+
+
+def test_la_desconexion_se_avisa_una_vez_con_el_bot_frenado(monkeypatch):
+    class Det:
+        def process_frame(self, frame, now, cb): cb({"id": "desconexion_menu"}, 1.0, frame)
+    b = FakeBot(); b.active = None
+    t = [0.0]
+    vg = v.Vigia({}, bot=b, detector=Det(), clock=lambda: t[0])
+    monkeypatch.setattr(vg, "guardar_captura", lambda *a: None)
+    monkeypatch.setattr(v, "anotar_aviso", lambda *a, **k: None)
+    monkeypatch.setattr("core.scale.read_exp", lambda f: None)
+    avisos = []
+    monkeypatch.setattr(vg, "avisar", lambda clave, texto, **k: avisos.append(texto))
+    for s in (0, 60, 120):
+        t[0] = s; vg.procesar(barra(1.0))
+    assert len(avisos) == 1 and "desconectó" in avisos[0]
+
+
+def test_autocaza_trabada_se_reinicia_una_vez_y_despues_avisa(monkeypatch):
+    class Bot:
+        active, active_id, pedidos, puede = "Autocaza", "exp", 0, False
+        def destrabar_autocaza(self):
+            self.pedidos += self.puede
+            return self.puede
+    t, exp, b = [0.0], [40.0], Bot()
+    monkeypatch.setattr("core.scale.read_exp", lambda f: (None, exp[0], []) if exp[0] is not None else None)
+    monkeypatch.setattr(v, "anotar_aviso", lambda *a, **k: None)
+    vg = v.Vigia({"alerta_sin_exp_min": 0}, bot=b, clock=lambda: t[0])
+    avisos = []
+    monkeypatch.setattr(vg, "avisar", lambda c, texto, **k: avisos.append(texto))
+
+    def a_los(minutos):
+        t[0] = minutos * 60 + 1
+        vg.procesar(barra(1.0))
+    vg.procesar(barra(1.0))
+    a_los(15); a_los(20)
+    assert b.pedidos == 0 and not avisos                    # sin foco no se toca, y queda para la próxima lectura
+    b.puede = True
+    a_los(21); a_los(30)
+    assert b.pedidos == 1 and "reinicio" in avisos[-1]
+    a_los(42)
+    assert b.pedidos == 1 and "tampoco" in avisos[-1]
+    exp[0] = 41.7
+    a_los(43); a_los(64)
+    assert b.pedidos == 2                                   # volvió a subir: la próxima vez se reinicia de nuevo
+    exp[0], b.active_id = None, "exp"
+    a_los(200)
+    assert b.pedidos == 2                                   # sin leer la barra no se sabe si está trabada

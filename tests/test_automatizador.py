@@ -65,7 +65,7 @@ def test_cada_modo_tiene_su_tecla_y_no_se_pisan():
     assert auto.STOP_HOTKEY not in teclas
     assert auto.SAMPLE_HOTKEY not in teclas + [auto.STOP_HOTKEY]
     assert all(m.desc for m in auto.MODES.values()), "el HUD muestra la descripción de cada modo"
-    assert auto.HOTKEYS == {"8": "exp", "9": "pesca"}
+    assert auto.HOTKEYS == {"6": "puzzle", "7": "minar", "8": "exp", "9": "pesca"}
 
 
 def test_a_pie_enciende_el_autocaza_al_arrancar_y_despues_sigue_con_las_teclas(monkeypatch):
@@ -151,3 +151,57 @@ def test_frenar_a_mano_detiene_tambien_el_autocaza_del_juego(monkeypatch):
     llamadas.clear()
     b.stop(); time.sleep(0.2)          # el freno automático (muerte, desconexión) NO toca el mouse
     assert llamadas == []
+
+
+def test_tiempos_de_la_autocaza_que_dio_mateo():
+    m = auto.MODES["exp"]
+    cada = {a[1]: s for s, a in m.timers}
+    assert (cada["1"], cada["2"], cada["3"], cada["4"]) == (63, 113, 15, 12)      # 28/12
+    assert "f2" not in cada and ("tecla", "f2") not in m.on_start      # espera a estar rodeado: tests/test_invocacion.py
+
+
+def test_lo_que_se_toca_al_arrancar_cuenta_su_tiempo_desde_ahi(bot, monkeypatch):
+    tocadas, t0 = [], time.monotonic()
+
+    def do(run, action):
+        if action[0] == "espera":
+            run.stop.wait(action[1])
+        else:
+            tocadas.append((action[1], time.monotonic() - t0))
+    monkeypatch.setattr(bot, "_do", do)
+    monkeypatch.setitem(auto.MODES, "t", auto.Mode("T", "5", "", zps=(1,), jitter=(1, 1), on_start=[("espera", 0.6), ("tecla", "f2")],
+                                                   timers=[(0.4, ("tecla", "f2")), (0.2, ("tecla", "3"))]))
+    bot.toggle("t")
+    time.sleep(1.3)
+    bot.stop()
+    f2 = [t for k, t in tocadas if k == "f2"]
+    assert f2[0] >= 0.55 and f2[1] - f2[0] >= 0.38
+    assert min(t for k, t in tocadas if k == "3") < 0.5           # las demás no esperan al arranque
+
+
+def _prende_al(monkeypatch, bien_al, foco=lambda: True):
+    """Cuántas veces prueba la autocaza y qué avisa, si recién sale bien en el intento `bien_al`."""
+    intentos, avisos = [], []
+
+    class Rev:
+        def traer_juego(self): return True
+        def encender_autocaza(self, tecla): intentos.append(tecla); return len(intentos) >= bien_al
+
+    class Vig:
+        def reviver(self): return Rev()
+        def avisar(self, clave, texto, cooldown=0, grave=False): avisos.append(grave)
+        def usuario_activo(self): return False
+    monkeypatch.setattr(auto, "GAME_WINDOW", "")
+    monkeypatch.setattr(auto, "game_focused", foco)
+    monkeypatch.setattr(auto, "ESPERAS_AUTOCAZA", (0.01, 0.01, 0.01))
+    b = auto.Bot(send_keys=False, vigia=Vig())
+    run = auto.Run(auto.MODES["exp"], "exp")
+    b._autocaza(run, "k")
+    assert run.attacks.is_set()
+    return len(intentos), avisos
+
+
+def test_si_la_autocaza_no_prende_insiste_y_avisa_una_sola_vez(monkeypatch):
+    assert _prende_al(monkeypatch, 1) == (1, [False])
+    assert _prende_al(monkeypatch, 3) == (3, [False])
+    assert _prende_al(monkeypatch, 99) == (4, [True])

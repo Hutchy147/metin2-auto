@@ -13,7 +13,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, List, Optional, Tuple
 
-from core import pesca
+from core import mensajes_pesca, pesca
 
 COLOCAR, LANZAR, ESPERAR, MINIJUEGO, RESULTADO = "colocar", "lanzar", "esperar", "minijuego", "resultado"
 
@@ -44,6 +44,7 @@ class Resultado:
     aciertos: int = 0
     fallos: int = 0
     motivo_parada: Optional[str] = None
+    terminado: bool = False                               # cortó por la hora programada
     historial: List[Tuple[int, str]] = field(default_factory=list)
     golpes: List[int] = field(default_factory=list)       # golpes («Hit») de cada ronda
     capturas: int = 0                                     # peces que de verdad llegaron al inventario (solo si hay detector)
@@ -63,7 +64,13 @@ class Pescador:
                  seguir: Optional[Callable[[int, int], None]] = None,
                  pulsar: Optional[Callable[[], None]] = None,
                  buscar_pez: Optional[Callable[[object], Optional[Tuple[int, int]]]] = None,
-                 buscar_atun: Optional[Callable[[object, str], Optional[Tuple[int, int]]]] = None) -> None:
+                 buscar_atun: Optional[Callable[[object, str], Optional[Tuple[int, int]]]] = None,
+                 tecla_vacia: Optional[Callable[[object, str], Optional[bool]]] = None,
+                 reponer: Optional[Callable[[str], bool]] = None,
+                 limpiar: Optional[Callable[[], None]] = None, cada_limpieza: int = 70,
+                 poco_lugar: Callable[[], bool] = lambda: False,
+                 mensaje: Optional[Callable[[list], Optional[Tuple[str, str]]]] = None,
+                 terminar: Callable[[], bool] = lambda: False) -> None:
         self.ver, self.clic, self.clic_der, self.tecla = ver, clic, clic_der, tecla
         self.cebo, self.parado, self.cfg = cebo, parado, config or Config()
         self.dormir, self.reloj, self.rng, self.aviso = dormir, reloj, rng, aviso
@@ -77,6 +84,14 @@ class Pescador:
         self._i_cebo = 0                  # índice de la tecla de cebo en uso
         self.buscar_pez = buscar_pez      # frame -> (x, y) del pez pequeño en el inventario, o None
         self.buscar_atun = buscar_atun    # (frame, opción) -> (x, y) del botón de la ventana del atún dorado, o None
+        self.tecla_vacia = tecla_vacia    # (frame, tecla) -> True si esa casilla del acceso rápido está vacía; None si no se sabe
+        self.reponer = reponer            # tecla -> True si pasó gusanos del inventario a esa casilla vacía
+        self.limpiar, self.cada_limpieza = limpiar, cada_limpieza     # matar y tirar los peces: tras la 1.ª ronda y después cada tantas
+        self.poco_lugar, self._ult_limpieza = poco_lugar, -10**9     # inventario casi lleno: se limpia sin esperar las `cada_limpieza`
+        self.mensaje = mensaje            # cuadros de tras lanzar -> (clase, texto) de lo que dijo el juego (core/mensajes_pesca.py)
+        self._tras_lanzar: list = []
+        self._llenos = 0                  # veces seguidas que el juego dijo que no hay lugar
+        self.terminar = terminar          # True = hora de cortar la pesca (se mira entre rondas, nunca en pleno minijuego)
         self._con_pez = False             # esta ronda se usó un pez pequeño como cebo
         self._pez_descartado = False      # el clic derecho sobre el pez no enganchó: no se insiste
 
@@ -101,10 +116,14 @@ class Pescador:
 
     def _esperar_ventana(self) -> bool:
         t0 = self.reloj()
+        self._tras_lanzar, momentos = [], [0.8, 1.6, 3.0]  # lo que dice el juego se borra del chat antes de que venza la espera
         while self.reloj() - t0 < self.cfg.espera_ventana:
             if self.parado():
                 return False
             f = self.ver()
+            if momentos and self.reloj() - t0 >= momentos[0]:
+                momentos.pop(0)
+                self._tras_lanzar.append(f)
             if pesca.ventana_abierta(f):
                 return True
             if self._atender_atun(f):                      # la ventana del atún tapa todo: se resuelve y se sigue esperando
@@ -182,6 +201,30 @@ class Pescador:
     def _teclas_cebo(self) -> List[str]:
         return [k for k in (self.cfg.tecla_cebo, *self.cfg.tecla_cebo_alternas) if k]
 
+    def _toca_limpiar(self) -> bool:
+        if self.limpiar is None or self.cada_limpieza <= 0:
+            return False
+        if (self.res.rondas - 1) % self.cada_limpieza == 0:
+            return True
+        # casi lleno: como mucho cada 10 rondas, por si lo que ocupa lugar no son peces
+        return self.res.rondas - self._ult_limpieza >= 10 and self.poco_lugar()
+
+    def _reponer(self) -> None:
+        """Si la casilla del cebo quedó vacía, pasa ahí gusanos del inventario (si hay)."""
+        k = self.cfg.tecla_cebo
+        if self.reponer is not None and self.tecla_vacia is not None and k and self.tecla_vacia(self.ver(), k) is True and self.reponer(k):
+            self._sin_ventana, self._i_cebo = 0, 0
+
+    def sin_carnada(self) -> bool:
+        """Todas las teclas de cebo están vacías y tampoco quedan peces pequeños para usar de cebo."""
+        teclas = self._teclas_cebo()
+        if self.tecla_vacia is None or not teclas:
+            return False
+        f = self.ver()
+        if not all(self.tecla_vacia(f, k) is True for k in teclas):
+            return False
+        return not (self.cfg.cebo_pez and self.buscar_pez is not None and not self._pez_descartado and self.buscar_pez(f))
+
     # -- una ronda ------------------------------------------------------------
     def ronda(self) -> str:
         """Una vuelta completa. Devuelve 'acierto', 'fallo', 'sin_ventana' o 'parado'."""
@@ -220,7 +263,7 @@ class Pescador:
                 self._i_cebo = (self._i_cebo + 1) % n_teclas
                 self.evento("cebo_cambiado", tecla=self._teclas_cebo()[self._i_cebo])
             return "sin_ventana"
-        self._sin_ventana = 0
+        self._sin_ventana = self._llenos = 0
         self.res.estado = MINIJUEGO
         ultimo, golpes = self._minijuego()
         self.dormir(0.8)                                  # el atún dorado, si salió, pregunta justo al cerrarse el minijuego
@@ -237,9 +280,22 @@ class Pescador:
                 self.res.sin_pez += 1
         return "acierto" if completo else "fallo"
 
+    def _que_dijo(self) -> Optional[Tuple[str, str]]:
+        """Lo que contestó el juego al último lanzamiento, si no abrió la ventana."""
+        if self.mensaje is None or not self._tras_lanzar:
+            return None
+        d = self.mensaje(self._tras_lanzar)
+        if d:
+            self.evento("juego_dice", clase=d[0], texto=d[1])
+        return d
+
     def correr(self) -> Resultado:
         """Rondas hasta que lo frenen o se corte por seguridad."""
         while not self.parado():
+            if self.terminar():
+                self.res.terminado = True
+                break
+            self._reponer()
             r = self.ronda()
             if r == "parado":
                 break
@@ -247,18 +303,38 @@ class Pescador:
             self.res.historial.append((self.res.rondas, r))
             self.evento("ronda", numero=self.res.rondas, resultado=r, golpes=(self.res.golpes[-1] if self.res.golpes else 0))
             if r == "sin_ventana":
-                self.caso("pesca_sin_ventana", self.ultimo_frame, ronda=self.res.rondas)
+                self.caso("pesca_sin_ventana", self._tras_lanzar[-1] if self._tras_lanzar else self.ultimo_frame, ronda=self.res.rondas)
             if r == "acierto":
                 self.res.aciertos += 1
                 self._fallos_seguidos = 0
             else:
                 self.res.fallos += 1
                 self._fallos_seguidos += 1
+            if r == "sin_ventana" and self.sin_carnada():
+                self._parar(f"te quedaste sin carnada ({', '.join(k.upper() for k in self._teclas_cebo())} sin nada y no encontré gusanos en el inventario); cargá más y prendé Pesca")
+                break
+            dijo = self._que_dijo() if r == "sin_ventana" else None
+            if dijo and dijo[0] == mensajes_pesca.LLENO:
+                self._llenos += 1
+                if self._llenos == 1 and self.limpiar is not None and self.cada_limpieza > 0:
+                    self.aviso("el juego dice que no hay lugar en el inventario: limpio y sigo")
+                    self._ult_limpieza = self.res.rondas
+                    self.limpiar()
+                    self._sin_ventana = 0
+                    continue
+                self._parar("el inventario está lleno y no pude hacer lugar: sacá algo y prendé Pesca")
+                break
             if self._sin_ventana >= self.cfg.max_sin_ventana * max(1, len(self._teclas_cebo())):
-                self._parar(f"pesca: {self._sin_ventana} lanzamientos sin ventana (¿sin cebo, sin agua adelante o sin la caña?)")
+                porque = f"; el juego dice: «{dijo[1]}»" if dijo else " (¿sin cebo, sin agua adelante o sin la caña?)"
+                self._parar(f"pesca: {self._sin_ventana} lanzamientos sin ventana{porque}")
                 break
             if self._fallos_seguidos >= self.cfg.max_fallos:
                 self._parar(f"pesca: {self._fallos_seguidos} rondas perdidas seguidas")
                 break
             self.dormir(self.rng.uniform(0.8, 1.3) * self.cfg.pausa_ronda)
+            if self._toca_limpiar() and not self.parado() and not pesca.ventana_abierta(self.ver()):
+                self._ult_limpieza = self.res.rondas
+                self.limpiar()
+                if r == "sin_ventana":                     # el juego no deja pescar sin lugar: con lugar libre se prueba de nuevo
+                    self._sin_ventana = 0
         return self.res

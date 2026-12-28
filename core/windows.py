@@ -6,8 +6,9 @@ funciones devuelven valores neutros, así los tests corren en cualquier lado.
 import ctypes
 import os
 import sys
+from contextlib import contextmanager
 from ctypes import wintypes
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, Iterator, List, Optional, Sequence, Tuple
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -82,9 +83,55 @@ def title_matches(title: str, wanted: str) -> bool:
     return bool(wanted) and wanted.lower() in title.lower() and not is_own_title(title)
 
 
+# --- la ventana del bot (Mateo, 22/12) --------------------------------------------------------------------------------------------
+# Con dos clientes abiertos (tienda y minado), «la ventana METIN2» era la que estuviera más arriba: al cerrarse el del minado, el bot
+# siguió con la de la tienda e intentó 10 cambios de canal ahí. Ahora el bot fija la suya al prender un modo y, mientras esté fijada,
+# find_window devuelve esa o, si se cerró, ninguna: nunca otra.
+_fija: Dict = {"hwnd": None, "pid": 0, "titulo": ""}
+
+
+def fijar_ventana(hwnd: Optional[int], titulo: str) -> None:
+    """La ventana del juego que maneja el bot (None la suelta). Se guarda también el proceso: Windows reusa los números de ventana."""
+    _fija.update(hwnd=hwnd or None, pid=window_pid(hwnd) if hwnd else 0, titulo=titulo if hwnd else "")
+
+
+def ventana_fija() -> Optional[int]:
+    return _fija["hwnd"]
+
+
+def ventana_fija_viva() -> bool:
+    """¿Sigue abierta la ventana fijada (la misma ventana del mismo proceso)?"""
+    h = _fija["hwnd"]
+    return bool(h) and existe(h) and window_pid(h) == _fija["pid"]
+
+
+def ventana_fija_cerrada() -> bool:
+    """Había una ventana fijada y ya no existe: se cerró (o se colgó y la cerraron) el juego del bot."""
+    return bool(_fija["hwnd"]) and not ventana_fija_viva()
+
+
+@contextmanager
+def prestar_ventana(hwnd: int, titulo: str) -> Iterator[None]:
+    """Por un rato el bot trabaja en otra ventana del juego (el celular pidió el inventario de la tienda, Mateo 22/12): mientras
+    dura, find_window da esa; al salir vuelve exactamente la que tenía, o ninguna."""
+    antes = dict(_fija)
+    fijar_ventana(hwnd, titulo)
+    try:
+        yield
+    finally:
+        _fija.update(antes)
+
+
+def existe(hwnd: int) -> bool:
+    return bool(IS_WINDOWS and hwnd and ctypes.windll.user32.IsWindow(hwnd))
+
+
 def find_window(wanted: str, indice: Optional[int] = None) -> Optional[int]:
     """La ventana cuyo título contiene `wanted`. Con varios clientes abiertos, `indice` (o M2_VENTANA_N) elige entre
-    las coincidencias ordenadas de izquierda a derecha: 0 = la de más a la izquierda."""
+    las coincidencias ordenadas de izquierda a derecha: 0 = la de más a la izquierda. Si el bot fijó su ventana del juego
+    (`fijar_ventana`), es esa, o None si se cerró."""
+    if _fija["hwnd"] and wanted and wanted.strip().lower() == _fija["titulo"].strip().lower():
+        return _fija["hwnd"] if ventana_fija_viva() else None
     if indice is None:
         n = os.getenv("M2_VENTANA_N", "").strip()
         indice = int(n) if n.isdigit() else None
@@ -129,6 +176,16 @@ def bring_to_front(hwnd: int) -> bool:
     u.keybd_event(0x12, 0, 2, 0)
     u.SetForegroundWindow(hwnd)
     return u.GetForegroundWindow() == hwnd
+
+
+def mover(hwnd: int, x: int, y: int) -> bool:
+    """Lleva la ventana a (x, y) sin cambiarle el tamaño (la esquina de arriba a la izquierda, en píxeles de Windows)."""
+    if not IS_WINDOWS or not hwnd:
+        return False
+    u = ctypes.windll.user32
+    if u.IsIconic(hwnd):
+        u.ShowWindow(hwnd, 9)  # SW_RESTORE
+    return bool(u.SetWindowPos(hwnd, 0, int(x), int(y), 0, 0, 0x0001 | 0x0004 | 0x0010))   # sin tamaño, sin orden, sin foco
 
 
 def foreground_title() -> str:

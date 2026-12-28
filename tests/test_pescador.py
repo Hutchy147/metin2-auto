@@ -312,3 +312,72 @@ def test_atun_dorado_con_otra_opcion_y_si_tapa_la_pantalla_sigue_esperando(monke
     p.buscar_atun = lambda f, o: (vistas.append(o), None)[1]
     p.ronda()
     assert set(vistas) == {"liberar"} and p.res.atunes == 0
+
+
+def test_sin_carnada_lo_dice_al_primer_lanzamiento(monkeypatch):
+    """Mateo, 27/12: que avise cuando se queda sin carnada (el aviso va al celular con el motivo de la parada)."""
+    s = Sim(monkeypatch, abre_en=999.0)
+    p = s.pescador(espera_ventana=2.0)
+    p.tecla_vacia = lambda f, k: True
+    r = p.correr()
+    assert r.rondas == 1 and "sin carnada (F1" in r.motivo_parada
+
+
+def test_con_carnada_a_la_vista_no_dice_que_falta(monkeypatch):
+    for ve in (False, None):                               # hay, o no se sabe: sigue el freno de siempre
+        s = Sim(monkeypatch, abre_en=999.0)
+        p = s.pescador(max_sin_ventana=3, espera_ventana=2.0)
+        p.tecla_vacia = lambda f, k: ve
+        r = p.correr()
+        assert r.rondas == 3 and "carnada" not in r.motivo_parada
+    s = Sim(monkeypatch, abre_en=999.0)                     # F1 vacía, pero queda un pez pequeño para usar de cebo
+    p = s.pescador()
+    p.tecla_vacia, p.buscar_pez = (lambda f, k: True), (lambda f: (650, 300))
+    assert not p.sin_carnada()
+
+
+def test_casilla_del_acceso_rapido_vacia_o_con_carnada():
+    from pathlib import Path
+    import cv2
+    import numpy as np
+    f = np.zeros((600, 800, 3), np.uint8)
+    assert pesca.acceso_vacio(f, "f1") is None              # la barra no se ve
+    f[560:600, 450:600] = cv2.imread(str(Path(__file__).parent / "fixtures" / "pesca" / "barra_accesos.png"))
+    assert [pesca.acceso_vacio(f, k) for k in ("f1", "f2", "f3", "f4", "5")] == [False, True, False, True, None]
+
+
+LUGAR = "Antes de ir a pescar, asegúrate de que tienes suficiente espacio en el inventario."
+
+
+def test_que_dice_el_juego():
+    from core.mensajes_pesca import LLENO, OTRO, que_dice
+    assert que_dice(["Has enganchado Gusano al anzuelo como cebo.", LUGAR]) == (LLENO, LUGAR)
+    assert que_dice(["Cambias el actual Cebo por Gusano.", "La longitud del pez capturado es de 5.30cm."]) is None
+    assert que_dice(["Pepe : no tengo suficiente espacio en el inventario", "Ana : vamos a pescar"]) is None      # jugadores
+    assert que_dice(["Necesitas una caña de pescar."])[0] == OTRO and que_dice([]) is None
+
+
+def test_sin_lugar_limpia_y_sigue_y_si_no_alcanza_lo_dice(monkeypatch):
+    from core.mensajes_pesca import LLENO
+    for libera in (True, False):
+        s = Sim(monkeypatch, abre_en=999.0)
+        p, limpiezas = s.pescador(espera_ventana=4.0), []
+
+        def limpiar():
+            limpiezas.append(p.res.rondas)
+            if libera:
+                s.abre_en = 1.0
+        p.limpiar, p.cada_limpieza = limpiar, 70
+        p.mensaje = lambda cuadros: (LLENO, LUGAR) if len(cuadros) == 3 else None
+        p._ult_limpieza = 0
+        p.parado = lambda: p.res.aciertos >= 2
+        r = p.correr()
+        assert limpiezas[0] == 1
+        assert (r.motivo_parada is None and r.aciertos == 2) if libera else (r.rondas == 2 and "está lleno" in r.motivo_parada)
+
+
+def test_la_parada_dice_lo_que_dijo_el_juego(monkeypatch):
+    s = Sim(monkeypatch, abre_en=999.0)
+    p = s.pescador(espera_ventana=2.0)
+    p.mensaje = lambda cuadros: ("otro", "Necesitas una caña de pescar.")
+    assert "Necesitas una caña" in p.correr().motivo_parada

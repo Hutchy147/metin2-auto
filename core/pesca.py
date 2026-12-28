@@ -130,3 +130,19 @@ def hit(frame: np.ndarray) -> bool:
     cx0, cy0, cx1, cy1 = CONTADOR
     sub[cy0:cy1, cx0:cx1] = 0
     return int(((sub[..., 2] > 220) & (sub[..., 1] > 190) & (sub[..., 0] < 90)).sum()) > 40
+
+
+# --- la carnada en el acceso rápido (Mateo, 27/12: que avise cuando se queda sin carnada) -------------------------------------------
+ACCESO_X = {"f1": 457, "f2": 490, "f3": 522, "f4": 554}      # borde izquierdo de cada casilla de la barra (800×600)
+
+
+def acceso_vacio(frame, tecla: str) -> Optional[bool]:
+    """¿La casilla de esa tecla (F1 a F4) está vacía? Mira debajo del rótulo: un objeto o su número se ven claros, y vacía es casi
+    negra. None si no se puede saber (otra tecla u otro tamaño de pantalla)."""
+    x = ACCESO_X.get(str(tecla).lower())
+    if x is None or not isinstance(frame, np.ndarray) or frame.shape[:2] != (600, 800):
+        return None
+    if int((frame[568:577, x + 1:x + 14].min(axis=2) > 170).sum()) < 12:      # no se ve el rótulo: la barra está tapada o es otra pantalla
+        return None
+    claros = int((frame[577:594, x + 6:x + 27].max(axis=2) > 95).sum())
+    return claros < 8
