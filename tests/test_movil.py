@@ -222,3 +222,46 @@ def test_las_tarjetas_dicen_de_que_cuenta_es_cada_ventana(monkeypatch):
     monkeypatch.setattr(clientes, "listar", lambda *a, **k: [{"id": "50", "nombre": "Ventana 1"}, {"id": "60", "nombre": "Ventana 2"}])
     vs = movil.ventanas(None, None, False, {"50": "tienda123"})
     assert [v["nombre"] for v in vs] == ["tienda123", "Ventana 2"]
+
+
+def _reinicio(modo, cuerpo, cierra=True):
+    ordenes, abierto = [], [True]
+
+    def orden(cmd, espera=0):
+        ordenes.append(cmd)
+        if cmd == "salir":
+            abierto[0] = not cierra
+        return {"ok": True, "detalle": {"modo": modo}} if abierto[0] else {"ok": False, "cerrado": True}
+    r = movil.reiniciar(cuerpo, orden=orden, arrancar=lambda: ordenes.append("abrir") or {"ok": True}, dormir=lambda s: None)
+    return r["ok"], ordenes
+
+
+def test_reiniciar_cierra_el_bot_y_lo_abre():
+    ok, ordenes = _reinicio(None, {})
+    assert ok and ordenes == ["estado", "salir", "estado", "abrir"]
+
+
+def test_reiniciar_con_un_modo_andando_pide_confirmar():
+    assert _reinicio("Minar", {}) == (False, ["estado"]) and _reinicio("Minar", {"confirmar": "si"})[0] is False
+    assert _reinicio("Minar", {"confirmar": True})[0] is True
+
+
+def test_reiniciar_no_abre_otro_bot_si_el_viejo_no_se_cierra():
+    ok, ordenes = _reinicio(None, {}, cierra=False)
+    assert not ok and "abrir" not in ordenes
+
+
+def test_el_panel_sirve_sus_letras_y_nada_mas_de_esa_carpeta(monkeypatch):
+    monkeypatch.setattr(movil, "token", lambda: "codigo-de-prueba-123456")
+    srv, _ = movil.servir(0, host="127.0.0.1")
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    try:
+        pagina = urllib.request.urlopen(base + "/").read().decode()
+        import re
+        letras = re.findall(r"url\((/fuentes/[^)]+)\)", pagina)
+        assert len(letras) == 5 and all(urllib.request.urlopen(base + u).status == 200 for u in letras)
+        with pytest.raises(urllib.error.HTTPError):
+            urllib.request.urlopen(base + "/fuentes/OFL.txt")
+    finally:
+        srv.shutdown()

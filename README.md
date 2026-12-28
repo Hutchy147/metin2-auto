@@ -18,7 +18,7 @@ con su tecla (con el juego en foco) o con un clic en la fila.
 |---|---|
 | `7` | **Minar:** busca vetas en el minimapa, va, las pica hasta que se agotan y junta con Z. Arrancá arriba del acantilado. Desde el 25/12 solo mina **Lágrima de Cielo** (`core/radar.py`, `VALORES`); las reglas están en `docs/mineria-logica.md` |
 | `9` | **Pesca:** tecla del cebo (F1) → ESPACIO → 3 toques al pez cuando el círculo del minijuego se pone rosado (pez adentro), en bucle. El personaje queda quieto frente al agua, con la caña equipada. Frena solo si no aparece la ventana (sin cebo o sin agua) o tras varias rondas perdidas. Config en `pesca` de `config.json`: `tecla_cebo` (por defecto `f1`: dejá el cebo en ese acceso rápido; vacía = clic der. en `cebo`, [x, y] del Gusano en el inventario, en píxeles del juego a 800x600; por defecto [775, 294]). Detalle en `docs/pesca.md` |
-| `8` | **Autocaza (EXP):** enciende el auto caza (K → Atacar → Empezar), Z, habilidades 1 y 2, F4 según la vida (F4 cada 2 s si no se lee la barra), 3 cada 15 s, F3 y 1 cada 60 s, 2 cada 113 s |
+| `8` | **Autocaza (EXP):** enciende el auto caza (K → Atacar → Empezar), Z, habilidades 1 y 2 al arrancar, F4 según la vida (F4 cada 2 s si no se lee la barra), 4 cada 12 s, 3 cada 15 s, F3 cada 60 s, 1 cada 63 s, 2 cada 113 s. F2 (muñecos de nieve) cada 30 min, cuando está rodeado de enemigos; después junta los baúles con un clic (`invocacion` en config.json: `{"activo": true, "tecla": "f2", "cada_min": 30, "enemigos": 4}`) |
 | `0` | Frena el modo activo |
 | `F10` | Guarda una muestra de la pantalla del juego en `muestras/` |
 
@@ -44,7 +44,8 @@ Las teclas **solo se mandan mientras la ventana del juego tiene el foco**.
 | `hp_bar` | Rectángulo de la barra de vida; lo escribe `tools.calibrar_vida` |
 | `pocion_vida` | `{"tecla": "f4", "umbral": 0.8, "espera": 1.5, "umbral_veneno": 0.9}`: poción roja solo si la vida baja del umbral; envenenado (ícono rojo arriba a la izquierda) usa `umbral_veneno` |
 | `pausa_por_actividad` | Segundos de pausa tras usar mouse o teclado (0 = apagado, por defecto) |
-| `revivir` | `{"activo": true, "max_muertes_hora": 3, "autocaza": true, "tecla_autocaza": "k", "reanudar": true}`: al morir hace clic en «Volver a Empezar Aquí», enciende el auto caza (K → «Empezar») y retoma el modo (ver `auto_m2/revivir.py`) |
+| `area_caza` | `{"activo": true, "esquinas": [[163, 649], [210, 697]], "medio": 6, "lejos": 60}`: el rectángulo del que no tiene que salir la Autocaza (dos esquinas opuestas, en coordenadas del juego). Si sale, vuelve caminando hasta el medio (a `medio` unidades del centro) sin cortarla. Deja el mouse sobre el minimapa (ver `core/area_caza.py`) |
+| `revivir` | `{"activo": true, "max_muertes_hora": 3, "autocaza": true, "tecla_autocaza": "k", "reanudar": true}`: al morir hace clic en «Volver a Empezar Aquí», se cura con la tecla de `pocion_vida` hasta tener la vida al máximo, si está rodeado camina a un lugar más tranquilo del área (`"correrse": false` lo apaga; `core/zonas.py`) y recién ahí enciende el auto caza (K → «Empezar») y retoma el modo (ver `auto_m2/revivir.py`) |
 | `alerta_sin_exp_min` | Minutos sin subir EXP antes de avisar (0 = apagado) |
 | `segundo_plano` | Experimental: teclas por mensaje a la ventana. El juego suele ignorarlas |
 | `guardia` | `{"activo": true, "tecla_panico": "pause", "periodo": 0.5, "lecturas": 2, "gracia": 10}`: hilo aparte que, si el juego pierde el foco con el modo Minar andando, suelta W/A/D y frena; suelta también las teclas huérfanas. `Pause` corta todo a mano. Cada parada queda en `paradas.log` con su causa |

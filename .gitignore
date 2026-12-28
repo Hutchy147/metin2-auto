@@ -35,6 +35,8 @@ vetas/mineria/
 control/*.png
 control/cam/
 control/orden.json
+control/invocacion.json
+control/zonas_caza.json*
 control/respuesta.json
 datasets/
 referencias/wiki/*/
@@ -57,7 +59,15 @@ vetas/puzzle_pesca/
 automatizador.*.log
 control/*/
 pesca/sesiones/
+pesca/items_vistos.npz
 scratchpad_capturas/
 vetas/evidencia_videos/
 # Restos del sistema anterior (`sondeo`, `turno`, `tablero`): no los usa el código actual
 mapas/sondeo/
+control/lagrima.json*
+
+# Generados (28/12): el modelo base lo baja solo ultralytics
+runs/
+yolov8n.pt
+dual.log
+control/dual_entrada.txt

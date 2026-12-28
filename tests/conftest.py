@@ -11,6 +11,31 @@ def paradas_log_en_tmp(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def avisos_en_tmp(monkeypatch, tmp_path):
+    """Ningún test escribe en los avisos reales: salían en el celular como si el personaje hubiera muerto (28/12)."""
+    from auto_m2 import vigia
+    anotar = vigia.anotar_aviso
+    monkeypatch.setattr(vigia, "anotar_aviso", lambda clave, texto, grave=False, ruta=str(tmp_path / "avisos.jsonl"):
+                        anotar(clave, texto, grave, ruta))
+
+
+@pytest.fixture(autouse=True)
+def rendimiento_en_tmp(monkeypatch, tmp_path):
+    """Ningún test escribe en el rendimiento.csv real: quedaban filas de 1969 (el reloj de mentira). La ruta es el valor por defecto
+    de `Rendimiento`, que se fija al cargar el módulo: cambiar la constante no alcanza."""
+    from auto_m2 import vigia
+    monkeypatch.setattr(vigia.Rendimiento.__init__, "__defaults__", (str(tmp_path / "rendimiento.csv"),))
+
+
+@pytest.fixture(autouse=True)
+def caza_en_tmp(monkeypatch, tmp_path):
+    """Ningún test toca el mapa de zonas ni la hora de la última invocación de verdad (control/)."""
+    from auto_m2 import automatizador as auto
+    monkeypatch.setattr(auto.Bot, "ZONAS_JSON", str(tmp_path / "zonas_caza.json"))
+    monkeypatch.setattr(auto.Bot, "INVOCACION_JSON", str(tmp_path / "invocacion.json"))
+
+
+@pytest.fixture(autouse=True)
 def sin_ventana_fija():
     """La ventana que fija el bot (core/windows.py) es del proceso: cada test arranca sin ninguna."""
     from core import windows

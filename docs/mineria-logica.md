@@ -315,3 +315,30 @@ tienen licencia, solo ideas. Los repos están como submódulos en la rama `refer
 
 "Metin2-AI" es predaalex/metin2-AI: 6 clientes a 800×600, el usuario ubica cada personaje en la veta a mano y el bot
 solo lee el chat con OCR y hace clic en un punto fijo. No camina ni busca vetas.
+
+## Cuánta Lágrima hay (27/12)
+
+- El HUD y el celular muestran el total de **Mineral Lágrima de Cielo** del inventario, no cuántos piques salieron bien. `core/lagrima.py` suma
+  las pilas de las cuatro páginas; lo del almacén no se ve. La refinada se cuenta aparte.
+- Se cuenta al prender Minar y al agotar una veta, como mucho cada 5 min (`contar_cada`), nunca mientras pica. Queda en `control/lagrima.json`.
+- Una página vale con dos lecturas iguales. Una pila cuyo número no se lee no se suma: el celular muestra «+» al lado del total.
+
+## Desconexiones, en todos los modos (27/12)
+
+| | Autocaza | Minar | Pesca | Cajas de pez | Tienda |
+|---|---|---|---|---|---|
+| Vuelve a entrar y sigue | sí | sí | sí | sí | no: frena y avisa |
+| Detecta «Seleccionar personaje» | sí | sí | sí | sí | no |
+| Se desconecta y el modo lo nota antes que el vigía | no aplica | sí | sí | sí | no |
+| Al volver, abre el inventario | no hace falta | no hace falta | sí | sí | no |
+| Revive y sigue | sí | sí | sí | sí | no |
+| Poción de vida y de veneno | sí | sí | sí | sí | no |
+
+La tienda no se retoma sola porque volvería a publicar. Tope: 5 reconexiones por hora, para todos. Los intentos: a los 5, 30, 60, 120 y
+300 s, y después cada 10 min durante 2 h (`ESPERAS_RECONEXION`).
+
+**Salir del juego** (Minar, Pesca, Cajas de pez): el guardia pone el modo en pausa (`Bot.perdio_foco`). Si volvés en menos de 5 min, avisa,
+espera 5 s y lo arranca de nuevo; si no, frena. Con 0 en la cuenta se cancela.
+
+**Autocaza trabada**: con 20 min sin subir la EXP reinicia una vez el auto caza del juego; si sigue igual, avisa. Son 20 porque la barra se
+lee a saltos de 1,66 % y en 30 sesiones una autocaza sana pasó muchas veces 5 a 15 min sin subir (`destrabar_autocaza_min`, 0 lo apaga).

@@ -8,6 +8,10 @@ from typing import Optional, Sequence
 
 import numpy as np
 
+# Al tomar una poción, el juego pinta en rojo oscuro (R 114) lo que todavía falta curar, a la derecha de la vida que ya hay (R 255).
+# Con el umbral flojo de siempre los dos cuentan: muerto y con una poción a medias se leía 83 % (28/12, 02:24).
+ROJO_VIDA_REAL = 170
+
 MIN_FILL = 0.02  # menos que esto no es una barra casi vacía: es que no la estamos viendo bien
 
 

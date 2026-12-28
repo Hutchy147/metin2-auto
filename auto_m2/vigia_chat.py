@@ -85,6 +85,8 @@ class VigiaChat:
             self._vistas[clave] = ahora
             if ":" in texto:
                 self._anotar(texto)
+            elif "copos" in clave:                           # el baúl de los muñecos de nieve: que quede en el registro si se juntó
+                log.info("Chat: %s", texto)
             if habla_de_bots(texto):
                 alertas.append(texto)
         return alertas

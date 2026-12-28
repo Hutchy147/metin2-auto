@@ -33,6 +33,8 @@ VIDA_BAJA_SEG = 2.0           # tiene que seguir baja este tiempo para avisar (u
 COOLDOWN_AVISO = 300.0   # segundos entre avisos del mismo tipo
 # Ícono de veneno (video del 05/12: 0,96 con él, ≤0,43 sin él). Zona donde puede aparecer: x0,y0,x1,y1.
 VENENO_ZONA, VENENO_UMBRAL = (140, 30, 260, 110), 0.85
+# La tienda no se retoma sola: publicaría de nuevo. Frena y avisa.
+SIN_RECONEXION = ("tienda", "reconectar")
 STOP_EVENTS = {"muerte": "murió", "desconexion_menu": "se desconectó"}
 
 # El bot anota acá cuándo mandó una tecla, para no confundirla con una tuya.
@@ -160,6 +162,7 @@ class Vigia:
         self.stop = threading.Event()
         self._exp_cambio = clock()
         self._exp_ref: Optional[float] = None
+        self._destrabada = False    # ya se reinició el auto caza en este rato sin EXP
         self._avisos: Dict[str, float] = {}
 
     # -- lo que consulta el bot ---------------------------------------------
@@ -232,9 +235,10 @@ class Vigia:
                                 cooldown=0, grave=True)
                     if ev["id"] == "muerte" and self.bot and modo_id:  # solo si el bot estaba andando
                         self.reviver().disparar(modo_id)
-                    if ev["id"] == "desconexion_menu" and modo_id == "minar":   # Mateo, 18/12: que vuelva a entrar y siga
+                    if ev["id"] == "desconexion_menu" and modo_id and modo_id not in SIN_RECONEXION:   # Mateo, 18/12 (Minar) y 27/12 (todos)
                         self.bot.reconectar(modo_id)
             self.detector.process_frame(frame, ahora, cb)
+            self._mirar_si_quedo_afuera(frame, ahora, cb)
 
         if not tapada and self.bot is not None and ahora - getattr(self, "_afk_t", -99.0) >= 5.0:
             try:
@@ -280,13 +284,22 @@ class Vigia:
             self.veneno, self._veneno_t = ahora_veneno, ahora
 
         if exp is not None and (self._exp_ref is None or abs(exp - self._exp_ref) >= 0.05):
-            self._exp_ref, self._exp_cambio = exp, ahora
+            self._exp_ref, self._exp_cambio, self._destrabada = exp, ahora, False
         if not modo:
-            self._exp_cambio = ahora
+            self._exp_cambio, self._destrabada = ahora, False
         else:
             if not self.rend.activa():
                 self.rend.iniciar(ahora, exp)
             self.rend.muestra(ahora, exp, modo)
+            # La barra se lee a saltos de 1,66 %: en 30 sesiones, una autocaza sana pasó muchas veces 5 a 15 min «sin subir».
+            trabada = float(self.cfg.get("destrabar_autocaza_min", 20))
+            if exp is not None and trabada > 0 and getattr(self.bot, "active_id", None) == "exp" and ahora - self._exp_cambio >= trabada * 60:
+                if self._destrabada:
+                    self.avisar("autocaza_trabada", f"⏳ Reinicié la autocaza y en {trabada:.0f} min tampoco subió la EXP. Mirá si hay monstruos.",
+                                cooldown=1800, grave=True)
+                elif self.bot.destrabar_autocaza():
+                    self._destrabada, self._exp_cambio = True, ahora
+                    self.avisar("autocaza_trabada", f"🏹 {trabada:.0f} min sin subir la EXP: reinicio la autocaza.", cooldown=0)
             minutos = float(self.cfg.get("alerta_sin_exp_min", 5))
             if minutos > 0 and modo != "Minar" and ahora - self._exp_cambio >= minutos * 60:
                 self.avisar("sin_exp", f"⏳ Hace {minutos:.0f} min que no sube la EXP con «{modo}» activo. "
@@ -295,6 +308,29 @@ class Vigia:
             texto = self.rend.cerrar(ahora, "Sesión")
             if texto:
                 log.info("Rendimiento · %s", texto)
+
+    canal_visto: Optional[int] = None     # el último canal leído con un modo andando: al reconectar se vuelve ahí
+    _canal_t = _afuera_t = float("-inf")
+    _afuera = 0
+
+    def _mirar_si_quedo_afuera(self, frame, ahora: float, cb) -> None:
+        """La desconexión que deja el juego en «Seleccionar personaje» (sin pasar por «Elegir Servidor») no la ve el detector: dos
+        lecturas seguidas valen como desconexión. De paso anota en qué canal está."""
+        if self.bot is None or not getattr(self.bot, "active", None) or self.cambiando_canal:
+            self._afuera = 0
+            return
+        from core.cambio_canal import UMBRAL, pantalla
+        if ahora - self._afuera_t >= 2.0:
+            self._afuera_t = ahora
+            self._afuera = self._afuera + 1 if pantalla(frame, "personajes") >= UMBRAL else 0
+            if self._afuera >= 2:
+                self._afuera = 0
+                cb({"id": "desconexion_menu"}, 1.0, frame)
+                return
+        if ahora - self._canal_t >= 20.0:
+            self._canal_t = ahora
+            from core.canal import leer_canal
+            self.canal_visto = leer_canal(frame) or self.canal_visto
 
     def revisar_ventana(self) -> bool:
         """Se cerró el cliente del juego del bot con un modo andando (22/12 16:59, el del minado): frena y avisa. No pasa a otro

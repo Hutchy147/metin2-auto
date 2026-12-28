@@ -8,6 +8,13 @@ from typing import Callable
 from auto_m2 import humano
 
 
+def posicion():
+    """Dónde está el cursor, en coordenadas de pantalla."""
+    p = wintypes.POINT()
+    ctypes.windll.user32.GetCursorPos(ctypes.byref(p))
+    return p.x, p.y
+
+
 def mover(x: int, y: int, rng=random, dormir: Callable[[float], None] = time.sleep) -> None:
     u = ctypes.windll.user32
     p = wintypes.POINT()

@@ -2,7 +2,7 @@
 
 Un hilo aparte, cada ~0,5 s:
 - si el juego pierde el foco mientras corre el modo radar (que hace clic y camina con W/A/D),
-  suelta todas las teclas y frena: si no, el bot tecleaba y hacía clic en otra ventana;
+  suelta todas las teclas y corta (el bot queda en pausa y sigue si volvés, `Bot.perdio_foco`): si no, tecleaba en otra ventana;
 - si quedan teclas apretadas y no hay ningún modo andando («huérfanas»: un hilo se colgó o
   murió a mitad de un tramo), las suelta.
 

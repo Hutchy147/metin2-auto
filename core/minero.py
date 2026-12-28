@@ -109,6 +109,7 @@ class Config:
     lejos_de_veta: float = 12.0        # unidades: más lejos que esto no se puede estar picando (a medir en el paso 4)
     contexto: float = 3.0              # s de clics y teclas que se guardan con «Minería finalizada»
     # recorrer los canales (`core/recorrido.py`)
+    contar_cada: float = 300.0         # s; como mucho cada cuánto cuenta la Lágrima del inventario (al empezar y al agotar una veta)
     cambia_canal: bool = True          # busca una Lágrima en todos los canales; si no hay, espera en el canal 1 a que salgan vetas. Prendido por defecto (Mateo, 25/12)
     mirar_canal: float = 3.0           # s en el punto medio, con todo leído, para dar un canal por mirado
     tras_golpes: float = 20.0          # s antes de volver a intentar un cambio que cortaron los golpes
@@ -181,7 +182,7 @@ class Minero:
                  ciclo_veta: Callable[..., None] = _nada, lector=None, al_lado: bool = False, caminante=None,
                  cambiar: Optional[Callable[[int], object]] = None,
                  pegan: Callable[[], bool] = lambda: False, aviso: Callable[[str], None] = _nada, rng=random,
-                 muestra_roca: Callable[..., object] = _nada) -> None:
+                 muestra_roca: Callable[..., object] = _nada, contar: Optional[Callable[[], None]] = None) -> None:
         self.ver, self.parado, self.cfg, self.mapa = ver, parado, config or Config(), mapa
         self._clic, self._clic_der, self._tecla = clic, clic_der, tecla
         self.seguir = seguir                       # mueve el cursor sin hacer clic (leer carteles)
@@ -222,6 +223,7 @@ class Minero:
         self.terminado: Optional[str] = None       # por qué terminó
         self.pegan, self.aviso, self.rng = pegan, aviso, rng
         self.muestra_roca = muestra_roca           # (cuadro, punto, tipo): datos para el detector de rocas (`core/ia_rocas.py`)
+        self.contar, self._toca_contar, self._contado = contar, contar is not None, float("-inf")     # abre el inventario y suma las pilas
         self._pegaban = False
         self.ritmo = Ritmo(rng, turno=self.cfg.turno, descanso=(self.cfg.descanso_min, self.cfg.descanso_max)) if self.cfg.ritmo else None
         self.cambiar = cambiar                     # (canal) -> el canal al que entró, "golpes" si lo cortaron, "lleno", o None si falló
@@ -362,6 +364,12 @@ class Minero:
             return
         if self._interrumpido(f) or self._regla_de_veta() or self.terminado:
             return
+        if self._toca_contar and self.estado == BUSCAR and self.contar is not None:
+            self._toca_contar = False
+            if self.reloj() - self._contado >= self.cfg.contar_cada:
+                self._contado = self.reloj()
+                self.contar()
+                return
         if self.ritmo and self.veta is not None:
             self.ritmo.trabaja(self.reloj())
         if self.estado in (MINAR, REUBICAR) and self._cambiar_por_mejor():
@@ -519,6 +527,7 @@ class Minero:
             if self.veta:
                 self.veta.agotada = True
             self._dejar("agotada")
+            self._toca_contar = True
 
     # -- canal ------------------------------------------------------------------------
     def _seguir_canal(self, f) -> None:

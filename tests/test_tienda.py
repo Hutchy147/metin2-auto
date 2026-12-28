@@ -211,7 +211,7 @@ def test_si_no_confirma_que_se_publico_lo_dice(pasa, dice):
     assert j.clics.count(OK_FINAL) == (2 if pasa == "no toma" else 1)
 
 
-def test_el_panel_tiene_un_boton_que_publica_y_otro_de_prueba(monkeypatch):
+def test_el_panel_tiene_un_solo_boton_de_tienda_y_publica(monkeypatch):
     tk = pytest.importorskip("tkinter")
     pedidos, clics = [], {}
 
@@ -221,7 +221,7 @@ def test_el_panel_tiene_un_boton_que_publica_y_otro_de_prueba(monkeypatch):
             self.withdraw()
 
     def bind(w, evento=None, fn=None, add=None):
-        if isinstance(w, tk.Label):
+        if isinstance(w, tk.Label) and evento == "<Button-1>":
             clics[w.cget("text")] = fn
     monkeypatch.setattr(tk, "Tk", Oculta)
     monkeypatch.setattr(tk.Misc, "bind", bind)
@@ -234,11 +234,11 @@ def test_el_panel_tiene_un_boton_que_publica_y_otro_de_prueba(monkeypatch):
     except tk.TclError:
         pytest.skip("sin pantalla")
     try:
-        clics["Tienda"](None)
-        clics["Tienda (prueba)"](None)
+        clics["Publicar tienda"](None)
+        assert "Prueba" not in clics                       # Mateo, 27/12: «quita el probar tienda»
     finally:
         root.destroy()
-    assert pedidos == [True, False]
+    assert pedidos == [True]
 
 
 def test_publica_solo_si_se_pide():

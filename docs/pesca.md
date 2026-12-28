@@ -124,3 +124,28 @@ enteros en 1080p de 16:10–17:35 y 19:40–20:20, con el chat legible. Cuadros 
   10 min; los de experiencia, 30. El resto solo sirve para eventos.
 - **Quemar en vez de abrir**: el pez que interesa conviene quemarlo en la hoguera (NPC Pescador), que da el pez muerto seguro. Abrirlo
   puede no darlo.
+
+## Orden del inventario: gusanos, matar y tirar peces (27/12)
+
+`core/limpieza_pesca.py`, prendido con el modo Pesca. Opciones en `config.json` → `pesca.limpieza`: `cada` (rondas entre limpiezas, 70, y una tras la primera; 0 = nunca),
+`reponer`, `matar`, `tirar`, `max_tirar` (0 = sin tope), `tambien` (otros peces a matar y tirar, por nombre exacto).
+
+- **Mata y tira** solo los 15 comunes: Lucioperca, Lucioperca Grande, Pez Mandarín, Carpa, Salmón, Carpa Herbívora, Trucha de Arroyo, Trucha de
+  Río, Trucha Arco Iris, Anguila, Gardí, Perca, Tenchi, Barbo y Pez Loto.
+- **Conserva** cualquier otro pez. Los que piden Libro de pesca (wiki en inglés): Yabby (+100 % EXP 30 min), Carpa Dorada (+50 % EXP 30 min),
+  Ayu (+10 % EXP 30 min), Eperlano, Shiri, Carpa Espejo, Chana, Miracielo y Cangrejo Real.
+- **Corte a baúles:** `pesca.corte_a_baules` = `"2026-12-27 19:30"` corta la pesca a esa hora, limpia y prende Cajas de pez. Vacío = no corta.
+- Fuentes: <https://en-wiki.metin2.gameforge.com/index.php/Fishing> (efectos) y
+  <https://es-wiki.metin2.gameforge.com/index.php/Items_de_Pesca> (nombres en español, página de 2017).
+
+### Mejoras del 27/12 (después del evento)
+
+- **Inventario casi lleno:** a las 19:29 el juego dejó de abrir la pesca («asegúrate de que tienes suficiente espacio en el inventario»). Ahora también limpia cuando quedan `min_libres` casillas libres o menos en la página I (4), como mucho cada 10 tiros.
+- **Memoria:** lo que ya miró en el inventario queda en `pesca/items_vistos.npz` (local). Para que vuelva a mirar todo, borrar ese archivo.
+- **Corte a baúles:** si la pesca se frena sola en los 15 minutos anteriores a `corte_a_baules`, pasa igual a armar baúles.
+
+### Lanzamiento sin ventana: leer qué dice el juego (27/12)
+
+El pescador guarda tres cuadros después de lanzar (0,8, 1,6 y 3 s) y, si la ventana no abre, lee el chat (`core/mensajes_pesca.py`). «Asegúrate
+de que tienes suficiente espacio en el inventario» → limpia y sigue; si vuelve a pasar enseguida, frena y lo dice. Cualquier otro mensaje
+sobre pescar sale en el motivo de la parada. Sin RapidOCR queda el freno de siempre.

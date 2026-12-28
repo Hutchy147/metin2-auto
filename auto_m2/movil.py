@@ -36,8 +36,9 @@ CONTROL = os.path.join(BASE_DIR, "control")
 MINERIA = os.path.join(BASE_DIR, "vetas", "mineria")
 REDES = [ipaddress.ip_network(r) for r in ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "::1/128")]
 # Órdenes que acepta desde el celular (el bot además tiene su propia lista cerrada).
-MODOS = {"minar": "Minar", "pesca": "Pesca", "exp": "Autocaza"}
-TIPOS = {"text/html": ".html", "application/manifest+json": ".webmanifest", "text/javascript": ".js", "image/png": ".png", "image/svg+xml": ".svg"}
+MODOS = {"minar": "Minar", "pesca": "Pesca", "puzzle": "Cajas de pez", "exp": "Autocaza"}
+TIPOS = {"text/html": ".html", "application/manifest+json": ".webmanifest", "text/javascript": ".js", "image/png": ".png", "image/svg+xml": ".svg", "font/ttf": ".ttf"}
+FUENTES = os.path.join(BASE_DIR, "ui", "fuentes")
 _orden_lock = threading.Lock()
 
 
@@ -155,6 +156,11 @@ def resumen_mineria(carpeta: Optional[str] = None, ahora: Optional[float] = None
                                  "evento": ev, "mensaje": msg, "resultado": fila.get("resultado", "")})
         r["ultimo"] = fila.get("hora")
     r["veta"] = veta_actual
+    try:                                                   # cuánta Lágrima hay en el inventario (la cuenta el bot)
+        with open(os.path.join(CONTROL, "lagrima.json"), encoding="utf-8") as f:
+            r["lagrima"] = json.load(f)
+    except (OSError, ValueError):
+        r["lagrima"] = None
     r["eventos"] = r["eventos"][-25:][::-1]
     if r["ultimo"]:
         try:
@@ -214,7 +220,8 @@ def estado_completo() -> Dict[str, Any]:
     e = {"bot": "cerrado" if bot.get("cerrado") else ("ok" if bot.get("ok") else "error"), "detalle": bot.get("detalle"),
          "mineria": resumen_mineria(), "hora": time.strftime("%H:%M:%S")}
     d = bot.get("detalle") if isinstance(bot.get("detalle"), dict) else {}
-    e["modo"] = d.get("modo")
+    for k in ("modo", "modo_id", "pausa", "cifras"):
+        e[k] = d.get(k)
     e["foco"] = d.get("foco")
     e["vida"] = d.get("vida")
     e["pantalla"] = d.get("pantalla")
@@ -254,14 +261,14 @@ class Manejador(BaseHTTPRequestHandler):
         dado = self.headers.get("X-Token") or (q.get("t") or [""])[0]
         return bool(dado) and hmac.compare_digest(dado.encode(), self.clave.encode())
 
-    def _archivo(self, nombre: str) -> None:
-        ruta = os.path.normpath(os.path.join(UI, nombre))
-        if not ruta.startswith(os.path.normpath(UI) + os.sep) or not os.path.isfile(ruta):
+    def _archivo(self, nombre: str, carpeta: str = UI) -> None:
+        ruta = os.path.normpath(os.path.join(carpeta, nombre))
+        if not ruta.startswith(os.path.normpath(carpeta) + os.sep) or not os.path.isfile(ruta):
             return self._enviar(404, b"{}")
         ext = os.path.splitext(ruta)[1]
         tipo = next((t for t, e in TIPOS.items() if e == ext), "application/octet-stream")
         with open(ruta, "rb") as f:
-            self._enviar(200, f.read(), tipo + ("; charset=utf-8" if tipo.startswith("text") else ""), cache=ext == ".png")
+            self._enviar(200, f.read(), tipo + ("; charset=utf-8" if tipo.startswith("text") else ""), cache=ext in (".png", ".ttf"))
 
     def _imagen(self, ruta: str) -> None:
         import cv2
@@ -284,6 +291,10 @@ class Manejador(BaseHTTPRequestHandler):
             return self._archivo("index.html")
         if camino in ("/manifest.webmanifest", "/sw.js", "/icono.png", "/icono.svg"):
             return self._archivo(camino[1:])
+        if re.fullmatch(r"/iconos/[a-z_]+\.png", camino):      # los íconos de los botones: no dicen nada de la cuenta
+            return self._archivo(camino[1:])
+        if re.fullmatch(r"/fuentes/[A-Za-z-]+\.ttf", camino):
+            return self._archivo(camino[9:], FUENTES)
         if not self._autorizado():
             return self._json({"ok": False, "detalle": "falta el código"}, 401)
         if camino == "/api/estado":
@@ -325,6 +336,12 @@ class Manejador(BaseHTTPRequestHandler):
         if camino == "/api/iniciar":            # abre el bot si está cerrado (abrir el juego con el launcher viene más adelante)
             r = arrancar_bot()
             return self._json(r, 200 if r.get("ok") else 503)
+        if camino == "/api/reiniciar":          # cierra y abre el bot y este panel, para que tomen una versión nueva
+            r = reiniciar(cuerpo)
+            self._json(r, 200 if r.get("ok") else 409)
+            if r.get("ok"):
+                threading.Thread(target=_relevar_panel, daemon=True).start()
+            return None
         if camino == "/api/cuenta":             # abrir una cuenta del launcher: {"nombre": "hutchy"}; el bot la pone en cola
             nombre = str(cuerpo.get("nombre") or "")
             if not re.fullmatch(r"[\w.\-]{1,40}", nombre):
@@ -382,6 +399,42 @@ def arrancar_bot(espera: float = 30.0, lanzar=None, vivo=None, dormir=time.sleep
             if vivo():
                 return {"ok": True, "detalle": "Bot abierto. Elegí el modo y tocá Prender."}
         return {"ok": False, "detalle": "abrí el bot pero todavía no contesta; mirá la PC"}
+
+
+# --- reiniciar (Mateo, 27/12: «no veo la versión nueva»: se había reiniciado el bot, pero este panel seguía con el código de la mañana)
+
+def reiniciar(cuerpo: Dict[str, Any], orden=None, arrancar=None, dormir=time.sleep) -> Dict[str, Any]:
+    """Cierra el bot y lo abre de nuevo, sin prender ningún modo. Con un modo andando pide {"confirmar": true}."""
+    orden, arrancar = orden or ordenar, arrancar or arrancar_bot
+    r = orden("estado", espera=4.0)
+    modo = (r.get("detalle") or {}).get("modo") if r.get("ok") and isinstance(r.get("detalle"), dict) else None
+    if modo and cuerpo.get("confirmar") is not True:
+        return {"ok": False, "detalle": f"está andando {modo}"}
+    if not r.get("cerrado"):
+        orden("salir", espera=8.0)
+        for _ in range(10):                                # hasta que se cierre: el bot no deja abrir una segunda instancia
+            dormir(1.0)
+            if orden("estado", espera=1.5).get("cerrado"):
+                break
+        else:
+            return {"ok": False, "detalle": "el bot no se cerró; mirá la PC"}
+        dormir(1.0)
+    r = arrancar()
+    return {"ok": True, "detalle": "Bot y panel reiniciados." if r.get("ok") else f"Reinicié el panel, pero {r.get('detalle')}"}
+
+
+def _relevar_panel() -> None:
+    """Abre otro panel, que espera a que este se cierre, y se cierra. Hereda los permisos de este."""
+    import subprocess
+    time.sleep(1.0)                                        # que la respuesta llegue al celular
+    exe = os.path.join(BASE_DIR, ".venv", "Scripts", "pythonw.exe")
+    try:
+        subprocess.Popen([exe, "-m", "auto_m2.movil"], cwd=BASE_DIR, close_fds=True, env={**os.environ, "M2_RELEVO": "1"},
+                         creationflags=getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+    except OSError:
+        log.exception("No pude abrir el panel nuevo: sigo con este")
+        return
+    os._exit(0)
 
 
 # --- apagar la PC (Mateo, 22/12: la apaga desde el celular y la prende el servidor de la casa por Wake-on-LAN) ---------------------
@@ -468,9 +521,16 @@ def _una_sola_instancia() -> None:
     if os.name != "nt":
         return
     import ctypes
-    h = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\m2_panel_movil")
-    if ctypes.windll.kernel32.GetLastError() == 183:                     # ERROR_ALREADY_EXISTS
-        raise SystemExit(0)
+    k = ctypes.windll.kernel32
+    for intento in range(20):
+        h = k.CreateMutexW(None, False, "Local\\m2_panel_movil")
+        if k.GetLastError() != 183:                                      # ERROR_ALREADY_EXISTS
+            break
+        k.CloseHandle(h)
+        if not os.environ.get("M2_RELEVO") or intento == 19:             # con relevo espera a que se cierre el anterior
+            raise SystemExit(0)
+        time.sleep(0.5)
+    os.environ.pop("M2_RELEVO", None)
     globals()["_MUTEX"] = h
 
 

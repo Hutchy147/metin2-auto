@@ -136,3 +136,35 @@ def test_la_desconexion_se_avisa_una_vez_con_el_bot_frenado(monkeypatch):
     for s in (0, 60, 120):
         t[0] = s; vg.procesar(barra(1.0))
     assert len(avisos) == 1 and "desconectó" in avisos[0]
+
+
+def test_autocaza_trabada_se_reinicia_una_vez_y_despues_avisa(monkeypatch):
+    class Bot:
+        active, active_id, pedidos, puede = "Autocaza", "exp", 0, False
+        def destrabar_autocaza(self):
+            self.pedidos += self.puede
+            return self.puede
+    t, exp, b = [0.0], [40.0], Bot()
+    monkeypatch.setattr("core.scale.read_exp", lambda f: (None, exp[0], []) if exp[0] is not None else None)
+    monkeypatch.setattr(v, "anotar_aviso", lambda *a, **k: None)
+    vg = v.Vigia({"alerta_sin_exp_min": 0}, bot=b, clock=lambda: t[0])
+    avisos = []
+    monkeypatch.setattr(vg, "avisar", lambda c, texto, **k: avisos.append(texto))
+
+    def a_los(minutos):
+        t[0] = minutos * 60 + 1
+        vg.procesar(barra(1.0))
+    vg.procesar(barra(1.0))
+    a_los(15); a_los(20)
+    assert b.pedidos == 0 and not avisos                    # sin foco no se toca, y queda para la próxima lectura
+    b.puede = True
+    a_los(21); a_los(30)
+    assert b.pedidos == 1 and "reinicio" in avisos[-1]
+    a_los(42)
+    assert b.pedidos == 1 and "tampoco" in avisos[-1]
+    exp[0] = 41.7
+    a_los(43); a_los(64)
+    assert b.pedidos == 2                                   # volvió a subir: la próxima vez se reinicia de nuevo
+    exp[0], b.active_id = None, "exp"
+    a_los(200)
+    assert b.pedidos == 2                                   # sin leer la barra no se sabe si está trabada

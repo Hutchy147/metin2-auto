@@ -120,9 +120,15 @@ def test_el_aviso_del_lanzador_tres_veces_corta_y_avisa(monkeypatch):
     assert "No pude reconectar" in b.vigia.avisos[-1] and "lanzador" in b.vigia.avisos[-1]
 
 
-def test_sin_internet_prueba_cinco_veces_y_avisa(monkeypatch):
-    b = _bot(monkeypatch, Juego(*["conectando"] * 9))
+def test_sin_internet_insiste_dos_horas_y_avisa(monkeypatch):
+    b = _bot(monkeypatch, Juego(*["conectando"] * 40))
     assert _corre(b) == list(auto.ESPERAS_RECONEXION) and b.prendidos == [] and "No pude" in b.vigia.avisos[-1]
+    assert len([a for a in b.vigia.avisos if "cada 10 minutos" in a]) == 1 and sum(auto.ESPERAS_RECONEXION) >= 7200
+
+
+def test_si_internet_vuelve_en_la_etapa_lenta_sigue(monkeypatch):
+    b = _bot(monkeypatch, Juego(*["conectando"] * 7))
+    assert _corre(b)[-1] == 600 and b.prendidos == ["minar"]
 
 
 def test_si_lo_frenan_no_vuelve_a_entrar(monkeypatch):
@@ -145,8 +151,9 @@ def test_demasiadas_desconexiones_en_una_hora_no_insiste(monkeypatch):
     assert b.reconectar("minar") is False and b.active is None and "no reconecto más" in b.vigia.avisos[-1]
 
 
-@pytest.mark.parametrize("modo, reconecta", [("minar", ["minar"]), ("exp", []), ("tienda", []), (None, [])])
-def test_el_vigia_reconecta_solo_si_estaba_minando(monkeypatch, modo, reconecta):
+@pytest.mark.parametrize("modo, reconecta", [("minar", ["minar"]), ("exp", ["exp"]), ("pesca", ["pesca"]), ("puzzle", ["puzzle"]),
+                                             ("tienda", []), (None, [])])
+def test_el_vigia_reconecta_todos_los_modos(monkeypatch, modo, reconecta):
     class Det:
         def process_frame(self, frame, now, cb): cb({"id": "desconexion_menu"}, 1.0, frame)
 
@@ -162,3 +169,127 @@ def test_el_vigia_reconecta_solo_si_estaba_minando(monkeypatch, modo, reconecta)
     monkeypatch.setattr("core.scale.read_exp", lambda f: None)
     vg.procesar(np.zeros((600, 800, 3), np.uint8))
     assert b.pedidos == reconecta
+
+
+def _afuera(monkeypatch, juego):
+    b = _bot(monkeypatch, juego)
+    b.pedidos, b.paradas = [], []
+    monkeypatch.setattr(b, "reconectar", lambda m: b.pedidos.append(m))
+    monkeypatch.setattr(b, "parar", lambda c: b.paradas.append(c))
+    monkeypatch.setattr(auto, "registrar_parada", lambda *a, **k: None)
+    return b
+
+
+@pytest.mark.parametrize("pantalla, reconecta", [("servidores", True), ("personajes", True), ("lleno", True), ("mundo", False)])
+def test_si_el_modo_se_da_cuenta_antes_que_el_vigia_tambien_reconecta(monkeypatch, pantalla, reconecta):
+    j = Juego()
+    j.p = pantalla
+    b = _afuera(monkeypatch, j)
+    run = b._run = auto.Run(auto.MODES["pesca"], "pesca")
+    b._cortar(run, "3 lanzamientos sin ventana")
+    assert (b.pedidos, b.paradas) == ((["pesca"], []) if reconecta else ([], ["3 lanzamientos sin ventana"]))
+    run.stop.set()
+    b._cortar(run, "otra")
+    assert len(b.pedidos) + len(b.paradas) == 1               # ya frenado: nada
+
+
+def _vuelve(monkeypatch, corte, desde, modo="pesca"):
+    b = _bot(monkeypatch, Juego())
+    b._pesca_desde, abierto, teclas = desde, [False], []
+    monkeypatch.setattr("core.ventanas.abierta", lambda f, n: abierto[0])
+    monkeypatch.setattr(b, "tocar", lambda k: (teclas.append(k), abierto.__setitem__(0, len(teclas) >= 2)))
+    monkeypatch.setattr(auto, "load_config", lambda: {"pesca": {"corte_a_baules": corte}})
+    parado = type("E", (), {"wait": lambda self, s: False})()
+    return b._al_volver(modo, parado), teclas
+
+
+def test_al_volver_abre_el_inventario_y_respeta_la_hora_de_corte(monkeypatch):
+    ahora = time.time()
+    hace = time.strftime("%Y-%m-%d %H:%M", time.localtime(ahora - 120))
+    assert _vuelve(monkeypatch, "", ahora - 900) == ("pesca", ["i", "i"])          # la primera I no la tomó
+    assert _vuelve(monkeypatch, hace, ahora - 900)[0] == "puzzle"                  # la hora pasó mientras estaba afuera
+    assert _vuelve(monkeypatch, "", ahora, "puzzle") == ("puzzle", ["i", "i"])
+    assert _vuelve(monkeypatch, hace, ahora - 900, "exp") == ("exp", [])
+
+
+def test_quedar_en_seleccionar_personaje_vale_como_desconexion():
+    class Bot:
+        active = "Autocaza"
+    reloj, vistos = [0.0], []
+    vg = v.Vigia({}, bot=Bot(), clock=lambda: reloj[0])
+    def mira(im):
+        reloj[0] += 2.5
+        vg._mirar_si_quedo_afuera(im, reloj[0], lambda ev, *_: vistos.append(ev["id"]))
+    mira(IM["personajes"]); mira(MUNDO); mira(IM["personajes"])
+    assert vistos == []
+    mira(IM["personajes"])
+    assert vistos == ["desconexion_menu"]
+    vg.cambiando_canal = True
+    for _ in range(4):
+        mira(IM["personajes"])
+    assert len(vistos) == 1
+
+
+# -- un cartel que el bot no conoce («tu cuenta está desconectada», Mateo, 28/12) -----
+
+def _cartel(fondo="servidores"):
+    """Un cartel con otro texto: el marco y el botón del juego, sin las letras del que ya se conoce."""
+    f = IM[fondo].copy()
+    f[250:350, 262:538] = IM["aviso"][250:350, 262:538]
+    f[270:302, 275:525] = IM["aviso"][303:308, 275:525].mean(axis=(0, 1)).astype(np.uint8)
+    return f
+
+
+IM["cartel"] = _cartel()
+
+
+def test_reconoce_cualquier_cartel_por_su_boton_ok():
+    assert all(cc.pantalla(IM["cartel"], n) < cc.UMBRAL for n in ("lleno", "sesion", "cancelar"))
+    assert cc.boton_ok(IM["cartel"]) == (400, 321) and cc.boton_ok(IM["aviso"]) == (400, 321)
+    for n in IM:
+        if n not in ("cartel", "aviso", "lleno"):
+            assert cc.boton_ok(IM[n]) is None, n
+
+
+class ConCartel(Juego):
+    """El cartel desconocido sale al dar OK; hay que cerrarlo o los clics siguientes no hacen nada."""
+
+    def clic(self, x, y):
+        if self.p == "cartel":
+            if abs(x - 400) <= 3 and abs(y - 321) <= 3:
+                self.p = "servidores"
+            return True
+        return super().clic(x, y)
+
+
+def test_le_da_ok_y_vuelve_a_probar_hasta_que_entra(monkeypatch):
+    j = ConCartel("cartel", "cartel")
+    b = _bot(monkeypatch, j)
+    assert _corre(b) == [5] and j.canales == [5, 5, 5] and b.prendidos == ["minar"]
+
+
+def test_si_el_cartel_sigue_saliendo_espera_y_no_abandona(monkeypatch):
+    j = ConCartel(*["cartel"] * 7)
+    b = _bot(monkeypatch, j)
+    assert _corre(b) == [5, 30, 60] and len(j.canales) == 8 and b.prendidos == ["minar"]
+
+
+def test_si_el_cartel_ya_estaba_puesto_lo_cierra_antes_de_entrar(monkeypatch):
+    j = ConCartel()
+    j.p = "cartel"
+    b = _bot(monkeypatch, j)
+    assert _corre(b) == [5] and j.canales == [5] and b.prendidos == ["minar"]
+
+
+def test_guarda_la_captura_del_cartel_que_no_conoce(monkeypatch):
+    b = _bot(monkeypatch, ConCartel("cartel"))
+    guardadas = []
+    b.vigia.guardar_captura = lambda f, nombre: guardadas.append(nombre)
+    _corre(b)
+    assert guardadas == ["cartel_al_entrar"]
+
+
+def test_al_volver_a_la_autocaza_espera_a_que_cargue_el_juego(monkeypatch):
+    b, esperas = _bot(monkeypatch, Juego()), []
+    parado = type("E", (), {"wait": lambda self, s: esperas.append(s) or False})()
+    assert b._al_volver("exp", parado) == "exp" and sum(esperas) >= 3

@@ -15,9 +15,12 @@ ZONAS: Dict[str, Tuple[int, int, int, int]] = {
     "personajes": (10, 30, 140, 55), "mundo": (650, 25, 690, 135),
     "lleno": (272, 275, 530, 295),          # «¡Este canal está lleno! Por favor, selecciona otro.»
     "sesion": (275, 270, 522, 300),         # «No se ha podido abrir el cliente. Por favor, arranca de nuevo el lanzador…»
+    "aviso": (371, 311, 429, 331),          # el botón «OK», igual en todos los carteles del juego: reconoce los que no están acá
+    "aviso_hundido": (371, 311, 429, 331),  # el mismo, apretado
     "cancelar": (371, 311, 430, 330),       # botón del cuadro «Te estás conectando al servidor» / «Registro en curso…»
 }
 UMBRAL = 0.6
+UMBRAL_OK = 0.75             # el botón «OK» es chico y liso: da 1,00 en los carteles y hasta 0,63 en el resto de las pantallas
 MARGEN = 25
 SALIR = (400, 358)           # botón «Salir» del menú de Esc (no «Fin del Juego», que cierra el juego)
 OK = (523, 490)
@@ -53,6 +56,22 @@ def cargar() -> Dict[str, "cv2.Mat"]:
         for n in ZONAS:
             _cache[n] = cv2.imread(str(CARPETA / f"{n}.png"))
     return _cache
+
+
+def boton_ok(frame) -> Optional[Tuple[int, int]]:
+    """Centro del botón «OK» si hay un cartel puesto, diga lo que diga; None si no. El 28/12 salió uno de cuenta desconectada que no
+    estaba en `ZONAS`: el bot no lo veía, los clics de atrás no hacían nada y los intentos fallaban sin que nadie le diera OK."""
+    x0, y0, x1, y1 = ZONAS["aviso"]
+    x, y = x0 - MARGEN, y0 - MARGEN
+    zona = frame[y:y1 + MARGEN, x:x1 + MARGEN]
+    for nombre in ("aviso", "aviso_hundido"):
+        t = cargar()[nombre]
+        if zona.shape[0] < t.shape[0] or zona.shape[1] < t.shape[1]:
+            return None
+        _, v, _, (dx, dy) = cv2.minMaxLoc(cv2.matchTemplate(zona, t, cv2.TM_CCOEFF_NORMED))
+        if v >= UMBRAL_OK:
+            return x + dx + t.shape[1] // 2, y + dy + t.shape[0] // 2
+    return None
 
 
 class _Cancelado(Exception):
@@ -95,6 +114,8 @@ class Cambiador:
         self._clic, self._tecla = clic, tecla
         self.motivo = ""
         self.lleno = False          # el último intento terminó en «canal lleno»
+        self.cartel = False         # el último intento terminó en un cartel desconocido (se le dio OK)
+        self.al_ver_cartel: Callable = lambda frame: None      # para guardar la captura: así se sabe qué decía
         self.sesion = False         # «No se ha podido abrir el cliente» en todos los intentos: hay que abrir el lanzador a mano
 
     def _cortar(self) -> bool:
@@ -120,11 +141,12 @@ class Cambiador:
             self.dormir(0.5)
         return False
 
-    def esperar_uno(self, nombres, tope: float) -> bool:
+    def esperar_uno(self, nombres, tope: float, cartel: bool = False) -> bool:
+        """Alguna de esas pantallas o, con `cartel`, cualquier cartel con «OK»."""
         fin = self.reloj() + tope
         while self.reloj() < fin and not self._cortar():
             f = self.capturar()
-            if any(pantalla(f, n) >= UMBRAL for n in nombres):
+            if any(pantalla(f, n) >= UMBRAL for n in nombres) or (cartel and boton_ok(f) is not None):
                 return True
             self.dormir(0.5)
         return False
@@ -197,30 +219,35 @@ class Cambiador:
         for _ in range(5):
             if not self._hay_aviso():
                 return True
-            self.clic(*ACEPTAR_LLENO)
+            f = self.capturar()
+            conocido = any(pantalla(f, n) >= UMBRAL for n in ("lleno", "sesion", "cancelar"))
+            self.clic(*(ACEPTAR_LLENO if conocido else boton_ok(f) or ACEPTAR_LLENO))
             self.dormir(1.0)
         return not self._hay_aviso()
 
     def _hay_aviso(self) -> bool:
         f = self.capturar()
-        return any(pantalla(f, n) >= UMBRAL for n in ("lleno", "sesion", "cancelar"))
+        return boton_ok(f) is not None or any(pantalla(f, n) >= UMBRAL for n in ("lleno", "sesion", "cancelar"))
 
     def _entrar(self, canal: int) -> bool:
-        """Elige el canal y entra. Si sale «No se ha podido abrir el cliente», le da OK y vuelve a conectar, hasta `INTENTOS_SESION`
-        veces en total. Si en el medio lo frenan, no insiste."""
+        """Elige el canal y entra. Si sale «No se ha podido abrir el cliente» u otro cartel, le da OK y vuelve a conectar, hasta
+        `INTENTOS_SESION` veces en total. Si en el medio lo frenan, no insiste."""
         for intento in range(1, INTENTOS_SESION + 1):
-            self.sesion = False
+            self.sesion = self.cartel = False
             if self._conectar(canal):
                 if intento > 1:
                     self.avisar(f"Cambio de canal: conectó en el intento {intento}.")
                 return True
-            if not self.sesion:
+            if not self.sesion and not self.cartel:
                 return False
-            self.avisar(f"Cambio de canal: «No se ha podido abrir el cliente» (intento {intento} de {INTENTOS_SESION}).")
+            que = "«No se ha podido abrir el cliente»" if self.sesion else "salió un cartel y le di OK"
+            self.avisar(f"Cambio de canal: {que} (intento {intento} de {INTENTOS_SESION}).")
             if self.cancelar():
                 break
             if intento < INTENTOS_SESION:
-                self.dormir(2.0)
+                self.dormir(2.0 if self.sesion else 5.0)
+        if self.cartel:                                           # puede ser pasajero (la sesión anterior todavía abierta): se insiste más tarde
+            return self._falla("sigue saliendo un cartel al entrar.")
         return self._falla("no se pudo abrir el cliente: hay que abrir el lanzador e iniciar sesión.")
 
     def _conectar(self, canal: int) -> bool:
@@ -233,7 +260,7 @@ class Cambiador:
         self.clic(x, y)
         self.dormir(0.6)
         self.clic(*OK)
-        if not self.esperar_uno(("personajes", "lleno", "sesion"), 40):
+        if not self.esperar_uno(("personajes", "lleno", "sesion"), 40, cartel=True):
             return self._falla("no llegué a «Seleccionar personaje».")
         if pantalla(self.capturar(), "sesion") >= UMBRAL:
             self.sesion = True
@@ -242,6 +269,14 @@ class Cambiador:
             self.lleno = True
             self._cerrar_aviso()
             return self._falla(f"el CH{canal} está lleno.")
+        f = self.capturar()
+        if boton_ok(f) is not None:
+            self.cartel = True
+            self.al_ver_cartel(f)
+            self._cerrar_aviso()
+            if pantalla(self.capturar(), "personajes") < UMBRAL:
+                return False
+            self.cartel = False                                   # estaba encima de «Seleccionar personaje»: ya se puede entrar
         self.dormir(0.8)
         if self.antes_de_jugar is not None and not self.antes_de_jugar():
             return self._falla("no encuentro el personaje.")

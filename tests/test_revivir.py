@@ -131,7 +131,7 @@ def test_si_atacar_ya_esta_encendido_no_lo_toca():
 
 
 def test_cierra_la_ventana_si_queda_abierta():
-    r, v, b, clics = armar({"autocaza": True}, [con_menu(), SIN_MENU, con_ventana(True), con_ventana(True), SIN_MENU])
+    r, v, b, clics = armar({"autocaza": True}, [con_menu(), SIN_MENU] + [con_ventana(True)] * 3 + [SIN_MENU])
     assert r.revivir("m3") and b.teclas == ["k", "k"]   # K abre, K cierra
 
 
@@ -143,7 +143,7 @@ def test_si_atacar_no_se_enciende_no_aprieta_empezar_y_avisa():
 
 def test_si_la_ventana_nunca_se_abre_avisa():
     r, v, b, clics = armar({"autocaza": True}, [con_menu(), SIN_MENU])
-    assert r.revivir("m3") and b.teclas == ["k", "k"] and "no pude encender" in v.avisos[-1]
+    assert r.revivir("m3") and b.teclas == ["k", "k", "k"] and "no pude encender" in v.avisos[-1]
 
 
 def test_al_reanudar_el_modo_no_enciende_el_autocaza_dos_veces():
@@ -185,3 +185,210 @@ def test_frenada_a_mano_no_revive_sola():
     r, v, b, clics = armar({"reanudar": True}, [con_menu(), SIN_MENU])
     b.frenado_hace_poco = lambda: True
     assert r.revivir("7") is False and clics == [] and "no revivo" in v.avisos[-1]
+
+
+# -- la ventana de verdad (28/12 01:04: quedó abierta, con Atacar apagado y sin empezar) -----
+
+APAGADA = cv2.imread(os.path.join(os.path.dirname(__file__), "fixtures", "autocaza_apagada.png"))
+
+
+class Autocaza:
+    """La ventana del juego: K la abre y la cierra (tarda `lenta` s en verse, e ignora las primeras `sordas`), y los tres botones."""
+
+    def __init__(self, lenta=0.3, sordas=0, clics_perdidos=0):
+        self.lenta, self.sordas, self.perdidos = lenta, sordas, clics_perdidos
+        self.abierta_en, self.atacar, self.andando, self.empezares = None, False, False, 0
+        self.r, self.v, self.b, _ = armar({}, [SIN_MENU])
+        self.r.capturar, self.r.clic, self.b.tocar = self.foto, self.clic, self.tecla
+
+    def tecla(self, k):
+        self.b.teclas.append(k)
+        if self.sordas:
+            self.sordas -= 1
+        else:
+            self.abierta_en = self.r.reloj() + self.lenta if self.abierta_en is None else None
+
+    def foto(self):
+        if self.abierta_en is None or self.r.reloj() < self.abierta_en:
+            return SIN_MENU
+        f = APAGADA.copy()
+        if self.atacar:
+            on = cv2.imread(os.path.join(TEMPLATES_DIR, revivir.ATACAR_ENCENDIDO))
+            x, y = 340 + revivir.OFFSET_ATACAR_CAJA[0], 64 + revivir.OFFSET_ATACAR_CAJA[1]
+            f[y:y + on.shape[0], x:x + on.shape[1]] = on
+        if self.andando:                                    # «Empezar» hundido y «Detener» levantado
+            a, b = f[514:536, 362:438].copy(), f[514:536, 440:516].copy()
+            f[514:536, 362:438], f[514:536, 440:516] = b, a
+        return f
+
+    def clic(self, x, y):
+        x, y = x - 100, y - 50
+        if abs(x - 489) < 12 and abs(y - 392) < 8:
+            self.atacar = not self.atacar
+        elif abs(x - 399) < 30 and abs(y - 525) < 8:
+            self.empezares += 1
+            if self.perdidos:
+                self.perdidos -= 1
+            else:
+                self.andando = True
+
+
+def test_lee_si_la_autocaza_esta_andando():
+    j = Autocaza(lenta=0)
+    j.tecla("k")
+    assert j.r._andando(j.foto(), (340, 64)) is False
+    j.andando = True
+    assert j.r._andando(j.foto(), (340, 64)) is True
+    assert j.r._andando(SIN_MENU, (340, 64)) is None
+
+
+def test_prende_atacar_y_empezar_y_cierra_la_ventana():
+    j = Autocaza()
+    assert j.r.encender_autocaza("k") is True
+    assert j.atacar and j.andando and j.empezares == 1 and j.abierta_en is None and j.b.teclas == ["k", "k"]
+
+
+def test_recien_entrado_la_ventana_tarda_y_no_la_cierra_con_otra_k():
+    for lenta in (1.0, 2.0, 2.8):
+        j = Autocaza(lenta=lenta)
+        assert j.r.encender_autocaza("k") and j.andando and j.b.teclas == ["k", "k"], lenta
+
+
+def test_si_el_juego_no_toma_la_primera_k_insiste():
+    j = Autocaza(sordas=2)
+    assert j.r.encender_autocaza("k") and j.andando
+
+
+def test_si_empezar_no_responde_lo_aprieta_de_nuevo():
+    j = Autocaza(clics_perdidos=1)
+    assert j.r.encender_autocaza("k") and j.andando and j.empezares == 2
+
+
+def test_si_no_empieza_nunca_lo_dice_y_no_deja_la_ventana_abierta():
+    j = Autocaza(clics_perdidos=99)
+    assert j.r.encender_autocaza("k") is False and j.empezares == 3 and j.abierta_en is None
+
+
+# -- curarse antes de seguir (Mateo, 28/12: revivía, arrancaba la autocaza y lo volvían a matar) -----
+
+BARRA = [0.07375, 0.9483333333333334, 0.12, 0.008333333333333333]     # la de config.json, a 800×600
+
+
+def con_vida(vida, pendiente=0.0, menu=False):
+    """La barra como la pinta el juego: rojo claro (255) la vida, rojo oscuro (114) lo que falta curar de la poción, gris el resto."""
+    f = con_menu() if menu else SIN_MENU.copy()
+    x, y, w, h = 59, 569, 96, 5
+    f[y:y + h, x:x + w] = (44, 44, 44)
+    f[y:y + h, x:x + round(w * min(vida + pendiente, 1))] = (30, 28, 114)
+    f[y:y + h, x:x + round(w * vida)] = (90, 90, 255)
+    return f
+
+
+class Juego:
+    """Muerto en el menú hasta el clic en «Aquí». Cada poción deja 25 % pendiente, que se cura a `cura` por segundo; le pegan `golpe`
+    por segundo, y a los `lo_matan` s de cada una de las primeras vidas muere de nuevo."""
+
+    def __init__(self, cura=0.05, golpe=0.0, lo_matan=(), pociones=999, cfg=None):
+        self.cura, self.golpe, self.lo_matan, self.quedan = cura, golpe, list(lo_matan), pociones
+        self.muerto, self.vida, self.pend, self.t, self.muere_en = True, 0.0, 0.0, 0.0, None
+        self.r, self.v, self.b, self.clics = armar({"reanudar": True, "autocaza": True, "max_muertes_hora": 3}, [SIN_MENU])
+        self.r.cfg.update({"hp_bar": BARRA, "pocion_vida": {"tecla": "f4", "espera": 1.5}} if cfg is None else cfg)
+        self.adelante, self.al_reanudar = True, []
+        self.r.capturar, self.r.clic, self.b.tocar = self.foto, self.clic, self.tecla
+        self.r.puede_tocar, self.r.en_juego = lambda: self.adelante, lambda f: True
+        self.b.reanudar = lambda modo: self.al_reanudar.append((modo, self.vida))
+        self.r.dormir = self.dormir
+
+    def dormir(self, s):
+        self.t += s
+        if not self.muerto:
+            c = min(self.pend, self.cura * s)
+            self.pend, self.vida = self.pend - c, max(min(self.vida + c - self.golpe * s, 1.0), 0.03)
+            if self.muere_en is not None and self.t >= self.muere_en:
+                self.muerto, self.muere_en = True, None
+
+    def foto(self):
+        self.r.reloj = lambda: self.t
+        return con_vida(0 if self.muerto else self.vida, self.pend, self.muerto)
+
+    def clic(self, x, y):
+        self.clics.append((x, y))
+        self.muerto, self.vida, self.pend = False, 0.05, 0.0
+        self.muere_en = self.t + self.lo_matan.pop(0) if self.lo_matan else None
+
+    def tecla(self, k):
+        self.b.teclas.append(k)
+        if k == "f4" and self.quedan:
+            self.quedan, self.pend = self.quedan - 1, min(self.pend + 0.25, 1 - self.vida)
+
+
+def test_revivido_se_cura_al_maximo_antes_de_arrancar():
+    j = Juego()
+    assert j.r.revivir("exp") is True
+    assert len(j.al_reanudar) == 1 and j.al_reanudar[0][0] == "exp" and j.al_reanudar[0][1] >= 0.97
+    assert set(j.b.teclas) == {"f4"}                  # ni la K ni nada más hasta estar curado
+
+
+def test_lo_que_falta_curar_de_la_pocion_no_cuenta_como_vida():
+    """28/12 02:24: con el rojo oscuro llegando al 83 % el personaje estaba muerto. Con la poción cubriendo toda la barra no arranca, ni
+    gasta más pociones: espera a que cure."""
+    j = Juego(cura=0.02)
+    assert j.r.revivir("exp") is True and j.al_reanudar[0][1] >= 0.97
+    assert len(j.b.teclas) <= 6                       # 4 alcanzan para el 95 % que faltaba
+
+
+def test_si_lo_matan_mientras_se_cura_revive_y_se_cura_de_nuevo():
+    j = Juego(lo_matan=[8, 9])
+    assert j.r.revivir("exp") is True
+    assert len(j.clics) == 3 and len(j.r.muertes) == 3 and len(j.al_reanudar) == 1 and j.al_reanudar[0][1] >= 0.97
+
+
+def test_morir_curandose_respeta_el_tope_por_hora():
+    j = Juego(lo_matan=[8] * 10)
+    assert j.r.revivir("exp") is False
+    assert len(j.clics) == 3 and j.al_reanudar == [] and "no revivo más" in j.v.avisos[-1]
+
+
+def test_si_no_llega_al_maximo_avisa_y_no_arranca(monkeypatch):
+    monkeypatch.setattr(revivir, "TOPE_CURA_S", 90.0)
+    j = Juego(pociones=2)
+    assert j.r.revivir("exp") is False and j.al_reanudar == []
+    assert sum("Me sigo curando" in a for a in j.v.avisos) == 1 and "no arranqué" in j.v.avisos[-1]
+    assert revivir.TOPE_CURA_S <= j.t < revivir.TOPE_CURA_S + 40
+
+
+def test_frenarlo_o_prender_un_modo_mientras_se_cura_corta():
+    for quien in ("frenado", "modo"):
+        j = Juego(cura=0.001)
+        j.b.frenado_hace_poco = lambda j=j, q=quien: q == "frenado" and j.t > 30
+        type(j.b).active = property(lambda b, j=j, q=quien: "Pesca" if q == "modo" and j.t > 30 else None)
+        try:
+            assert j.r.revivir("exp") is False and j.al_reanudar == [] and j.t < 35, quien
+        finally:
+            del type(j.b).active
+
+
+def test_con_el_juego_atras_no_tira_pociones_y_espera(monkeypatch):
+    monkeypatch.setattr(revivir, "TOPE_CURA_S", 50.0)
+    j = Juego()
+    j.adelante = False
+    dormir = j.r.dormir
+
+    def vuelve_a_los_100(s):
+        dormir(s)
+        if j.t > 100 and not j.adelante:
+            assert j.b.teclas == []
+            j.adelante = True
+    j.r.dormir = vuelve_a_los_100                     # más que TOPE_CURA_S: ese rato no cuenta
+    assert j.r.revivir("exp") is True and j.t > 100 and j.al_reanudar[0][1] >= 0.97
+
+
+def test_una_pantalla_sin_la_interfaz_no_vale_como_vida_llena():
+    j = Juego()
+    j.r.en_juego = lambda f: j.t > 60
+    assert j.r.revivir("exp") is True and j.t > 60
+
+
+def test_sin_la_barra_calibrada_sigue_como_antes():
+    j = Juego(cfg={})
+    assert j.r.revivir("exp") is True and len(j.al_reanudar) == 1 and j.b.teclas == []

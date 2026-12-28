@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#14161a">
+<meta name="theme-color" content="#180a0c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -11,239 +11,304 @@
 <link rel="apple-touch-icon" href="/icono.png">
 <title>Auto M2</title>
 <style>
-  :root { --fondo:#14161a; --tarjeta:#1d2026; --borde:#2a2e36; --texto:#e8e9ec; --tenue:#8b909a; --verde:#3ecf8e; --ambar:#f5b544;
-          --rojo:#ef5a5a; --azul:#5aa9ef; --r:16px; }
-  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  body { margin:0; background:var(--fondo); color:var(--texto); font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-         padding:max(14px, env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom)); }
-  header { display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; }
-  header h1 { font-size:18px; margin:0; letter-spacing:.3px; }
-  header small { color:var(--tenue); }
-  .tarjeta { background:var(--tarjeta); border:1px solid var(--borde); border-radius:var(--r); padding:16px; margin-bottom:12px; }
-  .estado { display:flex; gap:14px; align-items:center; }
-  .anillo { width:64px; height:64px; border-radius:50%; flex:none; display:grid; place-items:center; font-size:28px;
-            border:3px solid var(--tenue); }
-  .anillo.ok { border-color:var(--verde); box-shadow:0 0 18px #3ecf8e44; }
-  .anillo.espera { border-color:var(--ambar); }
-  .anillo.mal { border-color:var(--rojo); }
-  .titulo { font-size:20px; font-weight:600; }
-  .sub { color:var(--tenue); font-size:13px; }
-  .cifras { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:14px; }
-  .cifra { background:#00000022; border-radius:12px; padding:10px; text-align:center; }
-  .cifra b { display:block; font-size:22px; }
-  .cifra span { color:var(--tenue); font-size:12px; }
-  .botones { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px; }
-  button { font:inherit; color:var(--texto); background:var(--tarjeta); border:1px solid var(--borde); border-radius:14px;
-           padding:14px 10px; font-weight:600; }
-  button:active { transform:scale(.98); }
-  button.principal { background:#1f3a2e; border-color:#2f6b4f; }
-  button.peligro { background:#3a1f22; border-color:#6b2f35; }
-  button:disabled { opacity:.45; }
-  .modos { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0 2px; }
-  .chip { padding:8px 14px; border-radius:999px; border:1px solid var(--borde); background:#00000022; font-weight:500; font-size:14px; }
-  .chip.activo { border-color:var(--verde); color:var(--verde); }
-  .chip.pronto { opacity:.4; }
-  .cuenta { display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid var(--borde); }
-  .cuenta:last-child { border-bottom:0; } .cuenta .que { flex:1; min-width:0; } .cuenta b { display:block; }
-  .cuenta .sub { color:var(--tenue); font-size:13px; overflow-wrap:anywhere; } .cuenta button { padding:8px 14px; }
-  img.vista { width:100%; border-radius:12px; display:block; margin-top:10px; background:#000; }
-  ul.eventos { list-style:none; margin:0; padding:0; }
-  ul.eventos li { display:flex; gap:10px; padding:7px 0; border-bottom:1px solid var(--borde); font-size:13px; }
-  ul.eventos li:last-child { border:0; }
-  ul.eventos time { color:var(--tenue); font-variant-numeric:tabular-nums; flex:none; }
-  .aviso { color:var(--ambar); font-size:13px; margin-top:8px; min-height:1em; }
-  h2 { font-size:14px; color:var(--tenue); font-weight:600; margin:0 0 8px; text-transform:uppercase; letter-spacing:.6px; }
-  .alerta { background:#3a1f22; border:1px solid #6b2f35; border-radius:var(--r); padding:12px 14px; margin-bottom:12px; font-size:14px; }
-  .alerta b { color:var(--rojo); }
-  .sincodigo { text-align:center; padding:40px 10px; color:var(--tenue); }
-  .ventanas { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
-  .ventana { background:#00000030; border:1px solid var(--borde); border-radius:12px; overflow:hidden; cursor:pointer; }
-  .ventana img, .ventana .sinfoto { display:block; width:100%; aspect-ratio:4/3; background:#000; }
-  .ventana .sinfoto { display:grid; place-items:center; color:var(--tenue); font-size:13px; }
-  .ventana [hidden] { display:none; }
-  .ventana.mirada { border-color:var(--azul); box-shadow:0 0 0 2px var(--azul) inset; }
-  .ventana .pie { padding:8px 10px 10px; } .ventana b { display:block; font-size:15px; }
-  .evento { padding:10px 0; border-bottom:1px solid var(--borde); }
-  .evento:last-child { border:0; }
-  .evento > b { display:block; font-size:16px; }
-  .acciones { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
-  .acciones button { padding:11px 8px; font-size:14px; }
-  .panel { margin-top:12px; font-size:14px; }
-  .panel ol { margin:0; padding-left:20px; } .panel li { margin-bottom:6px; }
-  .panel a { color:var(--azul); }
-  .tablero { display:grid; grid-template-columns:repeat(6,1fr); gap:4px; margin:10px 0; }
-  .celda { aspect-ratio:1; border-radius:6px; background:#00000040; border:1px solid var(--borde); }
-  .celda.sugerida { outline:3px solid #fff; animation:latido 1s infinite; }
-  @keyframes latido { 50% { opacity:.45; } }
-  .piezas { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
-  .piezas button { padding:8px 4px; display:grid; place-items:center; gap:4px; font-size:12px; font-weight:500; }
-  .mini { display:grid; gap:2px; }
-  .mini i { width:9px; height:9px; border-radius:2px; display:block; }
-  .consejo { background:#00000030; border-radius:12px; padding:10px; margin:10px 0; min-height:1.4em; }
-  .fila2 { display:flex; gap:8px; margin-top:8px; } .fila2 button { flex:1; padding:10px; font-size:14px; }
+/* El color dice algo: jade = anda, oro = espera, coral = frenar o problema. Medidas en múltiplos de 4. */
+@font-face{font-family:Marcellus;src:url(/fuentes/Marcellus-Regular.ttf);font-display:swap}
+@font-face{font-family:"Alegreya Sans";src:url(/fuentes/AlegreyaSans-Regular.ttf);font-display:swap}
+@font-face{font-family:"Alegreya Sans";font-weight:500;src:url(/fuentes/AlegreyaSans-Medium.ttf);font-display:swap}
+@font-face{font-family:"Alegreya Sans";font-weight:700;src:url(/fuentes/AlegreyaSans-Bold.ttf);font-display:swap}
+@font-face{font-family:"Alegreya Sans";font-weight:800;src:url(/fuentes/AlegreyaSans-ExtraBold.ttf);font-display:swap}
+:root{color-scheme:dark;--s0:#180a0c;--s1:#291417;--s2:#382023;--linea:#f8ecd61f;--ink:#f8ecd6;--soft:#cdb29a;
+--jade:#74dfb2;--jade0:#12382c;--oro:#f2cb7d;--oro0:#40301a;--coral:#ff937e;--coral0:#48201c;--r2:14px;--r3:22px;--ease:cubic-bezier(.2,.8,.2,1)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--s0);color:var(--ink);font:17px/1.45 "Alegreya Sans","Segoe UI",system-ui,sans-serif;font-variant-numeric:lining-nums tabular-nums;overflow:hidden}
+h2,h3,p,ul,ol{margin:0;padding:0}ul{list-style:none}
+h2,h3{font-family:Marcellus,Georgia,serif;font-weight:400;line-height:1.1}
+small,.sub{font-size:14px;line-height:1.3;color:var(--soft);display:block;font-weight:400}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+button:disabled{opacity:.5}
+.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+.pan{height:100dvh;max-width:560px;margin:auto;display:flex;flex-direction:column;position:relative;overflow:hidden}
+.cab{display:flex;align-items:center;gap:4px;padding:max(14px,env(safe-area-inset-top)) 12px 8px 20px}.cab h2{flex:1;font-size:27px}
+.ib{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;flex:none}
+.ve{flex:1;overflow-y:auto;padding:4px 16px 24px}
+.tab{display:grid;grid-template-columns:repeat(4,1fr);background:var(--s1);padding:6px 8px max(10px,env(safe-area-inset-bottom))}
+.tab button{display:grid;justify-items:center;gap:2px;font-size:14px;color:var(--soft);min-height:52px;align-content:center;position:relative}
+.tab .i{width:56px;height:28px;padding:3px 0;border-radius:14px}
+.tab [aria-current=page]{color:var(--ink);font-weight:700}.tab [aria-current=page] .i{background:var(--s2)}
+.tab em{position:absolute;top:3px;left:calc(50% + 6px);font:700 13px/18px "Alegreya Sans",sans-serif;min-width:18px;text-align:center;border-radius:9px;background:var(--coral);color:#380f08}
+.sello{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;flex:none;background:var(--s2)}
+.run .sello.v{background:var(--jade);color:#07271c}.pausa .sello.v{background:var(--oro);color:#2f2006}.alerta .sello.v{background:var(--coral);color:#380f08}
+.btn{min-height:50px;border-radius:var(--r2);display:flex;align-items:center;justify-content:center;gap:10px;width:100%;font-weight:700;padding:0 14px;text-align:center}
+.btn:active{transform:scale(.98)}.btn .i{width:20px;height:20px}.btn+.btn{margin-top:8px}
+.btn.si{background:var(--jade);color:#07271c}.btn.no{background:var(--coral0);color:#ffc4b7}.btn.neu{background:var(--s2)}.btn.mal{background:var(--coral);color:#380f08}
+.grupo{background:var(--s1);border-radius:var(--r2);overflow:hidden}
+.fila{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:8px 14px;position:relative}
+.fila+.fila::before{content:"";position:absolute;left:14px;right:0;top:0;height:1px;background:var(--linea)}
+.fila .tx{flex:1;line-height:1.25;overflow-wrap:anywhere}.fila b{display:block}.fila time{color:var(--soft);font-size:15px;align-self:start;padding-top:2px}
+.fila>.i{color:var(--soft)}.fila .ch{width:18px}
+.fila.run{background:var(--jade0)}.fila.pausa{background:var(--oro0)}.fila.alerta{background:var(--coral0)}.fila.run small,.fila.pausa small,.fila.alerta small{color:#e4d3bd}
+.fila .btn{width:auto;min-height:44px}
+.tit{font-size:15px;font-weight:500;color:var(--soft);margin:22px 4px 8px}#modos>.tit:first-child,#avisos>.tit:first-child,section>.tit:first-child{margin-top:4px}
+.hero{border-radius:var(--r3);padding:18px;background:var(--s1);display:grid;gap:18px}
+.hero.run{background:var(--jade0)}.hero.pausa{background:var(--oro0)}.hero.alerta{background:var(--coral0)}
+.hero small{color:#e4d3bd}.cab2{display:flex;gap:14px;align-items:center}.hero h3{font-size:25px}
+.hero .sello{width:52px;height:52px;border-radius:16px}.hero .sello .i{width:28px;height:28px}
+.pt{display:block;font-size:15px;font-weight:500;color:var(--soft);line-height:1.3;margin-top:4px}
+.run .pt{color:var(--jade)}.pausa .pt{color:var(--oro)}.alerta .pt{color:var(--coral)}
+.cif{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px}.cif b{display:block;font-size:27px;line-height:1.05;font-weight:800;white-space:nowrap}
+.hero .btn.no{background:#180a0c70;color:var(--ink)}
+.falta{background:var(--coral0);border-radius:var(--r2);padding:12px 14px;margin-bottom:12px;display:flex;gap:12px;align-items:center}
+.falta .i{color:var(--coral)}.falta span{flex:1;line-height:1.3}.falta button{min-height:44px;padding:0 8px;font-weight:700}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--s1);border-radius:12px;padding:4px;margin-bottom:12px}
+.seg button{min-height:44px;text-align:center;border-radius:9px;color:var(--soft);font-weight:500}.seg [aria-pressed=true]{background:var(--s2);color:var(--ink);font-weight:700}
+.foto{border-radius:var(--r2);overflow:hidden;min-height:180px;background:var(--s1);display:grid;place-items:center;color:var(--soft);text-align:center}.foto img{width:100%;display:block}
+.ventanas{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}
+.ventana{background:var(--s1);border-radius:var(--r2);overflow:hidden}.ventana.mirada{box-shadow:0 0 0 3px var(--ink) inset}
+.ventana img,.ventana .sinfoto{display:block;width:100%;aspect-ratio:4/3;background:#0f0607}.ventana .sinfoto{display:grid;place-items:center;color:var(--soft);font-size:14px}
+.ventana .pie{padding:8px 12px 12px;display:block}.ventana b{display:block;line-height:1.25}
+.velo{position:absolute;inset:0;background:#0b0304b3;opacity:0;pointer-events:none;transition:opacity .25s}
+.hoja{position:absolute;inset:auto 0 0;background:#241113;border-radius:var(--r3) var(--r3) 0 0;padding:20px 16px max(18px,env(safe-area-inset-bottom));transform:translateY(105%);visibility:hidden;transition:transform .34s var(--ease),visibility 0s .34s;max-height:92%;overflow-y:auto}
+.con .velo{opacity:1;pointer-events:auto}.con .hoja{transform:none;visibility:visible;transition:transform .34s var(--ease)}
+.hoja h3{font-size:24px}.hoja p{color:var(--soft);margin:12px 0 18px}.req{display:flex;gap:10px;padding:5px 2px}.req .i{color:var(--jade);width:20px}.reqs{margin:14px 0 18px}
+.toast{position:absolute;inset:auto 12px calc(88px + env(safe-area-inset-bottom));background:var(--ink);color:#2a0f12;border-radius:var(--r2);padding:6px 6px 6px 16px;min-height:52px;display:flex;align-items:center;justify-content:space-between;gap:8px;transform:translateY(24px);opacity:0;visibility:hidden;transition:.25s var(--ease)}
+.toast.ve2{transform:none;opacity:1;visibility:visible}.toast button{min-height:44px;padding:0 14px;font-weight:800;color:#8a2417}
+.sincodigo{padding:80px 24px;text-align:center;color:var(--soft)}
+/* Asistente del rompecabezas de pez */
+.evento>b{display:block;font-size:18px}.evento button{background:var(--s2);border-radius:12px;min-height:44px;text-align:center;padding:8px}
+.acciones{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}.panel{margin-top:14px}.panel ol{padding-left:20px}.panel li{margin-bottom:6px}.panel a{color:var(--jade)}
+.tablero{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin:12px 0}.celda{aspect-ratio:1;border-radius:6px;background:var(--s2)}
+.celda.sugerida{outline:3px solid #fff;animation:latido 1s infinite}@keyframes latido{50%{opacity:.45}}
+.piezas{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.piezas button{display:grid;place-items:center;gap:4px;font-size:14px}
+.mini{display:grid;gap:2px}.mini i{width:9px;height:9px;border-radius:2px;display:block}.consejo{background:var(--s1);border-radius:12px;padding:12px;margin:12px 0}
+.fila2{display:flex;gap:8px;margin-top:8px}.fila2 button{flex:1}.evento .principal{background:var(--jade);color:#07271c;font-weight:700}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
-<header><h1>⛏️ Auto M2</h1><small id="hora">—</small></header>
-
-<div id="sincodigo" class="tarjeta sincodigo" hidden>
-  Abrí esta página una vez con el enlace que tiene el código (el que te pasó Claude). Después queda guardado.
+<div id="sincodigo" class="sincodigo" hidden>Abrí esta página una vez con el enlace que tiene el código. Después queda guardado.</div>
+<div class="pan" id="pan" hidden>
+  <header class="cab" id="cab"><h2 id="titulo">Inicio</h2><button class="ib" id="bAjustes" aria-label="Ajustes"></button></header>
+  <main class="ve" id="ve">
+    <section data-tab="inicio"><div id="falta"></div><div id="hero"></div><div id="usuales"></div><div id="ultimo"></div></section>
+    <section data-tab="modos" hidden><div id="modos"></div><div class="tit">Rompecabezas a mano</div><div id="eventosJuego"></div></section>
+    <section data-tab="juego" hidden>
+      <div class="seg"><button id="segPantalla" aria-pressed="false">Pantalla</button><button id="segInventario" aria-pressed="false">Inventario</button></div>
+      <div class="foto" id="foto">Tocá Pantalla para ver el juego.</div>
+      <div id="ventanasCaja" hidden><div class="tit">Ventanas del juego</div><div class="ventanas" id="ventanas"></div></div>
+      <div id="cuentas"></div>
+    </section>
+    <section data-tab="avisos" hidden><div id="avisos"></div></section>
+    <section data-tab="ajustes" hidden>
+      <div class="tit">Bot y PC</div>
+      <div class="grupo"><button class="fila" id="bReiniciar"><span class="tx">Reiniciar el bot y el panel<small>Para que tomen una versión nueva</small></span></button>
+      <button class="fila" id="bApagar"><span class="tx">Apagar la PC</span></button></div>
+      <div class="tit" id="hora"></div>
+    </section>
+  </main>
+  <div class="toast" id="toast" role="status"></div>
+  <nav class="tab" id="tab" aria-label="Secciones"></nav>
+  <div class="velo" id="velo"></div>
+  <div class="hoja" id="hoja" role="dialog" aria-modal="true" aria-label="Detalle"></div>
 </div>
-
-<main id="app" hidden>
-  <div id="alerta" class="alerta" hidden></div>
-  <section class="tarjeta">
-    <div class="estado">
-      <div id="anillo" class="anillo">·</div>
-      <div>
-        <div id="titulo" class="titulo">Conectando…</div>
-        <div id="sub" class="sub"></div>
-      </div>
-    </div>
-    <div class="cifras">
-      <div class="cifra"><b id="exitos">–</b><span>éxitos</span></div>
-      <div class="cifra"><b id="fallos">–</b><span>fallos</span></div>
-      <div class="cifra"><b id="vida">–</b><span>vida</span></div>
-    </div>
-    <div class="modos" id="modos"></div>
-  </section>
-
-  <section class="tarjeta" id="ventanasTarjeta" hidden>
-    <h2>Ventanas del juego</h2>
-    <div class="ventanas" id="ventanas"></div>
-  </section>
-
-  <section class="tarjeta" id="cuentasTarjeta" hidden>
-    <h2>🎮 Cuentas</h2>
-    <div id="cuentas"></div>
-  </section>
-
-  <div class="botones">
-    <button id="bPantalla">📷 Ver pantalla</button>
-    <button id="bInventario">🎒 Ver inventario</button>
-    <button id="bPrender" class="principal">▶ Prender</button>
-    <button id="bFrenar" class="peligro">■ Frenar</button>
-  </div>
-  <button id="bEventos" style="width:100%;margin-bottom:12px">🎉 Eventos</button>
-  <section class="tarjeta" id="eventosTarjeta" hidden>
-    <h2>Eventos</h2>
-    <div id="eventosJuego"></div>
-  </section>
-  <button id="bIniciar" class="principal" style="width:100%;margin-bottom:12px" hidden>⏻ Iniciar bot</button>
-  <button id="bJugar" class="principal" style="width:100%;margin-bottom:12px" hidden>🎮 Volver al juego (quedó en el menú de canales)</button>
-  <div class="aviso" id="aviso"></div>
-
-  <section class="tarjeta" id="vistaTarjeta" hidden>
-    <h2 id="vistaTitulo">Pantalla</h2>
-    <img id="vista" class="vista" alt="">
-  </section>
-
-  <section class="tarjeta">
-    <h2>Últimos movimientos</h2>
-    <ul class="eventos" id="eventos"></ul>
-  </section>
-
-  <section class="tarjeta" id="avisosTarjeta" hidden>
-    <h2>Avisos</h2>
-    <ul class="eventos" id="avisos"></ul>
-  </section>
-
-  <button id="bApagarPC" class="peligro" style="width:100%;margin-bottom:12px">⏻ Apagar PC</button>
-
-</main>
-
 <script>
 const q = new URLSearchParams(location.search);
 if (q.get("t")) { localStorage.setItem("token", q.get("t")); history.replaceState(null, "", "/"); }
 const TOKEN = localStorage.getItem("token");
-let modoElegido = localStorage.getItem("modo") || "minar";
 const $ = id => document.getElementById(id);
 
+// Íconos: trazos de Lucide (licencia ISC) y propios, todos en 24 x 24
+const P = {"exp": "M14.5 17.5 3 6V3h3l11.500 11.500M13 19l6-6M16 16l4 4M19 21l2-2", "minar": "M14.531 12.469 6.619 20.380a1 1 0 1 1-3-3l7.912-7.912M15.686 4.314A12.500 12.500 0 0 0 5.461 2.958 1 1 0 0 0 5.580 4.710a22 22 0 0 1 6.318 3.393M17.700 3.700a1 1 0 0 0-1.400 0l-4.600 4.600a1 1 0 0 0 0 1.400l2.600 2.600a1 1 0 0 0 1.400 0l4.600-4.600a1 1 0 0 0 0-1.400zM19.686 8.314a12.500 12.500 0 0 1 1.356 10.225 1 1 0 0 1-1.751-.119 22 22 0 0 0-3.393-6.319", "pesca": "M8 12c2-4 5-6 8-6 3 0 5 2.500 6 6-1 3.500-3 6-6 6-3 0-6-2-8-6zM8 12 2.500 7v10zM17.500 10.500v.1M13 9.500c1 1.600 1 3.400 0 5", "puzzle": "M4 4h8v8H4zM12 12h8v8h-8zM16 4v4M14 6h4M4 16h4v4H4z", "inicio": "M15 21v-8h-6v8M3 10l9-7.500L21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "modos": "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z", "juego": "M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM8 21h8M12 17v4", "avisos": "M10.300 21a2 2 0 0 0 3.400 0M4 17h16c-1.300-1.400-2-3.500-2-9A6 6 0 0 0 6 8c0 5.500-.700 7.600-2 9z", "ajustes": "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4", "ch": "M9 5l7 7-7 7", "stop": "M6 6h12v12H6z", "play": "M7 4l13 8-13 8z", "ok": "M20 6 9 17l-5-5", "power": "M12 3v9M18.400 6.600a9 9 0 1 1-12.800 0", "alerta": "M12 8v5M12 16.500v.1M12 3 2 20h20z", "rep": "M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5"};
+const ic = (n, c = "") => { const t = document.createElement("template"); t.innerHTML = `<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`; return t.content.firstChild; };
+// Arma un elemento. Los textos entran siempre como texto (nunca como HTML): vienen del juego.
+function h(tag, clase, ...hijos) {
+  const e = document.createElement(tag); if (clase) e.className = clase;
+  for (const x of hijos.flat()) if (x != null && x !== false) e.append(x);
+  return e;
+}
+const limpio = t => t.replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, "");      // los avisos empiezan con un emoji: acá van con ícono
+const toca = (e, fn) => { e.onclick = fn; return e; };
+const tit = t => h("div", "tit", t);
+const grupo = (...f) => h("div", "grupo", ...f);
+const sello = (n, v = "") => h("span", "sello " + v, ic(n));
+const btn = (clase, icono, t, fn) => toca(h("button", "btn " + clase, icono && ic(icono), h("span", "", t)), e => accion(e.currentTarget, fn));
+const filaTexto = (icono, t, hora, d) => h("div", "fila", icono && ic(icono), h("span", "tx", t, d && h("small", "", d)), hora && h("time", "", hora));
+// Se redibuja solo si cambió algo: así no se corta un toque ni se pierde el lugar
+const firmas = {};
+function pon(id, datos, armar) {
+  const f = JSON.stringify(datos); if (firmas[id] === f) return;
+  firmas[id] = f; $(id).replaceChildren(...[armar()].flat().filter(Boolean));
+}
+
+// Una entrada por modo. `modos` (del servidor) dice cuáles existen; uno que no esté acá cae en «Farmear» con su nombre.
+const FICHA = {
+  exp: { d: "Pega, junta y usa pociones", g: "Farmear", r: ["Personaje vivo y en la zona"] },
+  minar: { d: "Busca Lágrima de Cielo", g: "Farmear", r: ["Arrancá arriba del acantilado"] },
+  pesca: { d: "Pesca y limpia el inventario", g: "Farmear", r: ["Caña puesta y agua adelante", "Gusanos en F1", "Inventario abierto en la página I"] },
+  puzzle: { d: "Arma los baúles solo", g: "Eventos", r: ["Evento activo", "Inventario abierto en la página de las cajas"] },
+};
+const GRUPOS = ["Farmear", "Eventos"], USUALES = ["pesca", "minar", "puzzle"];
+const ficha = id => FICHA[id] || { d: "", g: "Farmear", r: [] };
+const TABS = { inicio: "Inicio", modos: "Modos", juego: "Juego", avisos: "Avisos" };
 const NOMBRES = { buscar:"Buscando vetas", ir:"Yendo a la veta", evaluar:"Buscando lugar", picar:"Apuntando a la roca",
   confirmar_inicio:"Empezando a picar", minar:"Picando", reubicar:"Acomodándose", juntar:"Juntando" };
-const EVENTOS = { veta_identificada:"vio una veta", llegada:"llegó", deja_veta:"dejó la veta", desaparecio:"la veta desapareció",
-  canal:"entró al canal", recorrido:"recorre", ventana_equipamiento:"cerró el equipamiento", sin_roca:"no ve la roca",
-  desbloqueo:"se destrabó", pasito:"pasito", trabado:"se trabó", muerte:"murió", ia_lugar:"IA: cambió de lugar", chat:"" };
+const EVENTOS = { veta_identificada:"Vio una veta", llegada:"Llegó", deja_veta:"Dejó la veta", desaparecio:"La veta desapareció",
+  canal:"Entró al canal", recorrido:"Recorre", ventana_equipamiento:"Cerró el equipamiento", sin_roca:"No ve la roca",
+  desbloqueo:"Se destrabó", pasito:"Pasito", trabado:"Se trabó", muerte:"Murió", ia_lugar:"IA: cambió de lugar" };
+
+let E = {}, tab = "inicio", hojaDe = null, antes = null;
+const idModo = e => e.modo_id && (e.modos || {})[e.modo_id] ? e.modo_id : Object.keys(e.modos || {}).find(k => e.modos[k] === e.modo) || null;
 
 async function api(ruta, opciones = {}) {
   const r = await fetch(ruta, { ...opciones, headers: { "X-Token": TOKEN, "Content-Type": "application/json" } });
   if (r.status === 401) throw new Error("código incorrecto");
   return r;
 }
-
-function pintar(e) {
-  $("hora").textContent = "act. " + e.hora;
-  const m = e.mineria || {};
-  const anillo = $("anillo");
-  let titulo, sub = [], clase;
-  if (e.bot === "cerrado") { titulo = "Bot cerrado"; clase = "mal"; anillo.textContent = "⏻"; }
-  else if (!e.modo) { titulo = "En pausa"; clase = "espera"; anillo.textContent = "⏸"; }
-  else if (e.modo === "Minar") {
-    titulo = m.veta ? m.veta.replace("Veta de ", "") : (NOMBRES[m.estado] || "Minando");
-    if (m.veta) sub.push(NOMBRES[m.estado] || m.estado);
-    clase = "ok"; anillo.textContent = "⛏️";
-  } else { titulo = e.modo; clase = "ok"; anillo.textContent = "▶"; }
-  if (m.canal) sub.push(m.canal);
-  if (m.hace != null && e.modo) sub.push(m.hace < 60 ? "hace " + m.hace + " s" : "hace " + Math.round(m.hace / 60) + " min");
-  if (e.foco === false && e.modo) { sub.push("⚠ el juego no tiene el foco"); clase = "espera"; }
-  if (e.pantalla === "personajes") { titulo = "Fuera del juego"; sub = ["en «Seleccionar personaje»"]; clase = "mal"; anillo.textContent = "⏏"; }
-  else if (e.pantalla === "servidores") sub.push("en «Elegir servidor»");
-  $("bJugar").hidden = !["personajes", "servidores", "lleno"].includes(e.pantalla);
-  $("bIniciar").hidden = e.bot !== "cerrado";
-  anillo.className = "anillo " + clase;
-  $("titulo").textContent = titulo;
-  $("sub").textContent = sub.join(" · ");
-  $("exitos").textContent = m.exitos ?? "–";
-  $("fallos").textContent = m.fallos ?? "–";
-  $("vida").textContent = e.vida != null ? Math.round(e.vida * 100) + "%" : "–";
-  const modos = $("modos"); modos.innerHTML = "";
-  for (const [id, nombre] of Object.entries(e.modos || {})) {
-    const c = document.createElement("button");
-    c.className = "chip" + (id === modoElegido ? " activo" : "");
-    c.textContent = nombre + (e.modo === nombre ? " ●" : "");
-    c.onclick = () => { modoElegido = id; localStorage.setItem("modo", id); pintar(e); };
-    modos.appendChild(c);
-  }
-  $("bPrender").textContent = "▶ " + ((e.modos || {})[modoElegido] || "Prender");
-  $("bPrender").disabled = $("bFrenar").disabled = $("bInventario").disabled = $("bPantalla").disabled = e.bot === "cerrado";
-  const ul = $("eventos"); ul.innerHTML = "";
-  for (const ev of (m.eventos || []).slice(0, 15)) {
-    const li = document.createElement("li");
-    const t = document.createElement("time"); t.textContent = ev.hora;
-    const s = document.createElement("span");
-    const que = ev.evento === "chat" ? (ev.mensaje === "satisfactoria" ? "✅ éxito" : "✖ falló") : (EVENTOS[ev.evento] || ev.evento);
-    s.textContent = [ev.canal, ev.veta && ev.veta.replace("Veta de ", ""), que, ev.evento === "recorrido" ? "→ " + ev.resultado : ""].filter(Boolean).join(" · ");
-    li.append(t, s); ul.appendChild(li);
-  }
+const mandar = async (ruta, cuerpo = {}) => (await api(ruta, { method: "POST", body: JSON.stringify(cuerpo) })).json();
+let reloj;
+function decir(t, boton, fn) {
+  $("toast").replaceChildren(h("span", "", t), ...(boton ? [toca(h("button", "", boton), () => { $("toast").classList.remove("ve2"); Promise.resolve(fn()).then(refrescar); })] : []));
+  $("toast").classList.add("ve2"); clearTimeout(reloj); reloj = setTimeout(() => $("toast").classList.remove("ve2"), boton ? 7000 : 5000);
+}
+async function accion(b, fn) {
+  if (b.dataset.va) return;
+  const t = b.lastElementChild, era = t && t.textContent;    // el botón puede mostrar «Abriendo…» mientras tanto
+  b.dataset.va = 1; b.disabled = true;
+  try { await fn(b); } catch (err) { decir(String(err.message || err)); }
+  if (t && !t.children.length && t.textContent !== era) t.textContent = era;
+  delete b.dataset.va; b.disabled = false; refrescar();
+}
+async function prender(id) {
+  cerrarHoja(); decir(`Prendiendo ${E.modos[id]}…`);
+  const r = await mandar("/api/prender", { modo: id });
+  decir(r.ok ? r.detalle : r.detalle || "No se pudo prender"); if (r.ok) { ir("inicio"); refrescar(); }
+}
+async function frenar() {
+  antes = idModo(E); cerrarHoja();
+  const r = await mandar("/api/frenar");
+  if (!r.ok) return decir(r.detalle || "No se pudo frenar");
+  if (antes) { const id = antes; decir(`${E.modos[id]} frenado`, "Reanudar", () => prender(id).catch(err => decir(String(err.message || err)))); }
+  else decir("Frenado");
 }
 
-// Con dos o más ventanas del juego abiertas, una tarjeta por cada una con su imagen y lo que se ve. Se toca para verla grande.
-const tarjetasVentana = new Map();
+// Qué está pasando, en una frase, y la clase de color
+function situacion(e) {
+  const id = idModo(e), m = e.mineria || {};
+  if (e.bot === "cerrado") return { c: "alerta", i: "power", t: "Bot cerrado", s: "Abrilo para elegir un modo" };
+  if (e.bot !== "ok") return { c: "alerta", i: "alerta", t: "El bot no contesta bien", s: "Mirá la PC" };
+  if (e.pantalla === "personajes" || e.pantalla === "servidores")
+    return { c: e.modo ? "pausa" : "alerta", i: "alerta", t: "Fuera del juego", s: e.modo ? "Volviendo a entrar" : e.pantalla === "personajes" ? "En «Seleccionar personaje»" : "En «Elegir servidor»" };
+  if (e.ventana_cerrada && !e.modo) return { c: "alerta", i: "alerta", t: "Se cerró el juego", s: "Abrilo y prendé el modo con su tecla" };
+  if (!e.modo) return { c: "off", i: "stop", t: "Detenido", s: "Elegí un modo para arrancar" };
+  if (e.pausa) return { c: "pausa", i: id || "stop", t: e.modo, s: "En pausa: volvé al juego y sigue solo" };
+  if (e.foco === false) return { c: "pausa", i: id || "rep", t: e.modo, s: "El juego no está adelante" };
+  let s = "Andando";
+  if (id === "minar") s = [m.veta ? m.veta.replace("Veta de ", "") : null, NOMBRES[m.estado], m.canal].filter(Boolean).join(" · ") || s;
+  return { c: "run", i: id || "rep", t: e.modo, s };
+}
+function filaModo(id) {
+  const on = idModo(E) === id, st = on ? situacion(E) : null;
+  const b = h("button", "fila " + (on ? st.c : ""), sello(id in P ? id : "play", on ? "v" : ""), h("span", "tx", h("b", "", E.modos[id]), h("small", "", on ? st.s : ficha(id).d)), ic("ch", "ch"));
+  return toca(b, () => abrirHoja(id));
+}
+function pintarInicio(e) {
+  const st = situacion(e), id = idModo(e);
+  const cif = e.modo && e.cifras ? e.cifras.slice() : [];
+  if (e.modo && e.vida != null && cif.length < 3) cif.push([Math.round(e.vida * 100) + " %", "vida"]);
+  const jugar = ["personajes", "servidores", "lleno"].includes(e.pantalla) && !e.modo;
+  pon("hero", [st, cif, jugar, e.bot, !!e.modo], () => h("div", "hero " + st.c,
+    h("div", "cab2", sello(st.i in P ? st.i : "play", "v"), h("div", "", h("h3", "", st.t), h("span", "pt", st.s))),
+    cif.length ? h("div", "cif", cif.map(c => h("div", "", h("b", "", c[0]), h("small", "", c[1])))) : null,
+    e.bot === "cerrado" ? btn("si", "power", "Abrir el bot", async b => {
+      b.lastChild.textContent = "Abriendo… hasta 30 s"; const r = await mandar("/api/iniciar"); decir(r.detalle || "No se pudo abrir");
+    }) : e.modo ? btn("no", "stop", "Frenar", frenar)
+    : jugar ? btn("si", "play", "Volver al juego", async b => {
+      b.lastChild.textContent = "Entrando… hasta 1 min"; const r = await mandar("/api/jugar"); decir(r.detalle || "No se pudo entrar");
+    }) : null));
+  const modos = e.bot === "ok" && !e.modo ? USUALES.filter(k => (e.modos || {})[k]) : [];
+  pon("usuales", modos, () => modos.length ? [tit("Los que más usás"), grupo(modos.map(filaModo))] : []);
+  const m = e.mineria || {};
+  const lista = id === "minar" ? (m.eventos || []).slice(0, 6).map(ev => [ev.evento === "chat" ? (ev.mensaje === "satisfactoria" ? "Picada con éxito" : "Picada fallida") : (EVENTOS[ev.evento] || ev.evento), ev.hora.slice(0, 5),
+      [ev.canal, ev.veta && ev.veta.replace("Veta de ", ""), ev.evento === "recorrido" ? ev.resultado : ""].filter(Boolean).join(" · ")])
+    : (e.avisos || []).slice(0, 4).map(a => [limpio(a.texto), a.hora.slice(0, 5), ""]);
+  pon("ultimo", lista, () => lista.length ? [tit("Lo último"), grupo(lista.map(l => filaTexto(null, l[0], l[1], l[2])))] : []);
+}
+function pintarModos(e) {
+  pon("modos", [e.modos, e.modo, situacion(e)], () => GRUPOS.flatMap(g => {
+    const ids = Object.keys(e.modos || {}).filter(k => ficha(k).g === g);
+    return ids.length ? [tit(g), grupo(ids.map(filaModo))] : [];
+  }));
+}
+
+// Ficha de un modo: qué necesita y un solo botón fuerte
+function abrirHoja(id) { hojaDe = id; pintarHoja(); $("pan").classList.add("con"); for (const i of ["cab", "ve", "tab"]) $(i).inert = true; $("hoja").querySelector("button").focus({ preventScroll: true }); }
+function cerrarHoja() { hojaDe = null; $("pan").classList.remove("con"); for (const i of ["cab", "ve", "tab"]) $(i).inert = false; }
+function pintarHoja() {
+  if (!hojaDe) return;
+  const cerrar = toca(h("button", "btn neu", "Cerrar"), cerrarHoja);
+  if (hojaDe === "pc" || hojaDe === "reinicio") {
+    const pc = hojaDe === "pc";
+    pon("hoja", [hojaDe, E.modo], () => [h("h3", "", pc ? "¿Apagar la PC?" : `¿Frenar ${E.modo} y reiniciar?`),
+      h("p", "", pc ? "Frena el bot, cierra el juego (también la tienda) y apaga Windows. Para prenderla de nuevo hay que mandar el encendido desde el servidor de la casa."
+                    : "El bot se cierra y se abre de nuevo sin ningún modo prendido."),
+      pc ? btn("mal", "power", "Apagar la PC", async () => { const r = await mandar("/api/apagar_pc", { confirmar: "apagar" }); cerrarHoja(); decir(r.detalle || "No se pudo apagar"); })
+         : btn("mal", "rep", "Frenar y reiniciar", () => reiniciar(true)), cerrar]);
+    return;
+  }
+  const id = hojaDe, on = idModo(E) === id, st = situacion(E), libre = E.bot === "ok";
+  pon("hoja", [id, on, st, E.modo, libre], () => [
+    h("div", "cab2 " + (on ? st.c : ""), sello(id in P ? id : "play", "v"), h("div", "", h("h3", "", E.modos[id]), h("span", "pt", on ? st.s : ficha(id).d))),
+    h("div", "reqs", on ? null : ficha(id).r.map(r => h("div", "req", ic("ok"), r))),
+    on ? btn("no", "stop", "Frenar", frenar) : libre ? btn("si", "play", E.modo ? `Frenar ${E.modo} y prender` : "Prender", () => prender(id)) : h("p", "", "Primero abrí el bot desde Inicio."), cerrar]);
+}
+
+// --- Juego: pantalla, inventario, ventanas y cuentas
+let ventanaMirada = null, urlFoto = null;
+function mostrar(blob) {
+  if (urlFoto) URL.revokeObjectURL(urlFoto);
+  urlFoto = URL.createObjectURL(blob);
+  const img = h("img"); img.src = urlFoto; img.alt = "Imagen del juego"; $("foto").replaceChildren(img);
+}
+function marcar(v) { $("segPantalla").setAttribute("aria-pressed", v === "p"); $("segInventario").setAttribute("aria-pressed", v === "i"); }
+$("segPantalla").onclick = e => accion(e.currentTarget, async () => {
+  marcar("p"); mirarVentana(null); $("foto").replaceChildren("Sacando la foto…");
+  const r = await api("/api/pantalla");
+  if (!r.ok) { $("foto").replaceChildren("No pude ver la pantalla."); throw new Error((await r.json()).detalle || "No pude sacar la captura"); }
+  mostrar(await r.blob());
+});
+$("segInventario").onclick = e => accion(e.currentTarget, async () => {
+  marcar("i"); $("foto").replaceChildren("Abriendo el inventario…");
+  const v = ventanaMirada, r = await mandar("/api/inventario", v ? { ventana: v.id } : {});
+  if (!r.ok) { $("foto").replaceChildren("No pude ver el inventario."); throw new Error(r.detalle || "No pude ver el inventario"); }
+  mostrar(await (await api("/api/inventario")).blob());
+  const t = v && tarjetas.get(v.id); if (t) fotoVentana(t);
+});
+// Con dos o más ventanas del juego, una tarjeta por cada una. Se toca para verla grande; «Inventario» abre el de esa.
+const tarjetas = new Map();
 function pintarVentanas(e) {
   const lista = e.ventanas || [];
-  $("ventanasTarjeta").hidden = lista.length < 2;
-  for (const [id, t] of tarjetasVentana) if (lista.length < 2 || !lista.some(v => v.id === id)) {
+  $("ventanasCaja").hidden = lista.length < 2;
+  for (const [id, t] of tarjetas) if (lista.length < 2 || !lista.some(v => v.id === id)) {
     if (t.url) URL.revokeObjectURL(t.url);
-    t.caja.remove(); tarjetasVentana.delete(id);
+    t.caja.remove(); tarjetas.delete(id);
     if (ventanaMirada && ventanaMirada.id === id) mirarVentana(null);
   }
   if (lista.length < 2) return;
   for (const v of lista) {
-    let t = tarjetasVentana.get(v.id);
+    let t = tarjetas.get(v.id);
     if (!t) {
-      const crear = (tag, clase) => { const n = document.createElement(tag); if (clase) n.className = clase; return n; };
-      t = { caja: crear("div", "ventana"), img: crear("img"), sinfoto: crear("div", "sinfoto"), titulo: crear("b"), sub: crear("div", "sub") };
-      const pie = crear("div", "pie"); pie.append(t.titulo, t.sub);
-      t.img.alt = ""; t.img.hidden = true; t.caja.append(t.img, t.sinfoto, pie);
-      t.caja.onclick = () => verVentana(t.v);
-      tarjetasVentana.set(v.id, t);
+      t = { img: h("img"), sinfoto: h("span", "sinfoto"), titulo: h("b"), sub: h("small") };
+      t.img.alt = ""; t.img.hidden = true;
+      t.caja = toca(h("button", "ventana", t.img, t.sinfoto, h("span", "pie", t.titulo, t.sub)), () => verVentana(t.v));
+      tarjetas.set(v.id, t); $("ventanas").append(t.caja);
     }
     t.v = v;
-    t.titulo.textContent = (v.bot ? "🤖 " : "") + (v.clase === "mal" ? "⚠ " : "") + v.titulo;
-    t.sub.textContent = [v.monitor ? "Monitor " + v.monitor : v.nombre, v.detalle, v.vida != null ? "vida " + Math.round(v.vida * 100) + "%" : ""]
-      .filter(Boolean).join(" · ");
-    $("ventanas").appendChild(t.caja);                     // mantiene el orden de izquierda a derecha
-    if (v.imagen) fotoVentana(t); else { t.img.hidden = true; t.sinfoto.hidden = false; t.sinfoto.textContent = "sin imagen"; }
+    t.titulo.textContent = v.titulo;
+    t.sub.textContent = [v.bot ? "La del bot" : "", v.monitor ? "Monitor " + v.monitor : v.nombre, v.detalle, v.vida != null ? "vida " + Math.round(v.vida * 100) + " %" : ""].filter(Boolean).join(" · ");
+    if (tab !== "juego") continue;                         // las fotos se piden solo si se están mirando
+    if (v.imagen) fotoVentana(t); else { t.img.hidden = true; t.sinfoto.hidden = false; t.sinfoto.textContent = "Sin imagen"; }
   }
 }
 async function fotoVentana(t) {
@@ -252,124 +317,59 @@ async function fotoVentana(t) {
   try {
     const r = await api("/api/ventana?chica=1&id=" + encodeURIComponent(t.v.id));
     if (!r.ok) throw new Error("sin imagen");
-    const antes = t.url; t.url = URL.createObjectURL(await r.blob());
+    const vieja = t.url; t.url = URL.createObjectURL(await r.blob());
     t.img.src = t.url; t.img.hidden = false; t.sinfoto.hidden = true;
-    if (antes) URL.revokeObjectURL(antes);
-  } catch (err) { t.img.hidden = true; t.sinfoto.hidden = false; t.sinfoto.textContent = "sin imagen"; }
+    if (vieja) URL.revokeObjectURL(vieja);
+  } catch (err) { t.img.hidden = true; t.sinfoto.hidden = false; t.sinfoto.textContent = "Sin imagen"; }
   t.pidiendo = false;
 }
-// La ventana que se tocó por última vez: «Ver inventario» abre el de esa (la tienda, por ejemplo). «Pantalla» vuelve a la del bot.
-let ventanaMirada = null;
 function mirarVentana(v) {
   ventanaMirada = v && /^\d+$/.test(v.id) ? v : null;
-  for (const [id, t] of tarjetasVentana) t.caja.classList.toggle("mirada", !!ventanaMirada && id === ventanaMirada.id);
-  $("bInventario").textContent = "🎒 Ver inventario" + (ventanaMirada ? " · " + ventanaMirada.nombre : "");
+  for (const [id, t] of tarjetas) t.caja.classList.toggle("mirada", !!ventanaMirada && id === ventanaMirada.id);
 }
 async function verVentana(v) {
-  mirarVentana(v);
+  mirarVentana(v); marcar("");
   try {
     const r = await api("/api/ventana?id=" + encodeURIComponent(v.id));
     if (!r.ok) throw new Error("No puedo ver esa ventana: está minimizada, tapada o cerrada.");
-    mostrar(v.titulo + (v.monitor ? " · Monitor " + v.monitor : ""), URL.createObjectURL(await r.blob()));
-  } catch (err) { $("aviso").textContent = String(err.message || err); }
+    mostrar(await r.blob()); $("ve").scrollTo({ top: 0, behavior: "smooth" });
+  } catch (err) { decir(String(err.message || err)); }
 }
-
-// Las cuentas del launcher (Mateo, 23/12): «Abrir» la pone en la cola del bot. Quieto, la abre ya; minando, cuando no vea vetas.
-// La de la tienda, además, arma la tienda y la publica. Para cerrar no hay botón: «Apagar PC» cierra todo.
-const ROLES = { principal:"principal", chamana:"chamana", tienda:"tienda" };
-const ESTADOS = { abierta:"✅ abierta", abriendo:"⏳ abriendo…", en_cola:"🕒 en cola" };
+// Las cuentas del launcher (Mateo, 23/12): «Abrir» la pone en la cola del bot. La de la tienda, además, la arma y la publica.
+const ESTADOS = { abierta: "Abierta", abriendo: "Abriendo…", en_cola: "En cola" };
 function pintarCuentas(e) {
-  const lista = e.cuentas || [];
-  $("cuentasTarjeta").hidden = !lista.length || e.bot !== "ok";
-  const caja = $("cuentas"); caja.innerHTML = "";
-  for (const c of lista) {
-    const fila = document.createElement("div"); fila.className = "cuenta";
-    const que = document.createElement("div"); que.className = "que";
-    const b = document.createElement("b"); b.textContent = c.nombre + (ROLES[c.rol] ? " · " + ROLES[c.rol] : "");
-    const sub = document.createElement("div"); sub.className = "sub";
-    sub.textContent = ESTADOS[c.estado] || (c.detalle || "");
-    if (ESTADOS[c.estado] && c.estado !== "en_cola" && c.detalle && c.detalle !== "abriendo") sub.textContent += " · " + c.detalle;
-    que.append(b, sub);
-    const boton = document.createElement("button"); boton.textContent = "Abrir";
-    boton.disabled = !!c.estado;
-    boton.onclick = () => accion(boton, async () => {
-      boton.textContent = "…";
-      const r = await (await api("/api/cuenta", { method: "POST", body: JSON.stringify({ nombre: c.nombre }) })).json();
-      $("aviso").textContent = r.ok ? r.detalle : (r.detalle || "no se pudo");
-    });
-    fila.append(que, boton); caja.appendChild(fila);
-  }
+  const lista = e.bot === "ok" ? e.cuentas || [] : [];
+  pon("cuentas", lista, () => lista.length ? [tit("Cuentas"), grupo(lista.map(c => {
+    const que = [c.rol, ESTADOS[c.estado], c.detalle !== "abriendo" ? c.detalle : ""].filter(Boolean).join(" · ");
+    const b = btn("neu", null, "Abrir", async () => { const r = await mandar("/api/cuenta", { nombre: c.nombre }); decir(r.detalle || "No se pudo abrir"); });
+    return h("div", "fila", h("span", "tx", h("b", "", c.nombre), h("small", "", que)), c.estado ? null : b);
+  }))] : []);
 }
 
-let ultimoAviso = Number(localStorage.getItem("ultimoAviso") || 0);
+// --- Avisos
+let ultimoAviso = Number(localStorage.getItem("ultimoAviso") || 0), visto = Number(localStorage.getItem("avisoVisto") || 0);
 function pintarAvisos(e) {
-  const lista = e.avisos || [];
-  $("avisosTarjeta").hidden = !lista.length;
-  const ul = $("avisos"); ul.innerHTML = "";
-  for (const a of lista) {
-    const li = document.createElement("li");
-    const t = document.createElement("time"); t.textContent = a.hora;
-    const s = document.createElement("span"); s.textContent = a.texto;
-    li.append(t, s); ul.appendChild(li);
-  }
-  const grave = lista.find(a => a.grave && e.ahora - a.t < 1800);
-  $("alerta").hidden = !grave;
-  if (grave) { $("alerta").innerHTML = ""; const b = document.createElement("b"); b.textContent = "⚠ " + grave.hora + " ";
-               $("alerta").append(b, document.createTextNode(grave.texto)); }
+  const lista = e.avisos || [], graves = lista.filter(a => a.grave && e.ahora - a.t < 1800 && a.t > visto);
+  pon("avisos", lista, () => lista.length ? [tit("Los últimos"), grupo(lista.map(a => filaTexto(a.grave ? "alerta" : "avisos", limpio(a.texto), a.hora.slice(0, 5))))] : [h("p", "sub", "Todavía no hay avisos.")]);
+  const g = graves[0];
+  pon("falta", g || null, () => g ? h("div", "falta", ic("alerta"), h("span", "", limpio(g.texto), h("small", "", g.hora.slice(0, 5))),
+    toca(h("button", "", "Listo"), () => { visto = g.t; localStorage.setItem("avisoVisto", String(visto)); pintarAvisos(E); })) : []);
+  $("globo").hidden = !graves.length; $("globo").textContent = graves.length;
   if (lista.length && lista[0].t > ultimoAviso) {
     if (ultimoAviso && navigator.vibrate) navigator.vibrate([200, 100, 200]);
     ultimoAviso = lista[0].t; localStorage.setItem("ultimoAviso", String(ultimoAviso));
   }
 }
 
-async function refrescar() {
-  try { const e = await (await api("/api/estado")).json(); pintar(e); pintarVentanas(e); pintarCuentas(e); pintarAvisos(e); }
-  catch (err) { $("titulo").textContent = "Sin conexión con la PC"; $("sub").textContent = String(err.message || err);
-                $("anillo").className = "anillo mal"; }
+// --- Ajustes
+async function reiniciar(confirmar) {
+  if (E.modo && !confirmar) return abrirHoja("reinicio");
+  cerrarHoja(); decir("Reiniciando… hasta 40 s");
+  const r = await mandar("/api/reiniciar", { confirmar: !!confirmar });
+  decir(r.detalle || "No se pudo reiniciar");
+  if (r.ok) setTimeout(() => location.reload(), 6000);
 }
 
-function mostrar(titulo, src) {
-  $("vistaTarjeta").hidden = false; $("vistaTitulo").textContent = titulo;
-  $("vista").src = src; $("vistaTarjeta").scrollIntoView({ behavior: "smooth" });
-}
-
-async function accion(boton, fn) {
-  const txt = boton.textContent; boton.disabled = true; $("aviso").textContent = "";
-  try { await fn(); } catch (err) { $("aviso").textContent = String(err.message || err); }
-  boton.disabled = false; boton.textContent = txt; refrescar();
-}
-
-$("bPantalla").onclick = e => accion(e.target, async () => {
-  mirarVentana(null);
-  e.target.textContent = "…";
-  const r = await api("/api/pantalla");
-  if (!r.ok) throw new Error((await r.json()).detalle || "no pude sacar la captura");
-  mostrar("Pantalla", URL.createObjectURL(await r.blob()));
-});
-$("bInventario").onclick = e => accion(e.target, async () => {
-  e.target.textContent = "abriendo…";
-  const v = ventanaMirada;
-  const r = await (await api("/api/inventario", { method: "POST", body: JSON.stringify(v ? { ventana: v.id } : {}) })).json();
-  if (!r.ok) throw new Error(r.detalle || "no pude ver el inventario");
-  const img = await api("/api/inventario");
-  mostrar("Inventario" + (v ? " · " + v.nombre + " · " + v.titulo : ""), URL.createObjectURL(await img.blob()));
-  const t = v && tarjetasVentana.get(v.id);
-  if (t) fotoVentana(t);                                  // la tarjeta de esa ventana, ya con el inventario abierto
-});
-$("bPrender").onclick = e => accion(e.target, async () => {
-  const r = await (await api("/api/prender", { method: "POST", body: JSON.stringify({ modo: modoElegido }) })).json();
-  $("aviso").textContent = r.ok ? r.detalle : (r.detalle || "no se pudo");
-});
-$("bJugar").onclick = e => accion(e.target, async () => {
-  e.target.textContent = "entrando… (hasta 1 min)";
-  const r = await (await api("/api/jugar", { method: "POST" })).json();
-  $("aviso").textContent = r.detalle || (r.ok ? "listo" : "no se pudo");
-});
-$("bIniciar").onclick = e => accion(e.target, async () => {
-  e.target.textContent = "abriendo el bot… (hasta 30 s)";
-  const r = await (await api("/api/iniciar", { method: "POST" })).json();
-  $("aviso").textContent = r.detalle || (r.ok ? "listo" : "no se pudo");
-});
 // --- Eventos del juego --------------------------------------------------------------------------------------------------------
 // Uno por entrada, se van sumando acá. `modo`: el modo del bot que prende. Lo del evento de pesca sale de los videos que juntó
 // `tools/videos_youtube.py` (17/12) y del resumen en docs/evento-pesca.md.
@@ -384,7 +384,7 @@ const PIEZAS = {   // celdas [columna, fila] y color; las mismas que core/puzzle
 };
 const EVENTOS_JUEGO = [{
   id: "pesca", nombre: "🎣 Pesca · Rompecabezas de pez", modo: "pesca",
-  nota: "El bot pesca y junta las cajas. El tablero lo armás vos, con el asistente.",
+  nota: "«Pesca» junta las cajas y «Cajas de pez» arma los tableros. El asistente es para armarlos a mano.",
   guia: [
     "Necesitás nivel 30, caña (la de fibra de carbono rinde ~4 veces más) y cebo. El libro de pesca ayuda.",
     "Pescando salen cajas «Rompecabezas de pez» (dan piezas chicas) y, pocas veces, la «de lujo» (una pieza grande, acostada, de 3 de ancho × 2 de alto).",
@@ -472,7 +472,7 @@ async function pedirSugerencia(pieza, caja) {
     const r = await (await api("/api/puzzle", { method: "POST", body: JSON.stringify({ celdas: llenas(), pieza }) })).json();
     if (!r.ok) throw new Error(r.detalle || "no pude calcular (¿reiniciaste el panel?)");
     sugerencia = { ...r, pieza };
-  } catch (err) { sugerencia = null; $("aviso").textContent = String(err.message || err); }
+  } catch (err) { sugerencia = null; decir(String(err.message || err)); }
   pintarTablero(caja);
 }
 
@@ -485,19 +485,14 @@ function pintarEventosJuego() {
     const panel = document.createElement("div"); panel.className = "panel";
     let abierto = null;
     const abrir = (cual, armar) => { panel.innerHTML = ""; if (abierto === cual) { abierto = null; return; } abierto = cual; armar(panel); };
-    const prender = boton("▶ Prender pesca", "principal", () => accion(prender, async () => {
-      const r = await (await api("/api/prender", { method: "POST", body: JSON.stringify({ modo: ev.modo }) })).json();
-      $("aviso").textContent = r.ok ? r.detalle : (r.detalle || "no se pudo");
-    }));
-    prender.disabled = $("bPrender").disabled;
     const acciones = document.createElement("div"); acciones.className = "acciones";
-    acciones.append(prender,
-      boton("📖 Cómo funciona", "", () => abrir("guia", p => {
+    acciones.append(
+      boton("📖 Guía", "", () => abrir("guia", p => {
         const ol = document.createElement("ol");
         for (const t of ev.guia) { const li = document.createElement("li"); li.textContent = t; ol.appendChild(li); }
         p.appendChild(ol);
       })),
-      boton("🧩 Asistente del tablero", "", () => abrir("asistente", pintarTablero)),
+      boton("🧩 Asistente", "", () => abrir("asistente", pintarTablero)),
       boton("🎬 Videos", "", () => abrir("videos", p => {
         for (const [idioma, lista] of Object.entries(ev.videos)) {
           const h = document.createElement("h2"); h.textContent = idioma; h.style.marginTop = "10px"; p.appendChild(h);
@@ -511,26 +506,43 @@ function pintarEventosJuego() {
     fila.append(b, s, acciones, panel); caja.appendChild(fila);
   }
 }
-$("bEventos").onclick = () => {
-  const t = $("eventosTarjeta"); t.hidden = !t.hidden;
-  if (!t.hidden) { pintarEventosJuego(); t.scrollIntoView({ behavior: "smooth" }); }
-};
-$("bFrenar").onclick = e => accion(e.target, async () => {
-  if (!confirm("¿Frenar el bot?")) return;
-  const r = await (await api("/api/frenar", { method: "POST" })).json();
-  $("aviso").textContent = r.ok ? "Frenado" : (r.detalle || "no se pudo");
-});
-$("bApagarPC").onclick = e => accion(e.target, async () => {
-  if (!confirm("¿Apagar la PC?\n\nFrena el bot, cierra el juego (también la tienda) y apaga Windows. " +
-               "Para prenderla de nuevo hay que mandar el encendido desde el servidor de la casa.")) return;
-  e.target.textContent = "apagando…";
-  const r = await (await api("/api/apagar_pc", { method: "POST", body: JSON.stringify({ confirmar: "apagar" }) })).json();
-  $("aviso").textContent = r.detalle || (r.ok ? "Apagando" : "no se pudo");
-});
 
-if (!TOKEN) { $("sincodigo").hidden = false; }
-else { $("app").hidden = false; refrescar(); setInterval(() => { if (!document.hidden) refrescar(); }, 5000);
-       document.addEventListener("visibilitychange", () => { if (!document.hidden) refrescar(); }); }
+function ir(t) {
+  tab = t; $("titulo").textContent = t === "ajustes" ? "Ajustes" : TABS[t];
+  for (const s of document.querySelectorAll("[data-tab]")) s.hidden = s.dataset.tab !== t;
+  for (const b of $("tab").children) b.toggleAttribute("aria-current", false), b.dataset.ir === t && b.setAttribute("aria-current", "page");
+  $("ve").scrollTop = 0; if (t === "juego") pintarVentanas(E);
+}
+let pidiendo = false;
+async function refrescar() {
+  if (pidiendo) return;
+  pidiendo = true;
+  try {
+    const e = E = await (await api("/api/estado")).json();
+    e.ventana_cerrada = !!(e.detalle && e.detalle.ventana_cerrada);
+    pintarInicio(e); pintarModos(e); pintarVentanas(e); pintarCuentas(e); pintarAvisos(e); pintarHoja();
+    $("hora").textContent = "Actualizado " + e.hora;
+  } catch (err) {
+    pon("hero", String(err), () => h("div", "hero alerta", h("div", "cab2", sello("alerta", "v"), h("div", "", h("h3", "", "Sin conexión con la PC"), h("span", "pt", String(err.message || err))))));
+  }
+  pidiendo = false;
+}
+
+for (const [t, n] of Object.entries(TABS)) {
+  const b = toca(h("button", "", ic(t), n), () => ir(t)); b.dataset.ir = t;
+  if (t === "avisos") { const g = h("em"); g.id = "globo"; g.hidden = true; b.append(g); }
+  $("tab").append(b);
+}
+$("bAjustes").append(ic("ajustes")); $("bAjustes").onclick = () => ir(tab === "ajustes" ? "inicio" : "ajustes");
+$("bReiniciar").prepend(ic("rep")); $("bReiniciar").onclick = e => accion(e.currentTarget, () => reiniciar(false));
+$("bApagar").prepend(ic("power")); $("bApagar").onclick = () => abrirHoja("pc");
+$("velo").onclick = cerrarHoja; addEventListener("keydown", e => { if (e.key === "Escape") cerrarHoja(); });
+pintarEventosJuego(); ir("inicio");
+if (!TOKEN) $("sincodigo").hidden = false;
+else {
+  $("pan").hidden = false; refrescar(); setInterval(() => { if (!document.hidden) refrescar(); }, 5000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refrescar(); });
+}
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js");
 </script>
 </body>
