@@ -15,6 +15,7 @@ Tope de seguridad: más de `max_muertes_hora` muertes en una hora y deja de revi
 config.json:
     "revivir": {"activo": true, "max_muertes_hora": 3, "despues": ["k"], "reanudar": true}
 """
+import contextlib
 import ctypes
 import logging
 import os
@@ -124,6 +125,9 @@ class Reviver:
 
     def puede_tocar(self) -> bool:
         """El juego está adelante y no lo estás usando vos: la poción no va a otra ventana."""
+        pareja = getattr(self.bot, "pareja", None)
+        if pareja:                                         # con dos cuentas, `tocar` pide el turno y trae la ventana
+            return pareja.adelante()
         hwnd = windows.find_window(str(self.cfg.get("game_window", "")))
         usuario = getattr(self.vigia, "usuario_activo", lambda: False)
         return bool(hwnd) and windows.foreground_hwnd() == hwnd and not usuario()
@@ -384,7 +388,12 @@ class Reviver:
 
     def revivir(self, modo_id: Optional[str]) -> bool:
         """Revive, se cura y recién ahí sigue. Si lo matan mientras se cura, revive de nuevo: cuenta para el tope de muertes por hora."""
-        while self._volver_a_empezar():
+        turno = getattr(self.bot, "turno_prestado", contextlib.nullcontext)      # con dos cuentas, el mouse solo para revivir
+
+        def volver() -> bool:
+            with turno():
+                return self._volver_a_empezar()
+        while volver():
             r = self.curarse()
             if r == "llena" and modo_id == "exp" and self.config()["correrse"]:
                 r = self.acomodarse()

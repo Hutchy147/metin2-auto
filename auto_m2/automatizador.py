@@ -11,6 +11,7 @@ Cada vez que se activa un modo se crea una «corrida» con su propio Event de
 stop, así que apagar y prender rápido nunca deja timers viejos vivos.
 Las teclas solo se mandan mientras la ventana del juego tiene el foco.
 """
+import contextlib
 import json
 import logging
 import os
@@ -20,7 +21,7 @@ import threading
 import time
 import tkinter as tk
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import keyboard
 
@@ -30,6 +31,7 @@ from auto_m2.guardia import Guardia, registrar_parada
 from auto_m2.control import Control, Rechazo
 from core.diario import nueva_sesion
 from core.config import BASE_DIR, PERFIL, load_config, update_config_keys
+from auto_m2.pareja import SEGUNDA, Pareja, Proceso, buscar_segunda, cerrar_con_el_padre, recordada, recordar, soy_la_segunda
 
 log = logging.getLogger("automatizador")
 
@@ -163,9 +165,17 @@ def soltar_todo() -> None:
             log.exception("No pude soltar %r", k)
 
 
+_PAREJA: Optional[Pareja] = None        # la otra cuenta, mientras se mina con dos (auto_m2/pareja.py)
+
+
+def en_el_juego() -> bool:
+    """¿Está adelante el juego del bot? Con dos cuentas vale cualquiera de las dos: se turnan."""
+    return game_focused() or (_PAREJA is not None and _PAREJA.adelante())
+
+
 def foco_para_guardia() -> bool:
     """Para el guardia: ¿el juego tiene el foco?"""
-    return game_focused()
+    return en_el_juego()
 
 
 LAGRIMA = os.path.join(BASE_DIR, "control", "lagrima.json")         # la última cuenta; la lee también el celular
@@ -248,6 +258,8 @@ class Bot:
         self._mouse_lock = threading.RLock()  # un dueño del mouse por vez (el minero y las órdenes del celular)
         self._run: Optional[Run] = None
         self._send_keys = send_keys
+        self.pareja: Optional[Pareja] = None         # minando con dos cuentas
+        self._segunda = Proceso()                    # el bot de la otra cuenta (solo lo usa la líder)
         self._cuentas_lock = threading.Lock()
         self._cola_cuentas: List[str] = []           # cuentas del launcher pedidas desde el celular, en orden (Mateo, 23/12)
         self._cuenta_en_curso: Optional[str] = None
@@ -411,6 +423,12 @@ class Bot:
         kind, arg = action
         if kind == "espera":
             run.stop.wait(float(arg))
+            return
+        if self.pareja:                               # con dos cuentas: pide el mouse y trae su ventana
+            with self.pareja.turno.prestado(run.stop.is_set) as ok:
+                if ok and kind == "tecla":
+                    with self._lock:
+                        self._tap(str(arg), 0.08)
             return
         while not game_focused() or self._usuario():  # ni a otra ventana, ni encima de lo que hacés vos
             if run.stop.wait(0.5):
@@ -948,8 +966,96 @@ class Bot:
         if res.motivo_parada and not run.stop.is_set():
             self._cortar(run, f"cajas de pez: {res.motivo_parada} ({res.cajas} cajas, {len(res.cofres)} baúles)")
 
-    def _mineria_loop(self, run: Run) -> None:
-        """Modo Minar: core/minero.py con la pantalla, el mouse y el teclado reales. Sin foco no mira ni toca nada: espera."""
+    # -- dos cuentas (auto_m2/pareja.py) -------------------------------------
+    def turno_prestado(self, parado: Optional[Callable[[], bool]] = None):
+        """El mouse y el teclado por un rato. Con una sola cuenta no hace nada. Da False si no se lo dieron: entonces no hay que tocar nada
+        (sin `parado`, espera hasta un minuto: el que lo pide puede ser el hilo del celular)."""
+        if parado is None:
+            tope = time.monotonic() + 60.0
+            parado = lambda: time.monotonic() > tope                       # noqa: E731
+        return self.pareja.turno.prestado(parado) if self.pareja else contextlib.nullcontext(True)
+
+    def _poner_pareja(self, p: Optional[Pareja]) -> None:
+        global _PAREJA
+        self.pareja = _PAREJA = p
+
+    def _armar_pareja(self) -> None:
+        """Al prender Minar: si está pedida la segunda cuenta y se ve su ventana, abre su bot. Si no, mina una sola, como siempre."""
+        cfg = load_config().get("segunda_cuenta")
+        if soy_la_segunda():
+            return
+        self._poner_pareja(None)
+        if not (isinstance(cfg, dict) and cfg.get("activa")):
+            return
+        mia = game_hwnd()
+        tienda = [self._ventana_de_cuenta[c["nombre"]] for c in load_config().get("cuentas") or []
+                  if c.get("rol") == "tienda" and c.get("nombre") in self._ventana_de_cuenta]
+        suya = buscar_segunda(mia, GAME_WINDOW, tienda) if mia else None
+        suya = suya or recordada()                         # la de la última vez puede estar esperando en «Elegir Servidor»
+        if not suya or suya == mia or suya in tienda:
+            self.vigia.avisar("segunda", "⛏️ No veo la segunda cuenta (tiene que estar adentro del juego, a la vista y en el mismo monitor): "
+                                         "mino con una sola.", cooldown=0)
+            return
+        p = Pareja("lider", game_hwnd, suya)
+        p.tablero.cerrar(agotada=False)                    # lo que haya quedado de otra corrida no vale
+        self._poner_pareja(p)
+        recordar(suya)
+        self._segunda.prender(suya, mia)
+        log.info("Minar con dos cuentas: la segunda espera en «Elegir Servidor» y va a la veta que pique esta.")
+
+    def _segunda_loop(self, run: Run) -> None:
+        """La segunda cuenta: espera afuera, va a la veta que anotó la líder, la pica hasta que se agota y vuelve a esperar."""
+        from core.cambio_canal import es_mundo
+        from core.canal import leer_canal
+        p, vigia = self.pareja, self.vigia
+        hecha, fallas, libre_desde = None, 0, float("-inf")
+
+        def listo() -> bool:
+            return p.adelante() and not run.stop.is_set()
+
+        def ver():
+            while not p.adelante() and not run.stop.wait(0.1):
+                pass
+            return vigia.capture.capture()
+        try:
+            while not run.stop.is_set():
+                f = ver()
+                mundo, t = es_mundo(f), p.tablero.vigente()
+                if not mundo:
+                    vigia.cambiando_canal = True           # afuera a propósito: que el vigía no la dé por desconectada
+                if t and t["id"] != hecha:
+                    r = t["canal"] if mundo and leer_canal(f) == t["canal"] else self._cambiar_canal(t["canal"], ver, listo, run)
+                    if run.stop.is_set():
+                        break
+                    if r == t["canal"]:
+                        vigia.cambiando_canal, fallas = False, 0
+                        fin = self._mineria_loop(run, objetivo=(t["x"], t["y"], t["tipo"]))
+                        log.info("Segunda cuenta: terminé con la veta (%s).", fin)
+                        hecha, libre_desde = t["id"], time.monotonic()
+                    else:                                  # lleno, le pegaban o no entró
+                        fallas += 1
+                        if fallas >= 3:
+                            hecha, fallas = t["id"], 0
+                            vigia.avisar("segunda", f"⛏️ No pude entrar al CH{t['canal']} ({r or 'falló'}): espero la próxima veta.", cooldown=0)
+                        run.stop.wait(5.0)
+                elif mundo and time.monotonic() - libre_desde >= 10.0:      # un rato por si la líder encuentra otra en el mismo canal
+                    if self._cambiar_canal(0, ver, listo, run) != 0:
+                        run.stop.wait(10.0)
+                else:
+                    run.stop.wait(0.5)
+        except Exception:
+            log.exception("Se cortó la segunda cuenta")
+            self._cortar(run, "minar: error, ver el log")
+        finally:
+            p.turno.soltar()
+            try:                                           # si quedó en «Elegir Servidor», no es que se desconectó
+                vigia.cambiando_canal = not es_mundo(vigia.capture.capture())
+            except Exception:
+                vigia.cambiando_canal = False
+
+    def _mineria_loop(self, run: Run, objetivo=None) -> Optional[str]:
+        """Modo Minar: core/minero.py con la pantalla, el mouse y el teclado reales. Sin foco no mira ni toca nada: espera.
+        `objetivo` (x, y, tipo): la segunda cuenta va a esa veta; devuelve por qué terminó."""
         from dataclasses import fields
         from pathlib import Path
         if not self.vigia:
@@ -965,34 +1071,43 @@ class Bot:
         conf = Config(**{c.name: type(getattr(base, c.name))(cfg[c.name]) for c in fields(Config) if c.name in cfg})
         cap, rev = self.vigia.capture, self.vigia.reviver()
         pausado = [0.0]                                   # s sin foco: no cuentan para los topes
+        if objetivo is None:
+            self._armar_pareja()
+        pareja = self.pareja
+        if pareja:
+            conf.aviso_lagrima = min(conf.aviso_lagrima, 120.0)      # que ninguna quede parada al lado de la veta sin que se sepa
 
         def listo() -> bool:
             return game_focused() and not run.stop.is_set()
 
         def ver():
-            if not game_focused():
+            if not en_el_juego():
                 t0 = time.monotonic()
                 soltar_todo()                              # si venía caminando, la W no puede quedar apretada en otra ventana
-                while not game_focused() and not run.stop.wait(0.1):
+                while not en_el_juego() and not run.stop.wait(0.1):
                     pass
                 pausado[0] += time.monotonic() - t0
+            if pareja and pareja.turno.en_uso and not game_focused() and not run.stop.is_set():
+                pareja.traer()                             # es mi turno y tocaste la ventana de la otra cuenta
             return cap.capture()
 
         def en_juego(accion, x: int, y: int) -> None:
-            d = rev.a_pantalla(int(x), int(y))
-            if d and listo():
-                with self._mouse_lock:                     # si el celular está mirando el inventario, espera
-                    accion(*d)
-            else:
-                log.info("Minar: mouse descartado (ventana del juego %s, foco %s)", d, game_focused())
+            with self.turno_prestado(run.stop.is_set) as ok:
+                d = rev.a_pantalla(int(x), int(y))
+                if ok and d and listo():
+                    with self._mouse_lock:                 # si el celular está mirando el inventario, espera
+                        accion(*d)
+                else:
+                    log.info("Minar: mouse descartado (ventana del juego %s, foco %s)", d, game_focused())
 
         def tecla(k: str) -> None:
-            if listo():
-                with self._lock:
-                    self._tap(k)
+            with self.turno_prestado(run.stop.is_set) as ok:
+                if ok and listo():
+                    with self._lock:
+                        self._tap(k)
 
         def reloj() -> float:
-            return time.monotonic() - pausado[0]
+            return time.monotonic() - pausado[0] - (pareja.turno.esperado if pareja else 0.0)
 
         def camara_arriba() -> None:
             """F aleja y G sube, las dos con tope: si ya estaba así, no cambia nada."""
@@ -1006,7 +1121,8 @@ class Bot:
                         key_up(k)
 
         log.info("Minar: acomodo la cámara (lejos y desde arriba)")
-        camara_arriba()                                    # siempre al prender, también a mano o desde el celular (Mateo, 24/12)
+        with self.turno_prestado(run.stop.is_set):
+            camara_arriba()                                # siempre al prender, también a mano o desde el celular (Mateo, 24/12)
         al_lado, caminante = bool(cfg.get("al_lado", False)), None      # true: ya estás parado junto a la veta, pica esa y termina
         if not al_lado:
             from core.caminante import Caminante
@@ -1015,7 +1131,7 @@ class Bot:
             caminante = Caminante(ver=ver, apretar=lambda k: key_down(k) if self._send_keys and listo() else None,
                                   soltar=lambda k: self._release(k), mapa=mapa, dormir=lambda s: run.stop.wait(s), reloj=reloj,
                                   foco=listo, aviso=lambda t: log.info("Minar: %s", t))
-        diario = nueva_sesion(str(Path(BASE_DIR) / "vetas" / "mineria"), conservar=30, clase=DiarioMineria,
+        diario = nueva_sesion(str(Path(BASE_DIR) / "vetas" / ("mineria_segunda" if objetivo else "mineria")), conservar=30, clase=DiarioMineria,
                               dejar=("eventos.csv", "vetas.csv", "resumen.csv"))
         self._diario_actual = diario
         self.golpes.olvidar()
@@ -1024,7 +1140,18 @@ class Bot:
                    dormir=lambda s: run.stop.wait(s), reloj=reloj, al_lado=al_lado, caminante=caminante,
                    pegan=self.golpes.bajo_ataque, cambiar=lambda n: self._cambiar_o_atender(n, ver, listo, run), evento=diario.evento, caso=diario.caso, ciclo_veta=diario.ciclo_veta,
                    aviso=lambda t: self.vigia.avisar("mineria", f"⛏️ Minar: {t.replace('_', ' ')}.", cooldown=0),
-                   muestra_roca=self._muestras_roca(), contar=lambda: self._contar_lagrima(run, diario.evento))
+                   muestra_roca=self._muestras_roca(), contar=None if objetivo else lambda: self._contar_lagrima(run, diario.evento),
+                   turno=pareja.turno if pareja else None, objetivo=objetivo)
+        if pareja and not objetivo:                        # la líder anota la veta cuando la está picando, no antes: así la otra no va de más
+            def al_picar(v) -> None:
+                if m.canal and v.x is not None:
+                    anotada[0] = pareja.tablero.publicar(m.canal, v.x, v.y, v.tipo)
+
+            def al_dejar(v, motivo: str) -> None:
+                if anotada[0] is not None:
+                    pareja.tablero.cerrar(anotada[0], agotada=motivo in ("agotada", "desaparecio"))
+            anotada = [None]
+            m.al_picar, m.al_dejar = al_picar, al_dejar
         log.info("Minar prendido · registro en %s", os.path.dirname(diario.carpeta))
         self._minero_actual = m
         try:
@@ -1032,11 +1159,17 @@ class Bot:
         except Exception:
             log.exception("Se cortó la minería")
             self._cortar(run, "minar: error, ver el log")
-            return
+            return None
         finally:
             self._minero_actual = None
             if caminante:
                 caminante.camino.soltar_todo()
+            if pareja:
+                pareja.turno.soltar()
+                if not objetivo:
+                    pareja.tablero.cerrar(agotada=False)
+        if objetivo:
+            return m.terminado
         if m.terminado and not run.stop.is_set():
             self.vigia.avisar("mineria", f"⛏️ Minar terminó: {m.terminado.replace('_', ' ')}.{lagrima_en_texto(' Lágrima: ')}", cooldown=0)
             self.stop()
@@ -1089,13 +1222,16 @@ class Bot:
     def _cambiar_canal(self, n: int, ver, listo, run: Run, antes_de_jugar=None):
         """Marca que está cambiando de canal (el celular no puede pedir el inventario en medio) y lo cambia."""
         self._cambiando_canal = True
+        if self.pareja:                                    # son ~25 s casi todos de esperar: el mouse se pide solo para cada clic
+            self.pareja.turno.soltar()
         try:
             return self._cambiar_canal_ya(n, ver, listo, run, antes_de_jugar)
         finally:
             self._cambiando_canal = False
 
     def _cambiar_canal_ya(self, n: int, ver, listo, run: Run, antes_de_jugar=None):
-        """Esc → Salir → CHn → OK → Jugar (core/cambio_canal.py). El canal al que entró, "golpes", "lleno" o None."""
+        """Esc → Salir → CHn → OK → Jugar (core/cambio_canal.py). El canal al que entró, "golpes", "lleno" o None. Con `n` 0 se queda en
+        «Elegir Servidor» y devuelve 0."""
         import ctypes
         from auto_m2.mouse import mover
         from core.cambio_canal import Cambiador, pantalla
@@ -1112,7 +1248,15 @@ class Bot:
             else:
                 run.stop.wait(s)
 
+        def prestado():
+            return self.turno_prestado(lambda: run.stop.is_set() and not (cam and cam[0].comprometido and en_el_juego()))
+
         def clic(x: int, y: int) -> None:
+            with prestado() as ok:
+                if ok:
+                    clic_ya(x, y)
+
+        def clic_ya(x: int, y: int) -> None:
             ver()                                          # sin foco, espera
             d = rev.a_pantalla(int(x), int(y))
             if not d or not seguir():
@@ -1129,15 +1273,18 @@ class Bot:
             u.mouse_event(0x0004, 0, 0, 0, 0)
 
         def tecla(k: str) -> None:
-            ver()
-            if seguir():
-                self.tocar(k)
+            with prestado() as ok:
+                ver()
+                if ok and seguir():
+                    self.tocar(k)
 
         self.vigia.cambiando_canal = True                  # el vigía no tiene que frenar todo al ver «Elegir Servidor»
         try:
             c = Cambiador(ver, clic, tecla, lambda t: log.info("%s", t), dormir, cancelar=run.stop.is_set,
                           golpeado=self.golpes.bajo_ataque, antes_de_jugar=antes_de_jugar)
             cam.append(c)
+            if n == 0:
+                return 0 if c.estacionar() else "golpes" if c.por_golpes else None
             if c.cambiar(n):
                 return leer_canal(ver()) or n              # manda lo que dice el cartel
             if c.lleno:
@@ -1150,8 +1297,8 @@ class Bot:
                 self._diario_actual.caso("canal_fallo", f, canal=n, razon=c.motivo,
                                          **{k: round(pantalla(f, k), 2) for k in ("mundo", "menu", "servidores", "personajes", "lleno", "sesion")})
             return "golpes" if c.por_golpes else None
-        finally:
-            self.vigia.cambiando_canal = False
+        finally:                                           # la segunda puede quedar afuera a propósito: lo decide su bucle
+            self.vigia.cambiando_canal = bool(self.pareja and self.pareja.segunda)
 
     # -- lo que muestran los paneles ------------------------------------------
 
@@ -1206,7 +1353,7 @@ class Bot:
         limite, volvio, paso = time.monotonic() + ESPERA_FOCO_S, None, 0.25
         while not run.stop.wait(paso):
             ahora = time.monotonic()
-            if not game_focused():
+            if not en_el_juego():
                 volvio = None
                 if ahora >= limite:
                     self.parar(f"{causa} y no volvió en {ESPERA_FOCO_S / 60:.0f} min")
@@ -1355,6 +1502,10 @@ class Bot:
             self.parar(causa)
 
     def _volver_a_entrar(self, run: Run, canal: int) -> Tuple[Optional[str], str, bool]:
+        with self.turno_prestado(run.stop.is_set) as ok:
+            return self._volver_a_entrar_ya(run, canal) if ok else (None, "lo frenaron.", False)
+
+    def _volver_a_entrar_ya(self, run: Run, canal: int) -> Tuple[Optional[str], str, bool]:
         """Un intento. (dónde entró o None, por qué no, ¿vale la pena otro intento?)."""
         from core.cambio_canal import JUGAR, UMBRAL, Cambiador, _Cancelado, boton_ok, es_mundo, pantalla
         if not self.vigia.reviver().traer_juego():
@@ -1548,8 +1699,10 @@ class Bot:
 
     def tocar(self, key: str) -> None:
         """Aprieta una tecla suelta (la usa el revivir para la «k» del auto caza)."""
-        with self._lock:
-            self._tap(key, 0.08)
+        with self.turno_prestado() as ok:
+            if ok:
+                with self._lock:
+                    self._tap(key, 0.08)
 
     FRENO_RESPETA_S = 120.0     # un freno manual reciente gana sobre el revivir (que tarda ~15 s en volver)
 
@@ -1624,6 +1777,9 @@ class Bot:
                 self.vigia.avisar("juego_cerrado", f"🛑 No prendo {MODES[mode_id].name}: {e}.", cooldown=5)
             return
         self.stop()
+        if not MODES[mode_id].mineria and self.pareja and not soy_la_segunda():       # la segunda cuenta es solo para Minar
+            self._segunda.apagar()
+            self._poner_pareja(None)
         run = self._run = Run(MODES[mode_id], mode_id)
         log.info("%s activado", run.mode.name)
         if run.mode.pesca:
@@ -1631,7 +1787,7 @@ class Bot:
         elif run.mode.puzzle:
             threads = [lambda: self._puzzle_loop(run), lambda: self._hp_loop(run), lambda: self._veneno_loop(run)]
         elif run.mode.mineria:
-            threads = [lambda: self._mineria_loop(run), lambda: self._hp_loop(run), lambda: self._veneno_loop(run)]
+            threads = [lambda: self._segunda_loop(run) if soy_la_segunda() else self._mineria_loop(run), lambda: self._hp_loop(run), lambda: self._veneno_loop(run)]
         else:
             threads = [lambda: self._attack_loop(run), lambda: self._start_actions(run),
                        lambda: self._hp_loop(run), lambda: self._veneno_loop(run)]
@@ -1651,6 +1807,7 @@ class Bot:
         run = self._run
         activo = run.mode if run and not run.stop.is_set() else None
         self._frenado_en = time.time()
+        self._segunda.apagar()
         if activo:
             log.info("Freno manual: tecla %s, botón del HUD o volver a apretar el modo (no fue la guardia ni el vigía).", STOP_HOTKEY)
         self.stop()
@@ -1677,6 +1834,12 @@ class Bot:
         self._release("space")
 
     def con_inventario(self, hacer: Callable, parado: Callable[[], bool] = lambda: False, pausa: float = 15.0):
+        with self.turno_prestado() as ok:
+            if not ok:
+                raise Rechazo("ahora no: el juego no está adelante o la otra cuenta está usando el mouse")
+            return self._con_inventario_ya(hacer, parado, pausa)
+
+    def _con_inventario_ya(self, hacer: Callable, parado: Callable[[], bool], pausa: float):
         """Abre el inventario, cierra la ventana de equipamiento de arriba (con el mouse encima de un ítem su cartel tapaba todo, Mateo
         15/12), corre el mouse a un lugar vacío, llama a `hacer(foto)` y lo cierra. Tiene el mouse todo ese rato: el minero espera para
         hacer clic, y por `pausa` s no le cierra la ventana. Con la tienda publicada lo deja abierto: así se ve, en el juego y en el
@@ -1742,7 +1905,7 @@ class Bot:
         """Suma las pilas de Mineral Lágrima de Cielo de las cuatro páginas y lo guarda. Lo llama el minero cuando no está picando."""
         import json
         from core import lagrima, tienda, ventanas
-        if not self._send_keys or not game_focused():
+        if not self._send_keys or not en_el_juego():
             return
 
         def leer(foto):
@@ -1800,7 +1963,7 @@ class Bot:
 
         def estado(_a):
             hp = self.vigia.hp_actual() if self.vigia else None
-            r = {"modo": self.active, "modo_id": self.active_id, "pausa": self.pausado, "cifras": self.cifras(), "foco": game_focused(), "teclas_apretadas": sorted(apretadas()), "vida": hp,
+            r = {"modo": self.active, "modo_id": self.active_id, "pausa": self.pausado, "cifras": self.cifras(), "foco": en_el_juego(), "teclas_apretadas": sorted(apretadas()), "vida": hp,
                  "ventana": str(windows.ventana_fija()) if windows.ventana_fija() else None,      # su cliente, para el celular
                  "ventana_cerrada": windows.ventana_fija_cerrada(), "cuentas": self.estado_cuentas(),
                  "ventanas_cuentas": {str(h): n for n, h in self._ventana_de_cuenta.items() if windows.existe(h)}}
@@ -2132,6 +2295,7 @@ class Bot:
     def parar(self, causa: str) -> None:
         """Corte de seguridad: anota la causa, frena, suelta todas las teclas y avisa."""
         registrar_parada(causa, self.active)
+        self._segunda.apagar()
         self.stop()
         soltar_todo()
         if self.vigia:
@@ -2365,7 +2529,7 @@ def create_hud(bot: Bot, sample_requested: Optional[threading.Event] = None) -> 
             return "alerta", "alerta", "Falta permiso", "El juego corre como administrador: tocá acá para reiniciarme así."
         if active and bot.pausado:
             return "pausa", propio, active, "En pausa: volvé al juego y sigue solo"
-        if active and not game_focused():
+        if active and not en_el_juego():
             return "pausa", propio, active, "Esperando que vuelvas al juego"
         if active and bot._usuario():
             return "pausa", propio, active, "En pausa: estás usando la PC"
@@ -2483,13 +2647,17 @@ def main() -> None:
     except Exception:
         log.exception("No pude armar el vigía; sigo sin vigilar (timers fijos)")
     bot = Bot(vigia=vigia)
+    if soy_la_segunda():                      # atada a la ventana que le dio la líder: nunca elige una sola
+        windows.fijar_ventana(int(os.environ["M2_HWND"]), GAME_WINDOW)
+        bot._poner_pareja(Pareja(SEGUNDA, game_hwnd, int(os.environ["M2_PAREJA"])))
+        cerrar_con_el_padre(soltar_todo)
     if vigia:
         vigia.bot = bot
         vigia.iniciar()
-    if cfg.get("teclas_modo", True):          # con false, el 0/7/8/9 no hacen nada (con dos clientes abiertos, las teclas del otro lo frenaban)
+    if cfg.get("teclas_modo", True) and not soy_la_segunda():          # con false, el 0/7/8/9 no hacen nada (con dos clientes abiertos, las teclas del otro lo frenaban)
         for key, mode_id in HOTKEYS.items():
             keyboard.add_hotkey(key, lambda m=mode_id: bot.tecla_modo(m))     # solo con un cliente del juego adelante (ver tecla_modo)
-        keyboard.add_hotkey(STOP_HOTKEY, lambda: game_focused() and not bot.escribiendo() and bot.frenar())          # (Pause sigue global)
+        keyboard.add_hotkey(STOP_HOTKEY, lambda: en_el_juego() and not bot.escribiendo() and bot.frenar())          # (Pause sigue global)
     cfg_guardia = cfg.get("guardia") if isinstance(cfg.get("guardia"), dict) else {}
     guardia = None
     if cfg_guardia.get("activo", True):
@@ -2503,11 +2671,11 @@ def main() -> None:
         log.info("Guardia activo · %s → pánico.", panico.upper())
     control = None
     cfg_control = cfg.get("control") if isinstance(cfg.get("control"), dict) else {}
-    if cfg_control.get("activo", False) and vigia:
+    if (cfg_control.get("activo", False) or soy_la_segunda()) and vigia:
         control = Control(bot.manejadores_de_control())
         control.iniciar()
         log.warning("CONTROL POR ARCHIVO ACTIVO: el bot acepta órdenes de control/orden.json (apagalo con control.activo=false).")
-    chat_vigia = iniciar_vigia_chat(bot, vigia, cfg.get("chat_ocr") if isinstance(cfg.get("chat_ocr"), dict) else {})
+    chat_vigia = None if soy_la_segunda() else iniciar_vigia_chat(bot, vigia, cfg.get("chat_ocr") if isinstance(cfg.get("chat_ocr"), dict) else {})
     sample_requested = threading.Event()
     keyboard.add_hotkey(SAMPLE_HOTKEY, sample_requested.set)
     teclas = " · ".join(f"{m.hotkey} → {m.name}" for m in sorted(MODES.values(), key=lambda m: m.hotkey))

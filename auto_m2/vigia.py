@@ -19,13 +19,13 @@ from typing import Any, Callable, Dict, Optional
 import keyboard
 
 from auto_m2.guardia import registrar_parada
-from core.config import BASE_DIR, TEMPLATES_DIR
+from core.config import BASE_DIR, PERFIL, TEMPLATES_DIR
 from core.detection import load_template, match_template
 from core.vitals import read_bar
 
 log = logging.getLogger("vigia")
 
-RENDIMIENTO_CSV = os.path.join(BASE_DIR, "rendimiento.csv")
+RENDIMIENTO_CSV = os.path.join(BASE_DIR, f"rendimiento.{PERFIL}.csv" if PERFIL else "rendimiento.csv")
 EVENTOS_DIR = os.path.join(BASE_DIR, "eventos")  # captura de la pantalla cuando muere o se desconecta
 HP_VIEJO = 5.0           # una lectura de vida más vieja que esto ya no vale
 AVISO_VIDA_BAJA = 0.20
@@ -191,6 +191,8 @@ class Vigia:
         if ahora - self._avisos.get(clave, float("-inf")) < cooldown:
             return
         self._avisos[clave] = ahora
+        if os.getenv("M2_ROL"):                            # los avisos de las dos salen juntos en el celular
+            texto = f"[2.ª cuenta] {texto}"
         self.ultimo_aviso = (ahora, texto)
         log.warning(texto)
         anotar_aviso(clave, texto, grave)

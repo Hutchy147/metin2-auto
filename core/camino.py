@@ -79,6 +79,7 @@ class Camino:
         self.espera_mobs = 15.0                 # segundos máx. que se espera a que se vayan antes de reintentar
         self.ceder: Optional[Callable[[], None]] = None   # con dos clientes: deja el turno al otro si espera (Turno.ceder)
         self.ceder_cada = 4.0                   # s de marcha entre cortesías
+        self.alguien_espera: Callable[[], bool] = lambda: True      # si nadie espera el mouse, no se corta la marcha
         self.max_reinicios = 3                  # veces que se vuelve a empezar (zona prohibida, traba)
         self.medir_giro: Optional[Callable[[str, float], Optional[float]]] = None   # (tecla, segundos) → rad girados (+ como D)
         self.destrabe: Optional[Callable[[], bool]] = None   # cómo salir de una traba; sin esto, S y girar con D (`liberar`)
@@ -912,7 +913,7 @@ class Camino:
                     return "abortado"
                 if self.reloj() - inicio > tiempo_max:
                     return "timeout"
-                if self.ceder is not None and self.reloj() - getattr(self, "_t_ceder", inicio) >= self.ceder_cada:
+                if self.ceder is not None and self.reloj() - getattr(self, "_t_ceder", inicio) >= self.ceder_cada and self.alguien_espera():
                     self._t_ceder = self.reloj()
                     self._teclas(set())                        # el otro cliente espera para hacer su clic: sin teclas apretadas
                     self.ceder()

@@ -29,6 +29,7 @@ from core.radar import CENTRO, CURSOR_CASA, UNIDADES_POR_PX, _plano, a_mundo, pu
 BUSCAR, IR, EVALUAR, PICAR = "buscar", "ir", "evaluar", "picar"
 CONFIRMAR_INICIO, REUBICAR, MINAR = "confirmar_inicio", "reubicar", "minar"
 PX_POR_S = 180                                   # camina unas 7 u/s, a 31 px por unidad, con margen
+SIN_MOUSE = (CONFIRMAR_INICIO, MINAR)                # con dos cuentas, acá se suelta el mouse: solo se mira
 PICANDO = (PICAR, CONFIRMAR_INICIO, MINAR)       # estados donde un mensaje del chat habla de esta veta
 
 # lo que puede decir `_medir_inicio` (7.1)
@@ -121,6 +122,9 @@ class Config:
     # 7.3 recoger es solo apretar Z mientras mina, como el autocaza
     z_cada: float = 0.4                # s entre Z (±30 %)
     tecla_z: str = "z"
+    ceder_picando: float = 3.0         # con dos cuentas: s que se tiene el mouse, al lado de la veta, antes de dejárselo a la otra si lo espera
+    ceder_buscando: float = 0.8        # buscando o esperando no hay apuro: la otra puede haber terminado de picar y estar quieta (Mateo, 28/12)
+    sin_nada: float = 15.0             # s que la segunda cuenta se queda sin veta antes de volver a «Elegir Servidor»
     tecla_inventario: str = "i"        # cierra la ventana de equipamiento si está abierta: tapa el minimapa y el chat (Mateo, 15/12)
     revisar_ventana: float = 3.0       # s entre miradas; al entrar a un canal, enseguida
     # picar
@@ -182,7 +186,13 @@ class Minero:
                  ciclo_veta: Callable[..., None] = _nada, lector=None, al_lado: bool = False, caminante=None,
                  cambiar: Optional[Callable[[int], object]] = None,
                  pegan: Callable[[], bool] = lambda: False, aviso: Callable[[str], None] = _nada, rng=random,
-                 muestra_roca: Callable[..., object] = _nada, contar: Optional[Callable[[], None]] = None) -> None:
+                 muestra_roca: Callable[..., object] = _nada, contar: Optional[Callable[[], None]] = None,
+                 turno=None, objetivo: Optional[Tuple[float, float, str]] = None,
+                 al_picar: Callable[["Veta"], None] = _nada, al_dejar: Callable[["Veta", str], None] = _nada) -> None:
+        self.turno = turno                         # core.turno.Turno con dos cuentas; None con una
+        self.objetivo = objetivo                   # la segunda cuenta: va a esa veta y, cuando no queda ninguna, termina
+        self.al_picar, self.al_dejar = al_picar, al_dejar       # la líder anota en el tablero la veta que pica
+        self._nada_desde: Optional[float] = None
         self.ver, self.parado, self.cfg, self.mapa = ver, parado, config or Config(), mapa
         self._clic, self._clic_der, self._tecla = clic, clic_der, tecla
         self.seguir = seguir                       # mueve el cursor sin hacer clic (leer carteles)
@@ -247,6 +257,12 @@ class Minero:
         self._intento: Optional[Tuple[int, int, List[float]]] = None      # el clic en la roca que todavía no se sabe si picó
         self.modelo_lugar = ia_lugar.cargar() if self.cfg.ia_lugar else None
         self._nueva_veta(None)
+        if objetivo is not None:
+            x, y, tipo = objetivo
+            self.vetas.append(Veta(f"{mapa}_{x}_{y}", x, y, tipo, reloj(), reloj()))
+        if turno is not None and caminante is not None:
+            c = caminante.camino
+            c.ceder, c.ceder_cada, c.alguien_espera = self._ceder_andando, 1.0, turno.otra_espera
 
     # -- acciones, anotadas para saber qué se hizo antes de un corte --------------
     def clic(self, x: int, y: int) -> None:
@@ -299,6 +315,7 @@ class Minero:
                 self._sin_resultado_desde = ahora
             if self.veta:
                 self.veta.piques += 1
+                self.al_picar(self.veta)
             if self.recorrido:
                 self.recorrido.picando()
         self._anotar("estado", resultado=motivo)
@@ -334,6 +351,7 @@ class Minero:
         v = self.veta
         if v is not None:
             self._anotar("deja_veta", resultado=motivo)
+            self.al_dejar(v, motivo)
             if descartar and not v.lagrima:
                 self._descartadas[v.id] = self.reloj() + self.cfg.descarte
                 if self.recorrido and v.x is not None:
@@ -374,8 +392,42 @@ class Minero:
             self.ritmo.trabaja(self.reloj())
         if self.estado in (MINAR, REUBICAR) and self._cambiar_por_mejor():
             return
+        if not self._con_turno():
+            return
         getattr(self, f"_en_{self.estado}")(f)
         self._juntar()
+
+    # -- dos cuentas (core/turno.py) ------------------------------------------------
+    def _con_turno(self) -> bool:
+        """¿Se puede hacer este paso? Picando suelta el mouse. En el resto lo pide y, si lo tuvo la otra cuenta, vuelve a mirar antes de tocar."""
+        if self.turno is None:
+            return True
+        if self.estado in SIN_MOUSE:
+            self.turno.soltar()
+            return True
+        if self.turno.tengo:
+            if not self.turno.ceder(self.parado, self.cfg.ceder_buscando if self.estado == BUSCAR else self.cfg.ceder_picando):
+                return True
+        else:
+            antes = self.turno.esperado
+            self.turno.tomar(self.parado)
+            espero = self.turno.esperado - antes
+            if espero >= 1.0:
+                self._anotar("turno", resultado="espero", mensaje=f"{espero:.1f}s")
+        if self.turno.tengo:
+            self._volvio_el_mouse()
+        return False
+
+    def _volvio_el_mouse(self) -> None:
+        """Lo tuvo la otra cuenta: vuelve a la flecha del minimapa, donde se lee la posición."""
+        self._gris = None
+        self._mouse_a_casa()
+        self.dormir(self.cfg.espera_cartel)
+
+    def _ceder_andando(self) -> None:
+        """Entre pasos de la caminata, con las teclas sueltas."""
+        if self.turno.ceder(self.parado, self.cfg.ceder_buscando) and self.turno.tengo:
+            self._volvio_el_mouse()
 
     def _cerrar_equipamiento(self, f) -> bool:
         """Si la ventana de equipamiento está abierta, aprieta la tecla del inventario y vuelve a mirar. La tecla abre y cierra, y a
@@ -411,6 +463,8 @@ class Minero:
         """Z constante mientras está al lado de la veta: levanta lo que caiga. No espera ni confirma nada (7.3). También entre un intento y
         el otro: el mineral cae justo ahí, y el 12/12 quedó uno de Lágrima en el piso mientras buscaba la roca."""
         ahora = self.reloj()
+        if self.turno is not None and not self.turno.tengo:    # el mineral cae al terminar un intento, y ahí el mouse vuelve a ser suyo
+            return
         if self.estado in (PICAR, CONFIRMAR_INICIO, MINAR, REUBICAR) and ahora >= self._proxima_z:
             self._proxima_z = ahora + self.cfg.z_cada * self.rng.uniform(0.7, 1.3)
             self.tecla(self.cfg.tecla_z)
@@ -663,7 +717,7 @@ class Minero:
         if self._leer_nombres():
             return                                         # primero saber qué hay
         self._ver_descanso()
-        v = self._elegir()
+        v = self._elegir() if self.objetivo is None or self.posicion is not None else None
         if v is not None and (v.lagrima or not self._primero_al_medio):
             if not self._reacciono(v):
                 return
@@ -676,10 +730,23 @@ class Minero:
             self._roca = v.en_pantalla                     # ya se sabe dónde está la roca
             self._bultos.olvidar()
             self._mouse_a_casa()
+            self._nada_desde = None
             self._entrar(IR, "elegida")
+            return
+        if self.objetivo is not None:                      # la segunda no busca por su cuenta: eso lo hace la líder
+            self._sin_objetivo()
             return
         self._al_punto_medio(f)
         self._ver_canales()
+
+    def _sin_objetivo(self) -> None:
+        if self.posicion is None:
+            self._mouse_a_casa()                           # sin saber dónde está no se elige nada
+        ahora = self.reloj()
+        if self._nada_desde is None:
+            self._nada_desde = ahora
+        elif ahora - self._nada_desde >= self.cfg.sin_nada:
+            self.terminado = "sin_vetas"
 
     # -- recorrer los canales ---------------------------------------------------------
     def _ver_canales(self) -> None:

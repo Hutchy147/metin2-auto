@@ -1,0 +1,40 @@
+# Minar con dos cuentas a la vez
+
+Pedido de Mateo (28/12/2026): «en cada cuenta hay que esperar que la minería termine; solo tenemos que estar atentos en cada pestaña a que el
+personaje no se quede sin hacer nada».
+
+## Cómo se usa
+
+1. En `config.json`: `"segunda_cuenta": {"activa": true}`.
+2. Las dos ventanas adentro del juego, a la vista, sin taparse y en el mismo monitor. La tienda va en el otro.
+3. Se prende Minar como siempre (tecla 7 en la ventana de la que busca, el panel o el celular). El 0 frena las dos.
+
+## Quién hace qué
+
+- **Líder:** la ventana donde se prende Minar. Busca la Lágrima y recorre los canales como siempre. Cuando empieza a picar, anota canal y lugar.
+- **Segunda:** espera en «Elegir Servidor», entra a ese canal y va a la misma veta. Cuando se agota espera un rato por si hay otra en el
+  mismo canal, y si no, vuelve a salir. Es otro proceso (`auto_m2/pareja.py`), sin ventana propia; se cierra con el bot.
+
+## El mouse, por turnos (`core/turno.py`)
+
+- Hay un solo mouse. Lo tiene la que camina, hace clic o lee la posición. **Picando se suelta:** ahí solo se mira el chat.
+- En 12,4 h de registros, junto a la veta se pica 260 min y se usa el mouse unos 100.
+- Si la otra espera, al lado de la veta se lo cede a los 3 s; buscando o esperando, a los 0,8 s.
+- Las pociones, el cambio de canal y contar la Lágrima también lo piden, solo para cada clic o tecla.
+- Si pasás a otra ventana (que no sea una de las dos), las dos quedan en pausa.
+
+## Para no tocar la tienda
+
+La segunda se elige solo si es la única candidata: mismo monitor que la líder, adentro del juego y sin tienda publicada. Ante la duda se mina
+con una sola y avisa.
+
+## Dónde mirar
+
+- `automatizador.segunda.log`, y los avisos que empiezan con «[2.ª cuenta]».
+- `eventos.csv` (en `vetas/mineria` y `vetas/mineria_segunda`): la fila `turno` dice cuánto esperó el mouse. Si pasa 2 min al lado de la
+  Lágrima sin picar, avisa.
+
+## Falta
+
+- Probarlo en el juego.
+- Contar la Lágrima de la segunda: el total del panel es solo de la líder.

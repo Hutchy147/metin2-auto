@@ -177,6 +177,16 @@ class Cambiador:
             self.cancelado = True
             return self._falla("cancelado: frenaron el bot.")
 
+    def estacionar(self) -> bool:
+        """Sale del mundo y se queda en «Elegir Servidor»: ahí espera la segunda cuenta (Mateo, 28/12)."""
+        self.cancelado = self.comprometido = self.por_golpes = self.lleno = self.sesion = False
+        self.avisar("Segunda cuenta: voy a «Elegir Servidor» a esperar la próxima veta.")
+        try:
+            return self._a_seleccion()
+        except _Cancelado:
+            self.cancelado = True
+            return self._falla("cancelado: frenaron el bot.")
+
     def _cambiar(self, canal: int) -> bool:
         self.por_golpes = False
         self.avisar(f"Cambio de canal: voy al CH{canal}.")

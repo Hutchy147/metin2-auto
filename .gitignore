@@ -24,12 +24,14 @@ vetas/chat_nuevo/
 vetas/*_anterior.csv
 eventos/
 rendimiento.csv
+rendimiento.*.csv
 docs/evidencia_visor/
 paradas.log
 vetas/sesiones/
 vetas/ver_chat/
 vetas/videos_evento/
 vetas/mineria/
+vetas/mineria_segunda/
 
 # Capturas y pruebas de control por archivo
 control/*.png

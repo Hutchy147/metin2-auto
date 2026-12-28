@@ -49,6 +49,7 @@ Las teclas **solo se mandan mientras la ventana del juego tiene el foco**.
 | `alerta_sin_exp_min` | Minutos sin subir EXP antes de avisar (0 = apagado) |
 | `segundo_plano` | Experimental: teclas por mensaje a la ventana. El juego suele ignorarlas |
 | `guardia` | `{"activo": true, "tecla_panico": "pause", "periodo": 0.5, "lecturas": 2, "gracia": 10}`: hilo aparte que, si el juego pierde el foco con el modo Minar andando, suelta W/A/D y frena; suelta también las teclas huérfanas. `Pause` corta todo a mano. Cada parada queda en `paradas.log` con su causa |
+| `segunda_cuenta` | `{"activa": true}`: Minar usa dos cuentas a la vez. Ver [docs/dos-cuentas.md](docs/dos-cuentas.md) |
 | `mineria` | `{"cambia_canal": true}`: recorre los canales buscando Lágrima. Cualquier campo de `Config` en `core/minero.py` se pisa acá (`"ritmo": false` apaga los descansos; `"al_lado": true` pica la veta de al lado y termina; `"muestras_roca": false` no guarda cuadros). Cada sesión deja su diario en `vetas/mineria/<fecha>/` |
 
 **Calibrar la vida (una vez):** con el juego a la vista, F10 en el automatizador y después

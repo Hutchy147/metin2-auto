@@ -17,7 +17,8 @@ log = logging.getLogger(__name__)
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Varias instancias a la vez (un personaje por ventana): M2_PERFIL=a|b usa config.<perfil>.json y control/<perfil>/.
 PERFIL = os.getenv("M2_PERFIL", "").strip()
-CONFIG_PATH = os.path.join(BASE_DIR, f"config.{PERFIL}.json" if PERFIL else "config.json")
+# La segunda cuenta de Minar (M2_ROL, auto_m2/pareja.py) usa el mismo config.json que la líder.
+CONFIG_PATH = os.path.join(BASE_DIR, f"config.{PERFIL}.json" if PERFIL and not os.getenv("M2_ROL") else "config.json")
 ENV_PATH = os.path.join(BASE_DIR, ".env")
 
 TEMPLATES_DIR = os.path.join(BASE_DIR, "core_templates")
