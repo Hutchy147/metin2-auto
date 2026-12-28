@@ -147,6 +147,7 @@ def minero(turno, objetivo=None, **k):
     class J(Juego):
         def _caminar_al_medio(self, f):
             assert objetivo is None, "la segunda no va al punto medio"
+            super()._caminar_al_medio(f)
     j = J((505, 500, LAGRIMA), **k)
     j.teclas, j.homes = [], 0
     j.turno, j.objetivo = turno, objetivo
@@ -192,6 +193,63 @@ def test_al_lado_de_la_veta_retiene_mas_que_buscando():
     j.puntos, j.roca = [(505, 500, LAGRIMA)], None
     j.pasos(3)
     assert j.cfg.ceder_picando in t.minimos and j.cfg.ceder_buscando < j.cfg.ceder_picando
+
+
+class TurnoPeleado(TurnoFalso):
+    """La otra cuenta lo está esperando siempre."""
+
+    def __init__(self):
+        super().__init__()
+        self.reloj, self.desde, self.vueltas = lambda: 0.0, 0.0, 0
+
+    def otra_espera(self):
+        return True
+
+    def tomar(self, parado=lambda: False):
+        if not self.tengo:
+            self.tengo, self.desde, self.vueltas = True, self.reloj(), self.vueltas + 1
+        return True
+
+    def ceder(self, parado=lambda: False, minimo=3.0):
+        if self.reloj() - self.desde < minimo:
+            return False
+        self.desde, self.vueltas = self.reloj(), self.vueltas + 1
+        return True
+
+
+def peleado(objetivo=None):
+    """Un minero al que ya se le agotó la veta, con cuadros que tardan medio segundo, como los de verdad."""
+    t = TurnoPeleado()
+    j = minero(t, objetivo=objetivo)
+    t.reloj = lambda: j.t
+    j.ver = lambda: j._pasar(0.5)
+    a_casa = j._mouse_a_casa
+    j._mouse_a_casa = lambda: (a_casa(), j._pasar(0.3))
+    j.puntos = []
+    j.vetas = []
+    return j, t
+
+
+def test_sin_veta_y_las_dos_pidiendo_el_mouse_la_lider_sigue_su_camino():
+    """28/12 11:56:38: se agotó la Lágrima y las dos se pasaron el mouse más de un minuto sin hacer nada."""
+    j, _t = peleado()
+    j.pasos(20)
+    assert j.caminatas >= 5
+
+
+def test_la_segunda_sin_nada_que_hacer_no_pide_el_mouse_y_termina():
+    j, t = peleado(objetivo=(505, 500, LAGRIMA))
+    j.pasos(5)
+    assert not t.tengo and t.vueltas <= 2
+    j.pasos(j.cfg.sin_nada + 3)
+    assert j.terminado == "sin_vetas" and t.vueltas <= 2
+
+
+def test_cada_cuenta_se_para_de_su_lado():
+    assert minero(TurnoFalso())._lado == 0
+    j = minero(TurnoFalso(), objetivo=(505, 500, LAGRIMA))
+    j._nueva_veta(None)
+    assert j._lado == 1
 
 
 def test_despues_de_ceder_vuelve_a_la_flecha_del_minimapa():
@@ -423,3 +481,32 @@ def test_con_una_sola_cuenta_no_cambia_nada():
     assert bot.pareja is None
     with bot.turno_prestado() as ok:
         assert ok
+
+
+def test_se_agota_para_las_dos_a_la_vez_y_ninguna_queda_en_bucle(tmp_path):
+    """Lo del 28/12 con el turno de verdad: la líder tiene que irse y la segunda terminar, sin pasarse el mouse de más."""
+    tomas, fin, hecho = {"lider": 0, "segunda": 0}, time.monotonic() + 15, {}
+
+    def correr(nombre, objetivo):
+        def tomo():
+            tomas[nombre] += 1
+            return True
+        turno = Turno(str(tmp_path), nombre, al_tomar=tomo)
+        j = minero(turno, objetivo=objetivo, ceder_buscando=0.04, ceder_picando=0.15)
+        j.reloj, j.dormir = (lambda: time.monotonic() * 20), (lambda s: time.sleep(s / 20))
+        j.ver, a_casa = (lambda: time.sleep(0.01)), j._mouse_a_casa
+        j._mouse_a_casa = lambda: (a_casa(), time.sleep(0.01))
+        j.puntos, j.vetas = [], []
+        listo = (lambda: j.terminado) if objetivo else (lambda: j.caminatas >= 30)
+        j.parado = lambda: time.monotonic() > fin
+        while not j.parado() and not listo():
+            j.paso()
+            j.dormir(j.cfg.cada)
+        turno.soltar()
+        hecho[nombre] = bool(listo())
+    hilos = [threading.Thread(target=correr, args=a) for a in (("lider", None), ("segunda", (505, 500, LAGRIMA)))]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join(20)
+    assert hecho == {"lider": True, "segunda": True} and tomas["segunda"] <= 3

@@ -193,6 +193,9 @@ class Minero:
         self.objetivo = objetivo                   # la segunda cuenta: va a esa veta y, cuando no queda ninguna, termina
         self.al_picar, self.al_dejar = al_picar, al_dejar       # la líder anota en el tablero la veta que pica
         self._nada_desde: Optional[float] = None
+        self._arriba: Optional[float] = None       # rad del mapa que quedan hacia arriba en la pantalla; None = no se sabe
+        self._media = False
+        self._hechos = 0                           # pasos de verdad desde que recibió el mouse
         self.ver, self.parado, self.cfg, self.mapa = ver, parado, config or Config(), mapa
         self._clic, self._clic_der, self._tecla = clic, clic_der, tecla
         self.seguir = seguir                       # mueve el cursor sin hacer clic (leer carteles)
@@ -262,7 +265,7 @@ class Minero:
             self.vetas.append(Veta(f"{mapa}_{x}_{y}", x, y, tipo, reloj(), reloj()))
         if turno is not None and caminante is not None:
             c = caminante.camino
-            c.ceder, c.ceder_cada, c.alguien_espera = self._ceder_andando, 1.0, turno.otra_espera
+            c.ceder, c.ceder_cada, c.alguien_espera = self._ceder_andando, 2.0, turno.otra_espera
 
     # -- acciones, anotadas para saber qué se hizo antes de un corte --------------
     def clic(self, x: int, y: int) -> None:
@@ -325,7 +328,7 @@ class Minero:
         self._sin_picar_desde: Optional[float] = None      # None: todavía no llegó, o está picando
         self._ultimo_aviso = float("-inf")
         self._mejor_distancia, self._mejoro = float("inf"), self.reloj()
-        self._lado = 0                                     # desde qué lado se intenta llegar (cuartos de vuelta)
+        self._lado = 0 if self.objetivo is None else 1     # la segunda, de otro costado que la líder (Mateo, 28/12). Desde qué lado se intenta llegar (cuartos de vuelta)
         self._clics_sin_golpe = 0
         self._vecinos: Optional[int] = None                # cuántos pican pegados a ella
         self._sin_roca = 0                                 # veces seguidas que no se encontró la roca
@@ -394,6 +397,7 @@ class Minero:
             return
         if not self._con_turno():
             return
+        self._hechos += 1
         getattr(self, f"_en_{self.estado}")(f)
         self._juntar()
 
@@ -402,11 +406,12 @@ class Minero:
         """¿Se puede hacer este paso? Picando suelta el mouse. En el resto lo pide y, si lo tuvo la otra cuenta, vuelve a mirar antes de tocar."""
         if self.turno is None:
             return True
-        if self.estado in SIN_MOUSE:
+        if self.estado in SIN_MOUSE or self._sin_nada_que_hacer():
             self.turno.soltar()
             return True
         if self.turno.tengo:
-            if not self.turno.ceder(self.parado, self.cfg.ceder_buscando if self.estado == BUSCAR else self.cfg.ceder_picando):
+            # primero trabaja: el 28/12 lo devolvían apenas lo acomodaban, y las dos se lo pasaron un minuto sin hacer nada
+            if self._hechos < 3 or not self.turno.ceder(self.parado, self.cfg.ceder_buscando if self.estado == BUSCAR else self.cfg.ceder_picando):
                 return True
         else:
             antes = self.turno.esperado
@@ -418,8 +423,14 @@ class Minero:
             self._volvio_el_mouse()
         return False
 
+    def _sin_nada_que_hacer(self) -> bool:
+        """La segunda, sin veta: solo espera a ver si aparece otra. Para mirar el minimapa quieta no hace falta el mouse."""
+        return (self.objetivo is not None and self.estado == BUSCAR and self._nada_desde is not None and self._quieto
+                and self._para_leer() is None and self._elegir() is None)
+
     def _volvio_el_mouse(self) -> None:
         """Lo tuvo la otra cuenta: vuelve a la flecha del minimapa, donde se lee la posición."""
+        self._hechos = 0
         self._gris = None
         self._mouse_a_casa()
         self.dormir(self.cfg.espera_cartel)
@@ -742,6 +753,8 @@ class Minero:
     def _sin_objetivo(self) -> None:
         if self.posicion is None:
             self._mouse_a_casa()                           # sin saber dónde está no se elige nada
+        else:
+            self._quieto = True                            # no se mueve: la posición sigue valiendo sin el mouse en la flecha
         ahora = self.reloj()
         if self._nada_desde is None:
             self._nada_desde = ahora
@@ -885,6 +898,7 @@ class Minero:
             self._mejoro = self.reloj()                    # lo que tardó en calibrar no es no avanzar
         resultado = cam.ir(self.posicion or self._pos_leida[1], destino, tolerancia)
         resultado = self._corte_viaje or resultado
+        self._arriba = cam.camino.rumbo                    # caminó con la W: hacia allá es arriba en la pantalla, y los clics no giran la cámara
         self._anotar("camino", resultado=resultado, mensaje=f"a={destino[0]:.0f},{destino[1]:.0f} tardo={self.reloj() - t0:.1f}s")
         return resultado
 
@@ -1353,7 +1367,10 @@ class Minero:
         aro = vetas.aros(f, radio=self.cfg.radio_roca)[:1]
         cerca = [(x + dx, y + dy) for x, y in aro or puntos[:1] for dx, dy in ((0, 0), (-14, -10), (14, -10), (-14, 10), (14, 10))]
         puntos = puntos[:1] + cerca + puntos[1:] if aro else puntos + cerca
-        for p in puntos:
+        vistos = len(puntos)
+        if d is not None and not self.al_lado:
+            puntos += self._donde_tiene_que_estar(d, puntos)
+        for i, p in enumerate(puntos):
             if self.parado():
                 return None
             self.seguir(*p)
@@ -1361,6 +1378,8 @@ class Minero:
             nombre = vetas.leer_nombre(self.ver(), p)
             if nombre and nombre.startswith("Veta"):
                 self._roca, self._roca_vista = p, True
+                if i >= vistos:
+                    self._anotar("roca_prevista", mensaje=f"n={i - vistos} px={p[0]},{p[1]} d={d:.0f}")
                 try:
                     self.muestra_roca(f, p, nombre)
                 except Exception:                          # una muestra que no se pudo guardar no frena nada
@@ -1371,7 +1390,31 @@ class Minero:
                 return p
         self._roca, self._roca_vista = None, False
         self._mouse_a_casa()
+        if aro and self.veta is not None and self.veta.piques and math.hypot(aro[0][0] - vista.YO[0], aro[0][1] - vista.YO[1]) <= self.cfg.alcance_px:
+            return aro[0]                                  # la estaba picando y sigue elegida: el personaje tapa el cartel (28/12 11:53)
         return None
+
+    def _donde_tiene_que_estar(self, d: float, ya: List[Tuple[int, int]]) -> List[Tuple[int, int]]:
+        """Un árbol tapa la roca, o está pegada al personaje (28/12: las dos cuentas paradas al lado). Se sabe a qué distancia está y, por
+        cómo se llegó caminando, para qué lado: se pasa el mouse por ahí y por el resto del círculo, la mitad de los puntos por vez."""
+        if d > self.cfg.ve_roca:
+            return []
+        u = self.cfg.px_por_unidad
+        circulo = [(r, 8) for r in (28.0, 52.0)] if d <= 2 else [(d * u, min(20, max(8, round(2 * math.pi * d * u / 38))))]
+        angulo = -math.pi / 2                              # hacia arriba de la pantalla
+        if self._arriba is not None and self.posicion is not None:
+            dx, dy = self.veta.x - self.posicion[0], self.veta.y - self.posicion[1]
+            c, s = math.cos(self._arriba), math.sin(self._arriba)
+            angulo = math.atan2(-(dx * c + dy * s), -dx * s + dy * c)
+        puntos = []
+        for r, n in circulo:
+            for k in range(n):
+                giro = (k + 1) // 2 * (1 if k % 2 else -1) * 2 * math.pi / n      # del lado previsto hacia los costados
+                puntos.append((abs(giro), (round(vista.YO[0] + r * math.cos(angulo + giro)), round(vista.YO[1] + r * math.sin(angulo + giro)))))
+        puntos = [p for _, p in sorted(puntos, key=lambda t: t[0])
+                  if 20 <= p[0] <= 620 and 150 <= p[1] <= 520 and all(math.hypot(p[0] - x, p[1] - y) > 15 for x, y in ya)]
+        self._media = not self._media
+        return puntos[:4] + puntos[4 + self._media::2]     # los del lado previsto, siempre
 
     def _medir_movimiento(self, f) -> None:
         """Cuánto cambió la imagen desde el cuadro anterior, en la caja del personaje y en el fondo. Solo mientras importa."""

@@ -34,7 +34,18 @@ con una sola y avisa.
 - `eventos.csv` (en `vetas/mineria` y `vetas/mineria_segunda`): la fila `turno` dice cuánto esperó el mouse. Si pasa 2 min al lado de la
   Lágrima sin picar, avisa.
 
+## Primera prueba (28/12, 11:50 a 11:57)
+
+- **Anduvo:** la segunda salió, entró al CH2, llegó a la misma Lágrima y las dos picaron a la vez hasta agotarla.
+- **Bucle entre ventanas:** al agotarse la veta se pasaron el mouse más de un minuto sin hacer nada. Lo devolvían apenas lo recibían. Ahora la
+  que lo recibe da al menos 3 pasos de trabajo, y la que no tiene nada que hacer no lo pide.
+- **Les costaba encontrar la roca:** un árbol la tapaba, o estaba pegada al personaje. La coordenada es la de la veta, igual para las dos; lo
+  que cambia es dónde está parada cada una. Ahora cada una calcula, desde su lugar y su cámara, dónde tiene que verse y pasa el mouse por ahí
+  (fila `roca_prevista`). Además la segunda se para de otro costado.
+- Sin resultado del chat, vuelve a hacer clic a los 45 s en vez de 60.
+
 ## Falta
 
-- Probarlo en el juego.
+- Ver en el juego los arreglos de la primera prueba.
 - Contar la Lágrima de la segunda: el total del panel es solo de la líder.
+- El conteo de la líder falló las dos veces y le dejó el inventario abierto.
