@@ -67,6 +67,7 @@ vetas/evidencia_videos/
 # Restos del sistema anterior (`sondeo`, `turno`, `tablero`): no los usa el código actual
 mapas/sondeo/
 control/lagrima.json*
+control/lagrima_segunda.json*
 
 # Generados (28/12): el modelo base lo baja solo ultralytics
 runs/
