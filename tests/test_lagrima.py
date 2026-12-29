@@ -66,17 +66,29 @@ class Pantalla:
     """El inventario del juego: la I lo abre, la cruz lo cierra y las pestañas cambian de página."""
 
     def __init__(self, en=0):
-        self.abierto, self.pagina, self.clics = False, en, 0
+        self.abierto, self.pagina, self.clics, self.en_pestana = False, en, 0, False
 
     def foto(self):
+        f = self.sin_cartelito()
+        if self.abierto and self.en_pestana:               # con el mouse en una pestaña sale «Inventario 2» encima del título (29/12)
+            e = ventanas.titulo(f, "inventario")
+            f[e[1]:e[1] + 20, e[0]:e[0] + 90] = 30
+        return f
+
+    def sin_cartelito(self):
         if not self.abierto:
             return np.zeros((600, 800, 3), np.uint8)
         return cuadro(self.pagina, vacio=self.pagina in (2, 3))
 
+    def aparte(self):
+        self.en_pestana = False
+
     def clic(self, x, y):
         self.clics += 1
-        e = ventanas.titulo(self.foto(), "inventario")
-        if (x, y) == ventanas.cruz(self.foto(), "inventario"):
+        f = self.sin_cartelito()
+        e = ventanas.titulo(f, "inventario")
+        self.en_pestana = (x, y) != ventanas.cruz(f, "inventario")
+        if not self.en_pestana:
             self.abierto = False
         else:
             self.pagina = round((x - e[0] - tienda.INV_PESTANA[0]) / tienda.PASO_PESTANA)
@@ -99,6 +111,7 @@ def _bot(monkeypatch, tmp_path, p):
     b = auto.Bot(send_keys=True, vigia=vig)
     monkeypatch.setattr(b, "_clic_menu", p.clic)
     monkeypatch.setattr(b, "tocar", p.tecla)
+    monkeypatch.setattr(b, "_mouse_aparte", p.aparte)
     return b
 
 
@@ -110,6 +123,17 @@ def test_recorre_las_cuatro_paginas_guarda_y_cierra(monkeypatch, tmp_path, en):
     d = json.loads((tmp_path / "lagrima.json").read_text(encoding="utf-8"))
     assert d["total"] == 2 * 3213 and d["pilas"] == 34 and ev == [("lagrima", "6426")]
     assert not p.abierto and p.pagina == 0 and auto.lagrima_en_texto("hay ") == "hay 6.426"
+
+
+def test_si_no_corre_el_mouse_el_cartelito_tapa_el_titulo(monkeypatch, tmp_path):
+    """Lo que pasaba del 28 al 29/12: no contó nunca y dejó el inventario abierto. Queda la captura para verlo."""
+    monkeypatch.setattr(auto, "BASE_DIR", str(tmp_path))
+    (tmp_path / "control").mkdir()
+    p = Pantalla()
+    b = _bot(monkeypatch, tmp_path, p)
+    monkeypatch.setattr(b, "_mouse_aparte", lambda: None)
+    b._contar_lagrima(auto.Run(auto.MODES["minar"], "minar"), lambda *a, **k: None)
+    assert not (tmp_path / "lagrima.json").exists() and p.abierto and (tmp_path / "control" / "contar_fallo.png").exists()
 
 
 def test_si_lo_frenan_mientras_cuenta_no_toca_mas(monkeypatch, tmp_path):

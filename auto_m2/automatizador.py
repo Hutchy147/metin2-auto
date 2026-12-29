@@ -1836,6 +1836,13 @@ class Bot:
         self._run = None
         self._release("space")
 
+    def _mouse_aparte(self) -> None:
+        """El mouse al medio de la pantalla: encima de un ítem o de una pestaña del inventario, su cartelito tapa el título."""
+        from auto_m2.mouse import mover
+        destino = self.vigia.reviver().a_pantalla(400, 330)
+        if destino and game_focused():
+            mover(*destino)
+
     def con_inventario(self, hacer: Callable, parado: Callable[[], bool] = lambda: False, pausa: float = 15.0):
         with self.turno_prestado() as ok:
             if not ok:
@@ -1859,11 +1866,7 @@ class Bot:
         m = getattr(self, "_minero_actual", None)
         foto = self.vigia.capture.capture
 
-        def reposo() -> None:
-            from auto_m2.mouse import mover
-            destino = self.vigia.reviver().a_pantalla(400, 330)
-            if destino and game_focused():
-                mover(*destino)
+        reposo = self._mouse_aparte
 
         def esperar(nombre: str, abierta: bool) -> bool:
             for _ in range(8):
@@ -1927,6 +1930,7 @@ class Bot:
                     return no(f"página {n + 1}: no veo el inventario", foto)
                 if tienda.pestana_activa(foto(), e) != n:
                     self._clic_menu(e[0] + tienda.INV_PESTANA[0] + tienda.PASO_PESTANA * n, e[1] + tienda.INV_PESTANA[1])
+                    self._mouse_aparte()                   # 29/12: el cartelito «Inventario 2» tapaba el título; ni contaba ni lo cerraba
                 antes = None
                 for _ in range(10):                        # dos lecturas iguales: un cartelito puede tapar un número
                     if run.stop.wait(0.2):
@@ -1941,6 +1945,7 @@ class Bot:
             e = ventanas.titulo(foto(), "inventario")
             if e and not run.stop.is_set():                # que quede en la primera, como estaba
                 self._clic_menu(e[0] + tienda.INV_PESTANA[0], e[1] + tienda.INV_PESTANA[1])
+                self._mouse_aparte()
             return paginas
 
         try:
