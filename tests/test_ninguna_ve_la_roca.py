@@ -161,3 +161,31 @@ def test_contar_no_cuenta_como_no_poder_leer_la_posicion():
     antes = j.t
     j.paso()
     assert j.t - antes >= 14.0 and j.reloj() - j._desde < 1.0
+
+
+def callado(antes):
+    """La ve picar, pero el chat no contesta; `antes`: si ya le había contestado en esa veta."""
+    j = lagrima()
+    j.cfg.intento_largo = 33.0
+    j.hasta(MINAR)
+    if antes:
+        j.pasos(20)
+        j.pasos(0.1, "fallo", "puntos")
+        j.hasta(MINAR)
+    j.eventos.clear()
+    fin = j.t + 45
+    while not j.motivos("sin_resultado") and j.t < fin:
+        j.pasos(j.cfg.cada)
+    j.pasos(j.cfg.cada)
+    return j
+
+
+def test_sin_ninguna_respuesta_en_la_veta_se_cambia_de_lugar():
+    """29/12 20:35: con diez alrededor tomó por suyos los golpes de los vecinos, tres intentos de 33 s en el mismo lugar."""
+    j = callado(antes=False)
+    assert j.motivos("sin_resultado") == ["sin_causa"] and "reubicar" in j.estados()
+
+
+def test_si_ya_le_habia_contestado_prueba_una_vez_mas_ahi():
+    j = callado(antes=True)
+    assert j.motivos("sin_resultado") == ["sin_causa"] and "reubicar" not in j.estados()

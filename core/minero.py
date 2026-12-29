@@ -349,6 +349,7 @@ class Minero:
         self._probados: Dict[int, float] = {}              # punto del anillo que no sirvió -> hasta cuándo
         self._ocupados: Dict[int, float] = {}              # punto del anillo donde se vio a alguien -> hasta cuándo se lo recuerda
         self._trabado, self._trabado_desde = False, None
+        self._mudos, self._respondio = 0, False            # intentos seguidos sin respuesta, y si alguna vez hubo una en esta veta
         self._pasitos, self._costado = 0, 1                # pasos cortos que lleva, y para qué lado
         self._aro_antes, self._cambio_costado = None, False  # dónde se vio la roca antes del último paso; si ya se probó el otro lado
         self._hubo_resultado()
@@ -608,6 +609,8 @@ class Minero:
                 self._sin_resultado_desde, self._golpeo = ahora, golpeo
         if v and v is self.veta and clase in (chat.SATISFACTORIA, chat.FALLO, chat.NADA):
             v.visto = ahora                                # el chat habla de ella: sigue ahí
+        if clase in (chat.SATISFACTORIA, chat.FALLO) and self.estado in PICANDO:
+            self._mudos, self._respondio = 0, True
         if clase == chat.SATISFACTORIA and v:
             v.exitos += 1
         elif clase == chat.FALLO and v:
@@ -1287,8 +1290,19 @@ class Minero:
             self._mejor_distancia, self._mejoro = float("inf"), self.reloj()
             self._entrar(IR, causa)
             self._sin_picar_desde = None                   # vuelve a contar cuando llegue
+        elif causa == SIN_CAUSA and medida == GOLPEA and self._no_es_el():
+            self._entrar(REUBICAR, causa)
         else:
             self._entrar(PICAR, causa)
+
+    def _no_es_el(self) -> bool:
+        """Se ve picar pero nunca hay respuesta: con gente amontonada son los golpes de los vecinos. En diciembre, quedarse en el mismo lugar sin
+        haber tenido ninguna respuesta en esa veta volvió a fallar 23 veces de 24; habiendo tenido, 5 de 24. Un pasito, y si no, otro lugar."""
+        self._mudos += 1
+        if self.al_lado or (self._respondio and self._mudos < 2):
+            return False
+        self._trabado = self._mudos % 2 == 1
+        return True
 
     def _la_otra_la_termino(self) -> bool:
         """¿La otra cuenta la dio por terminada después de mi último resultado? El 29/12 el «Nada para extraer» le salió a una sola y la otra siguió

@@ -70,6 +70,9 @@ con una sola y avisa.
 - **`las_dos`, visto en el juego (CH5, 16:37):** la principal no vio la roca y se fue a la primera, porque la segunda ya la había terminado. Antes
   esperó un minuto: el «Nada para extraer» le salió solo a la segunda. Ahora, picando, también mira si la otra la terminó (`la_otra_la_termino`).
 
+- **Con mucha gente (CH4, 20:35):** la segunda perdió cinco intentos de 33 s en el mismo lugar: tomaba por suyos los golpes de los vecinos. Desde
+  otro punto respondió enseguida. Ahora, si en esa veta nunca hubo respuesta, da un paso al costado y si no busca otro lugar (`_no_es_el`).
+
 ## Falta
 
 - Ver en el juego que el cartel «SALE» se cierre.

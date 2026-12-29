@@ -69,6 +69,9 @@ class Juego(Minero):
     def _ir_a_otro_lugar(self, f):
         return self.otro
 
+    def _hacerse_a_un_lado(self, f):
+        return self.otro if isinstance(f, str) else super()._hacerse_a_un_lado(f)
+
     # -- ayudas de los tests
     def pasos(self, segundos, *chat):
         """Deja correr el juego; las líneas de `chat` entran juntas en el primer cuadro."""
