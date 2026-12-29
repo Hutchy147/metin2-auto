@@ -71,11 +71,10 @@ con una sola y avisa.
 - Ver en el juego el caso `las_dos` (en el CH3 el chat avisó que estaba agotada, así que no hizo falta).
 - Ver en el juego que el cartel «SALE» se cierre.
 - Ver en el juego una Lágrima para cada una.
-- Ver en el juego que se cuente la Lágrima de la segunda (hecho el 29/12, ver abajo).
 
 ## La Lágrima de las dos
 
 Cada cuenta cuenta la suya: la líder en `control/lagrima.json`, al empezar y al agotar una veta; la segunda en `control/lagrima_segunda.json`, justo
 antes de volver a «Elegir Servidor» (tarda ~14 s con el mouse, y a esa hora la líder casi no lo usa). El panel de la PC muestra el total y
 «cuentas: 711 + 389»; el celular, una fila por cuenta con la hora en que se contó y el total. Lo de «hoy» se mide entre dos conteos del mismo
-día: en el primero da +0. Si falla, queda la captura en `control/contar_fallo_segunda.png`.
+día: en el primero da +0. Si falla, queda la captura en `control/contar_fallo_segunda.png`. Probado en el juego el 29/12 a las 15:30: 164 en la segunda.
