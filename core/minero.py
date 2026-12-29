@@ -109,6 +109,7 @@ class Config:
     antirrebote: float = 5.0           # s después de un fin de intento en los que otra línea de puntos no cuenta
     min_minado: float = 4.0            # s después del clic en los que un fin de intento es del intento anterior
     sin_resultado: float = 60.0        # s picando sin «satisfactoria», «falló» ni puntos: se busca la causa
+    intento_largo: float = float("inf")  # s picando de corrido tras los que ya no va a haber respuesta: el mensaje se perdió
     lejos_de_veta: float = 12.0        # unidades: más lejos que esto no se puede estar picando (a medir en el paso 4)
     contexto: float = 3.0              # s de clics y teclas que se guardan con «Minería finalizada»
     # recorrer los canales (`core/recorrido.py`)
@@ -199,6 +200,8 @@ class Minero:
         self.al_picar, self.al_dejar = al_picar, al_dejar       # la líder anota en el tablero la veta que pica
         self.al_elegir: Callable[[Optional["Veta"]], None] = _nada      # con dos cuentas: a qué veta voy (None: a ninguna)
         self.de_la_otra: Callable[["Veta"], bool] = lambda v: False     # y si la otra va a esa o la está picando
+        self.la_dejo: Callable[["Veta"], Optional[float]] = lambda v: None      # hace cuántos s la otra la dio por terminada
+        self._mirar_otra = float("-inf")
         self._nada_desde: Optional[float] = None
         self._arriba: Optional[float] = None       # rad del mapa que quedan hacia arriba en la pantalla; None = no se sabe
         self._media = False
@@ -369,6 +372,8 @@ class Minero:
                 if self.recorrido and v.x is not None:
                     self.recorrido.descartar(self.canal, v.x, v.y, self.reloj())
             self._ultima = v
+            if v.lagrima and (v.exitos or v.recolecciones):
+                self._toca_contar = True                   # también si se fue sin el «Nada para extraer» (29/12, CH5)
             if self.al_lado:
                 self.terminado = motivo
         self._nueva_veta(None)
@@ -1255,11 +1260,17 @@ class Minero:
             self._trabado, self._trabado_desde = True, None
             self._entrar(REUBICAR, TRABADO)
             return
+        if self._la_otra_la_termino():
+            self._anotar("sin_resultado", resultado="la_otra_la_termino")
+            self._cerrar_intento(False, "sin_resultado")
+            self._entrar(PICAR, "la_otra_la_termino")      # si la roca ya no está, la deja a la primera
+            return
         lleva = self.reloj() - self._sin_resultado_desde
-        if lleva < self.cfg.sin_resultado:
+        pasado = max(lleva - self.cfg.sin_resultado, self.reloj() - self._desde - self.cfg.intento_largo)
+        if pasado < 0:
             return
         medida = self._medir_inicio(f)
-        if medida is None and lleva < self.cfg.sin_resultado + self.cfg.confirmar:
+        if medida is None and pasado < self.cfg.confirmar:
             return                                         # medir si está picando lleva un par de segundos
         causa = self._por_que_no_avanza(medida)
         d = self.distancia(self.veta)
@@ -1277,6 +1288,16 @@ class Minero:
             self._sin_picar_desde = None                   # vuelve a contar cuando llegue
         else:
             self._entrar(PICAR, causa)
+
+    def _la_otra_la_termino(self) -> bool:
+        """¿La otra cuenta la dio por terminada después de mi último resultado? El 29/12 el «Nada para extraer» le salió a una sola y la otra siguió
+        un minuto esperando."""
+        ahora = self.reloj()
+        if self.veta is None or ahora - self._desde < 8.0 or ahora < self._mirar_otra:
+            return False
+        self._mirar_otra = ahora + 2.0
+        hace = self.la_dejo(self.veta)
+        return hace is not None and hace < ahora - self._sin_resultado_desde
 
     def _por_que_no_avanza(self, medida: Optional[str]) -> str:
         d = self.distancia(self.veta)

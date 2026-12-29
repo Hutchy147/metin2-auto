@@ -1108,7 +1108,8 @@ class Bot:
         pareja = self.pareja
         if pareja:
             conf.aviso_lagrima = min(conf.aviso_lagrima, 120.0)      # que ninguna quede parada al lado de la veta sin que se sepa
-            conf.sin_resultado = min(conf.sin_resultado, 45.0)       # en 2.484 intentos, el 95 % terminó antes de 30 s
+            conf.sin_resultado = min(conf.sin_resultado, 45.0)
+            conf.intento_largo = min(conf.intento_largo, 33.0)       # de 2.473 intentos terminados, 12 pasaron de 30 s y 4 de 35 (29/12)
 
         def listo() -> bool:
             return game_focused() and not run.stop.is_set()
@@ -1195,6 +1196,7 @@ class Bot:
             anotada = [None]
             m.al_picar, m.al_dejar = al_picar, al_dejar
         if pareja:
+            m.la_dejo = lambda v: pareja.tablero.la_dejo(pareja.nombre, m.canal, v.x, v.y)
             m.sin_verla = lambda v, n: pareja.tablero.sin_verla(pareja.nombre, m.canal, v.x, v.y, n)
         log.info("Minar prendido · registro en %s", os.path.dirname(diario.carpeta))
         self._minero_actual = m

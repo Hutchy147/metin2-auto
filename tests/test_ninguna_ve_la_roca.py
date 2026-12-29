@@ -99,3 +99,54 @@ def test_mientras_se_cuenta_la_lagrima_no_se_lo_cierra():
     j._ventana_mirada = float("-inf")
     j.pasos(1)
     assert vistos
+
+
+def test_mira_cuando_la_termino_la_otra(tmp_path):
+    t, a, b = dos(tmp_path)
+    b.sin_verla("segunda", 5, 122, 807, 2)
+    assert a.la_dejo("lider", 5, 122, 806) is None         # no la ve, pero no la terminó
+    b.sin_verla("segunda", 5, 122, 807, SE_FUE)
+    t[0] += 7
+    assert a.la_dejo("lider", 5, 122, 806) == 7 and b.la_dejo("segunda", 5, 122, 807) is None
+    assert a.la_dejo("lider", 4, 122, 806) is None and a.la_dejo("lider", 5, 160, 806) is None
+    t[0] += RECIENTE
+    assert a.la_dejo("lider", 5, 122, 806) is None
+
+
+def picando(la_dejo):
+    j = lagrima()
+    j.sin_verla, j.la_dejo = lambda v, n: SE_FUE, lambda v: la_dejo(j)
+    return j.hasta(MINAR)
+
+
+def test_si_la_otra_la_termino_no_se_queda_esperando_un_mensaje():
+    """29/12 16:36: el «Nada para extraer» le salió solo a la segunda."""
+    j = picando(lambda j: 1.0)
+    j.roca = None                                          # el punto del minimapa sigue un rato
+    t = j.t
+    while j.estado != BUSCAR and j.t < t + 60:
+        j.pasos(j.cfg.cada)
+    assert j.estado == BUSCAR and j.t - t < 25
+    assert "la_otra_la_termino" in j.motivos("sin_resultado")
+
+
+def test_si_despues_de_eso_tuvo_un_resultado_sigue_picando():
+    """La otra se fue porque no veía la roca; esta la sigue picando con éxito."""
+    j = picando(lambda j: 50.0)
+    j.pasos(12)
+    assert j.estado == MINAR and j.motivos("sin_resultado") == []
+
+
+def test_cuenta_la_lagrima_aunque_el_chat_no_diga_que_se_agoto():
+    """29/12 16:37: se fue porque la roca ya no estaba y el panel siguió mostrando el total de antes."""
+    for exito in (True, False):
+        contó = []
+        j = lagrima().hasta(MINAR)
+        j.contar = lambda c=contó: c.append(1)
+        j.sin_verla = lambda v, n: SE_FUE
+        if exito:
+            j.pasos(0.1, "satisfactoria")
+        j.roca = None
+        veces(j)
+        j.pasos(1.0)
+        assert j.motivos("deja_veta") == ["desaparecio"] and len(contó) == int(exito)

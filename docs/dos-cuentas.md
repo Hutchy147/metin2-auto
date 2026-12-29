@@ -46,7 +46,8 @@ con una sola y avisa.
 - **Les costaba encontrar la roca:** un árbol la tapaba, o estaba pegada al personaje. La coordenada es la de la veta, igual para las dos; lo
   que cambia es dónde está parada cada una. Ahora cada una calcula, desde su lugar y su cámara, dónde tiene que verse y pasa el mouse por ahí
   (fila `roca_prevista`). Además la segunda se para de otro costado.
-- Sin resultado del chat, vuelve a hacer clic a los 45 s en vez de 60.
+- Sin resultado del chat, vuelve a hacer clic a los 45 s en vez de 60. Desde el 29/12, también a los 33 s de estar picando: de 2.473 intentos
+  terminados, 12 duraron más de 30 s. Pasa en el 3 a 5 % de los intentos; por qué se pierde el mensaje no se sabe.
 
 ## Segunda prueba (28/12, 12:21 a 13:01)
 
@@ -66,9 +67,11 @@ con una sola y avisa.
   cerraba el inventario. Ahora corre el mouse; si igual falla, queda el motivo en el log y una captura en `control/contar_fallo.png`.
 - **Anduvo:** Lágrima del CH3, de 14:24 a 14:35. Las dos picaron hasta agotarla y la dejaron con 2 s de diferencia. +194 en la líder.
 
+- **`las_dos`, visto en el juego (CH5, 16:37):** la principal no vio la roca y se fue a la primera, porque la segunda ya la había terminado. Antes
+  esperó un minuto: el «Nada para extraer» le salió solo a la segunda. Ahora, picando, también mira si la otra la terminó (`la_otra_la_termino`).
+
 ## Falta
 
-- Ver en el juego el caso `las_dos` (en el CH3 el chat avisó que estaba agotada, así que no hizo falta).
 - Ver en el juego que el cartel «SALE» se cierre.
 - Ver en el juego una Lágrima para cada una.
 

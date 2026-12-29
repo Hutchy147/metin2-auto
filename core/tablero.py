@@ -111,6 +111,19 @@ class Tablero:
                         otra = max(otra, int(d["n"]))
         return otra
 
+    def la_dejo(self, quien: str, canal: Optional[int], x: Optional[float], y: Optional[float]) -> Optional[float]:
+        """Hace cuántos s la otra cuenta dio por terminada esa veta, o None. Solo mira."""
+        carpeta = os.path.dirname(self.ruta)
+        for a in os.listdir(carpeta):
+            if a.startswith("sin_roca_") and a.endswith(".json") and a != f"sin_roca_{quien}.json":
+                with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+                    with open(os.path.join(carpeta, a), encoding="utf-8") as f:
+                        d = json.load(f)
+                    hace = self.reloj() - d["t"]
+                    if d["n"] >= SE_FUE and hace <= RECIENTE and misma(canal, x, y, d["canal"], d["x"], d["y"]):
+                        return hace
+        return None
+
     def cerrar(self, n: Optional[int] = None, agotada: bool = True) -> None:
         """La líder terminó con esa veta (sin número, con la que haya): la segunda ya no sale a buscarla."""
         d = self._leer()

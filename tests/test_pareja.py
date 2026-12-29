@@ -533,3 +533,14 @@ def test_la_segunda_cuenta_una_vez_y_despues_sale(monkeypatch, tmp_path):
     s.run.stop.set()
     s.hilo.join(3)
     assert s.hizo == [("cuenta",), ("canal", 0)]
+
+
+def test_picando_33_s_sin_respuesta_vuelve_a_hacer_clic():
+    """29/12: ningún intento dura tanto; el mensaje se perdió y se quedaba parado hasta los 45 s."""
+    from core.minero import MINAR
+    j = minero(TurnoFalso(), intento_largo=33.0).hasta(MINAR)
+    clics = len(j.clics)
+    j.pasos(30)
+    assert len(j.clics) == clics and j.estado == MINAR      # uno largo pero posible: no se corta
+    j.pasos(8)
+    assert len(j.clics) == clics + 1
