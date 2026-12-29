@@ -178,7 +178,8 @@ def foco_para_guardia() -> bool:
     return en_el_juego()
 
 
-LAGRIMA = os.path.join(BASE_DIR, "control", "lagrima.json")         # la última cuenta; la lee también el celular
+LAGRIMA = os.path.join(BASE_DIR, "control", "lagrima.json")         # lo último que se contó; lo lee también el celular
+LAGRIMA_SEGUNDA = os.path.join(BASE_DIR, "control", "lagrima_segunda.json")
 
 
 def leer_lagrima(ruta: Optional[str] = None) -> Optional[dict]:
@@ -191,8 +192,14 @@ def leer_lagrima(ruta: Optional[str] = None) -> Optional[dict]:
         return None
 
 
-def lagrima_en_texto(antes: str = "") -> str:
-    d = leer_lagrima()
+def lagrima_de_las_dos(dos: bool = True) -> Optional[dict]:
+    """Lo de cada cuenta y la suma; con `dos` en False, solo la de siempre."""
+    from core import lagrima
+    return lagrima.juntas([("Principal", leer_lagrima())] + ([("Segunda", leer_lagrima(LAGRIMA_SEGUNDA))] if dos else []), time.strftime("%Y-%m-%d"))
+
+
+def lagrima_en_texto(antes: str = "", dos: bool = False) -> str:
+    d = lagrima_de_las_dos(dos)
     return f"{antes}{d['total']:,}".replace(",", ".") if d else ""
 
 
@@ -1009,6 +1016,7 @@ class Bot:
         from core.canal import leer_canal
         p, vigia = self.pareja, self.vigia
         hecha, fallas, libre_desde = None, 0, float("-inf")
+        contar = True                                      # la Lágrima: antes de salir, cuando la líder casi no usa el mouse
 
         def listo() -> bool:
             return p.adelante() and not run.stop.is_set()
@@ -1031,7 +1039,7 @@ class Bot:
                         vigia.cambiando_canal, fallas = False, 0
                         fin = self._mineria_loop(run, objetivo=(t["x"], t["y"], t["tipo"]))
                         log.info("Segunda cuenta: terminé con la veta (%s).", fin)
-                        hecha, libre_desde = t["id"], time.monotonic()
+                        hecha, libre_desde, contar = t["id"], time.monotonic(), True
                     else:                                  # lleno, le pegaban o no entró
                         fallas += 1
                         if fallas >= 3:
@@ -1039,6 +1047,11 @@ class Bot:
                             vigia.avisar("segunda", f"⛏️ No pude entrar al CH{t['canal']} ({r or 'falló'}): espero la próxima veta.", cooldown=0)
                         run.stop.wait(5.0)
                 elif mundo and time.monotonic() - libre_desde >= 10.0:      # un rato por si la líder encuentra otra en el mismo canal
+                    if contar:
+                        contar = False
+                        d = getattr(self, "_diario_actual", None)
+                        self._contar_lagrima(run, d.evento if d else lambda *a, **k: None)
+                        continue                           # mientras contaba pudo aparecer otra veta
                     if self._cambiar_canal(0, ver, listo, run) != 0:
                         run.stop.wait(10.0)
                 else:
@@ -1174,7 +1187,7 @@ class Bot:
         if objetivo:
             return m.terminado
         if m.terminado and not run.stop.is_set():
-            self.vigia.avisar("mineria", f"⛏️ Minar terminó: {m.terminado.replace('_', ' ')}.{lagrima_en_texto(' Lágrima: ')}", cooldown=0)
+            self.vigia.avisar("mineria", f"⛏️ Minar terminó: {m.terminado.replace('_', ' ')}.{lagrima_en_texto(' Lágrima: ', bool(pareja))}", cooldown=0)
             self.stop()
 
     def _muestras_roca(self):
@@ -1313,7 +1326,7 @@ class Bot:
         try:
             r = list(run.contadores())
             if run.mode_id == "minar":
-                lag = leer_lagrima()
+                lag = lagrima_de_las_dos(bool(self.pareja))
                 if lag:
                     r = [(f"{lag['total']:,}".replace(",", ".") + ("+" if lag.get("dudosas") else ""), "Lágrima"), (f"+{lag.get('hoy', 0)}", "hoy")]
             elif run.mode_id == "exp" and self.vigia and self.vigia.rend.activa():
@@ -1323,6 +1336,11 @@ class Bot:
             r = []
         m = int(time.time() - run.desde) // 60
         return [(f"{m} min" if m < 60 else f"{m // 60} h {m % 60:02d}", "andando")] + r[:2]
+
+    def lagrima_por_cuenta(self) -> str:
+        """« · cuentas: 711 + 389» mientras se mina con las dos; si no, nada."""
+        d = lagrima_de_las_dos() if self.pareja and self.active_id == "minar" else None
+        return " · cuentas: " + " + ".join(f"{c['total']:,}".replace(",", ".") for c in d["cuentas"]) if d and len(d["cuentas"]) > 1 else ""
 
     # -- pausa por foco ------------------------------------------------------
 
@@ -1605,7 +1623,9 @@ class Bot:
 
     def _armar_tienda(self, run: Run, publicar: bool) -> str:
         from auto_m2 import mouse
-        from core.tienda import Problema, Tendero
+        from core.tienda import Problema, Tendero, precios_de_baules
+        baules = precios_de_baules(load_config().get("tienda"))      # antes de tocar nada: un precio mal escrito frena acá
+        leer_texto = self._lector_de_texto() if baules else None
         rev = self.vigia.reviver()
         if not rev.traer_juego():
             raise Problema("no pude traer el juego al frente")
@@ -1626,8 +1646,24 @@ class Bot:
         t = Tendero(foto, clic, lambda x, y: mouse.clic_derecho(*en_pantalla((x, y))),
                     lambda a, b: mouse.arrastrar(en_pantalla(a), en_pantalla(b)), lambda x, y: mouse.mover(*en_pantalla((x, y))),
                     self.tocar, lambda s: self._escribir(s, run), lambda s: log.info("%s", s), run.stop.wait,
-                    frenado=lambda: run.stop.is_set() or not game_focused(), publicar=publicar)
+                    frenado=lambda: run.stop.is_set() or not game_focused(), publicar=publicar,
+                    baules=baules, leer_texto=leer_texto)
         return t.armar()
+
+    @staticmethod
+    def _lector_de_texto() -> Optional[Callable]:
+        """Imagen → [(texto, x, y)], o None si no está RapidOCR."""
+        try:
+            from auto_m2.vigia_chat import motor_ocr
+            ocr = motor_ocr()
+        except Exception:
+            log.exception("No pude cargar el lector de texto")
+            return None
+
+        def leer(imagen) -> list:
+            r = ocr(imagen)
+            return [(t, float(b[:, 0].mean()), float(b[:, 1].mean())) for t, b in zip(r.txts or (), r.boxes if r.boxes is not None else ())]
+        return leer if ocr else None
 
     def _llegar_a_la_tienda(self, run: Run, foto, clic) -> None:
         """Deja a hutchyStore en el mundo, en el canal 1, desde la selección de canales, la de personajes o el mundo."""
@@ -1913,14 +1949,14 @@ class Bot:
         from core import lagrima, tienda, ventanas
         if not self._send_keys or not en_el_juego():
             return
-
+        ruta = LAGRIMA_SEGUNDA if soy_la_segunda() else LAGRIMA
         por_que = [""]
 
         def no(motivo: str, foto) -> None:                 # queda la captura para saber por qué (28 y 29/12: falló todas las veces)
             import cv2
             por_que[0] = f" ({motivo})"
             with contextlib.suppress(Exception):
-                cv2.imwrite(os.path.join(BASE_DIR, "control", "contar_fallo.png"), foto())
+                cv2.imwrite(os.path.join(BASE_DIR, "control", "contar_fallo_segunda.png" if soy_la_segunda() else "contar_fallo.png"), foto())
 
         def leer(foto):
             paginas = []
@@ -1953,11 +1989,11 @@ class Bot:
             if not paginas:
                 log.info("Minar: no pude contar la Lágrima esta vez%s", por_que[0])
                 return
-            d = lagrima.resumen(paginas, leer_lagrima(), time.time(), time.strftime("%Y-%m-%d"))
-            os.makedirs(os.path.dirname(LAGRIMA), exist_ok=True)
-            with open(LAGRIMA + ".tmp", "w", encoding="utf-8") as f:
+            d = lagrima.resumen(paginas, leer_lagrima(ruta), time.time(), time.strftime("%Y-%m-%d"))
+            os.makedirs(os.path.dirname(ruta), exist_ok=True)
+            with open(ruta + ".tmp", "w", encoding="utf-8") as f:
                 json.dump(d, f)
-            os.replace(LAGRIMA + ".tmp", LAGRIMA)
+            os.replace(ruta + ".tmp", ruta)
         except Exception as e:                             # contar es un extra: nunca corta la minería
             log.warning("Minar: no pude contar la Lágrima: %s", e)
             return
@@ -2555,7 +2591,7 @@ def create_hud(bot: Bot, sample_requested: Optional[threading.Event] = None) -> 
             c = bot.cifras()
             hp = bot.vigia.hp_actual() if bot.vigia else None
             c = c + [(f"{hp:.0%}", "vida")] if hp is not None and len(c) < 3 else c
-            return "run", propio, active, " · ".join([v if n == "andando" else f"{v} {n}" for v, n in c]) or "Andando"
+            return "run", propio, active, (" · ".join([v if n == "andando" else f"{v} {n}" for v, n in c]) or "Andando") + bot.lagrima_por_cuenta()
         if GAME_WINDOW and windows.ventana_fija_cerrada():
             return "alerta", "alerta", "Se cerró el juego", "Prendé el modo con su tecla en el juego nuevo"
         if GAME_WINDOW and not windows.find_window(GAME_WINDOW):

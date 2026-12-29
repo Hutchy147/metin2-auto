@@ -156,11 +156,15 @@ def resumen_mineria(carpeta: Optional[str] = None, ahora: Optional[float] = None
                                  "evento": ev, "mensaje": msg, "resultado": fila.get("resultado", "")})
         r["ultimo"] = fila.get("hora")
     r["veta"] = veta_actual
-    try:                                                   # cuánta Lágrima hay en el inventario (la cuenta el bot)
-        with open(os.path.join(CONTROL, "lagrima.json"), encoding="utf-8") as f:
-            r["lagrima"] = json.load(f)
-    except (OSError, ValueError):
-        r["lagrima"] = None
+    from core import lagrima                               # cuánta Lágrima hay en el inventario de cada cuenta (la cuenta el bot)
+    guardado = []
+    for nombre, archivo in (("Principal", "lagrima.json"), ("Segunda", "lagrima_segunda.json")):
+        try:
+            with open(os.path.join(CONTROL, archivo), encoding="utf-8") as f:
+                guardado.append((nombre, json.load(f)))
+        except (OSError, ValueError):
+            pass
+    r["lagrima"] = lagrima.juntas(guardado, time.strftime("%Y-%m-%d"))
     r["eventos"] = r["eventos"][-25:][::-1]
     if r["ultimo"]:
         try:

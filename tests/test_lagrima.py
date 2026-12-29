@@ -1,5 +1,6 @@
 """La cuenta de Lágrima de Cielo del inventario (Mateo, 27/12). La captura es el panel real del 26/12."""
 import json
+import time
 from pathlib import Path
 
 import cv2
@@ -146,3 +147,39 @@ def test_si_lo_frenan_mientras_cuenta_no_toca_mas(monkeypatch, tmp_path):
     monkeypatch.setattr(b, "_clic_menu", clic)
     b._contar_lagrima(run, lambda *a, **k: None)
     assert p.clics == 1 and not (tmp_path / "lagrima.json").exists()
+
+
+def test_la_segunda_cuenta_guarda_lo_suyo_aparte(monkeypatch, tmp_path):
+    p = Pantalla()
+    b = _bot(monkeypatch, tmp_path, p)
+    monkeypatch.setattr(auto, "LAGRIMA_SEGUNDA", str(tmp_path / "segunda.json"))
+    (tmp_path / "lagrima.json").write_text('{"total": 711, "hoy": 256, "dia": "%s"}' % time.strftime("%Y-%m-%d"), encoding="utf-8")
+    monkeypatch.setattr(auto, "soy_la_segunda", lambda: True)
+    b._contar_lagrima(auto.Run(auto.MODES["minar"], "minar"), lambda *a, **k: None)
+    d = json.loads((tmp_path / "segunda.json").read_text(encoding="utf-8"))
+    assert d["total"] == 6426 and d["hoy"] == 0                       # la primera vez no hay con qué comparar: no toma la de la otra cuenta
+    assert auto.leer_lagrima()["total"] == 711
+    assert auto.lagrima_en_texto() == "711" and auto.lagrima_en_texto(dos=True) == "7.137"
+
+
+def test_los_paneles_muestran_cada_cuenta_y_el_total(monkeypatch, tmp_path):
+    from auto_m2 import movil
+    hoy = time.strftime("%Y-%m-%d")
+    monkeypatch.setattr(movil, "CONTROL", str(tmp_path))
+    monkeypatch.setattr(auto, "LAGRIMA", str(tmp_path / "lagrima.json"))
+    monkeypatch.setattr(auto, "LAGRIMA_SEGUNDA", str(tmp_path / "lagrima_segunda.json"))
+    (tmp_path / "lagrima.json").write_text(json.dumps({"total": 711, "hoy": 256, "dia": hoy, "t": 5.0}), encoding="utf-8")
+    corrida = tmp_path / "corrida"
+    corrida.mkdir()
+    assert [c["nombre"] for c in movil.resumen_mineria(str(corrida))["lagrima"]["cuentas"]] == ["Principal"]
+    b = auto.Bot(send_keys=False)
+    b._run = auto.Run(auto.MODES["minar"], "minar")
+    b.pareja = object()
+    assert b.lagrima_por_cuenta() == ""                               # la otra todavía no se contó
+    (tmp_path / "lagrima_segunda.json").write_text(json.dumps({"total": 389, "hoy": 40, "dia": "2020-01-01", "t": 6.0}), encoding="utf-8")
+    d = movil.resumen_mineria(str(corrida))["lagrima"]
+    assert (d["total"], d["hoy"]) == (1100, 256)                      # lo de «hoy» de otro día no suma
+    assert [(c["nombre"], c["total"], c["hoy"]) for c in d["cuentas"]] == [("Principal", 711, 256), ("Segunda", 389, 0)]
+    assert b.cifras()[1:] == [("1.100", "Lágrima"), ("+256", "hoy")] and b.lagrima_por_cuenta() == " · cuentas: 711 + 389"
+    b.pareja = None                                                   # con una sola, como siempre
+    assert b.cifras()[1:] == [("711", "Lágrima"), ("+256", "hoy")] and b.lagrima_por_cuenta() == ""

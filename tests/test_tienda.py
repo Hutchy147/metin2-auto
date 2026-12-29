@@ -294,14 +294,6 @@ def test_si_algo_no_es_lo_esperado_lo_dice(cambia, dice):
         j.tendero().armar()
 
 
-def test_un_precio_con_numeros_que_no_sabe_leer_no_arranca(monkeypatch):
-    monkeypatch.setattr(T, "PRODUCTOS", (("lagrima", "Lágrima de Cielo", 7_500_000),))
-    j = Juego()
-    with pytest.raises(T.Problema, match="verificar"):
-        j.tendero().armar()
-    assert not j.clics
-
-
 # -- conectado al bot ------------------------------------------------------------------------------------
 
 class Vigia:

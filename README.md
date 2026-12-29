@@ -50,6 +50,7 @@ Las teclas **solo se mandan mientras la ventana del juego tiene el foco**.
 | `segundo_plano` | Experimental: teclas por mensaje a la ventana. El juego suele ignorarlas |
 | `guardia` | `{"activo": true, "tecla_panico": "pause", "periodo": 0.5, "lecturas": 2, "gracia": 10}`: hilo aparte que, si el juego pierde el foco con el modo Minar andando, suelta W/A/D y frena; suelta también las teclas huérfanas. `Pause` corta todo a mano. Cada parada queda en `paradas.log` con su causa |
 | `segunda_cuenta` | `{"activa": true}`: Minar usa dos cuentas a la vez. Ver [docs/dos-cuentas.md](docs/dos-cuentas.md) |
+| `tienda` | `{"precios": {"baul_g": null, "baul_m": null, "baul_p": null}}`: precio de cada baúl de pez, entero y sin puntos. Sin precio, ese baúl no se carga. Ver [docs/tienda.md](docs/tienda.md) |
 | `mineria` | `{"cambia_canal": true}`: recorre los canales buscando Lágrima. Cualquier campo de `Config` en `core/minero.py` se pisa acá (`"ritmo": false` apaga los descansos; `"al_lado": true` pica la veta de al lado y termina; `"muestras_roca": false` no guarda cuadros). Cada sesión deja su diario en `vetas/mineria/<fecha>/` |
 
 **Calibrar la vida (una vez):** con el juego a la vista, F10 en el automatizador y después

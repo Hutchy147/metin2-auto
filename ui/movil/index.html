@@ -92,7 +92,7 @@ button:disabled{opacity:.5}
 <div class="pan" id="pan" hidden>
   <header class="cab" id="cab"><h2 id="titulo">Inicio</h2><button class="ib" id="bAjustes" aria-label="Ajustes"></button></header>
   <main class="ve" id="ve">
-    <section data-tab="inicio"><div id="falta"></div><div id="hero"></div><div id="usuales"></div><div id="ultimo"></div></section>
+    <section data-tab="inicio"><div id="falta"></div><div id="hero"></div><div id="usuales"></div><div id="lagrima"></div><div id="ultimo"></div></section>
     <section data-tab="modos" hidden><div id="modos"></div><div class="tit">Rompecabezas a mano</div><div id="eventosJuego"></div></section>
     <section data-tab="juego" hidden>
       <div class="seg"><button id="segPantalla" aria-pressed="false">Pantalla</button><button id="segInventario" aria-pressed="false">Inventario</button></div>
@@ -230,6 +230,11 @@ function pintarInicio(e) {
   const modos = e.bot === "ok" && !e.modo ? USUALES.filter(k => (e.modos || {})[k]) : [];
   pon("usuales", modos, () => modos.length ? [tit("Los que más usás"), grupo(modos.map(filaModo))] : []);
   const m = e.mineria || {};
+  const lag = id === "minar" && m.lagrima && m.lagrima.cuentas.length > 1 ? m.lagrima : null;
+  const mil = n => Number(n).toLocaleString("es-AR");
+  pon("lagrima", lag, () => lag ? [tit("Lágrima de Cielo"), grupo(lag.cuentas.map(c =>
+      filaTexto(null, c.nombre, mil(c.total), "+" + mil(c.hoy) + " hoy" + (c.t ? " · contada " + new Date(c.t * 1000).toTimeString().slice(0, 5) : "")))
+      .concat(filaTexto(null, "Total", mil(lag.total), "+" + mil(lag.hoy) + " hoy")))] : []);
   const lista = id === "minar" ? (m.eventos || []).slice(0, 6).map(ev => [ev.evento === "chat" ? (ev.mensaje === "satisfactoria" ? "Picada con éxito" : "Picada fallida") : (EVENTOS[ev.evento] || ev.evento), ev.hora.slice(0, 5),
       [ev.canal, ev.veta && ev.veta.replace("Veta de ", ""), ev.evento === "recorrido" ? ev.resultado : ""].filter(Boolean).join(" · ")])
     : (e.avisos || []).slice(0, 4).map(a => [limpio(a.texto), a.hora.slice(0, 5), ""]);

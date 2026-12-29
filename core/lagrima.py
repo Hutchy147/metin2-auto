@@ -79,6 +79,13 @@ def leer(frame) -> Optional[Pagina]:
     return Pagina(tienda.pestana_activa(frame, e), mineral, pilas, refinadas, tuple(dudosas))
 
 
+def juntas(cuentas: List[Tuple[str, Optional[dict]]], dia: str) -> Optional[dict]:
+    """Lo de cada cuenta y la suma (Mateo, 29/12). `cuentas`: (nombre, lo guardado o None si nunca se contó). Lo de «hoy» vale si es de hoy."""
+    cs = [{"nombre": n, "total": int(d["total"]), "hoy": int(d.get("hoy", 0)) if d.get("dia", dia) == dia else 0,
+           "dudosas": int(d.get("dudosas", 0)), "t": d.get("t")} for n, d in cuentas if isinstance(d, dict) and "total" in d]
+    return {"cuentas": cs, **{k: sum(c[k] for c in cs) for k in ("total", "hoy", "dudosas")}} if cs else None
+
+
 def resumen(paginas: List[Pagina], antes: Optional[dict], ahora: float, dia: str) -> dict:
     """Lo que se guarda y se muestra. `hoy`: lo que se fue sumando entre cuentas del mismo día (guardar en el almacén no resta)."""
     total = sum(p.mineral for p in paginas)

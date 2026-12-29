@@ -510,3 +510,26 @@ def test_se_agota_para_las_dos_a_la_vez_y_ninguna_queda_en_bucle(tmp_path):
     for h in hilos:
         h.join(20)
     assert hecho == {"lider": True, "segunda": True} and tomas["segunda"] <= 3
+
+
+def test_la_segunda_cuenta_su_lagrima_antes_de_salir(monkeypatch, tmp_path):
+    s = segunda(monkeypatch, tmp_path)
+    monkeypatch.setattr(s.bot, "_contar_lagrima", lambda run, evento: s.hizo.append(("cuenta", s.bot.pareja.tablero.vigente() is not None)))
+    s.tablero.publicar(4, 170, 850, LAGRIMA)
+    s.hilo.start()
+    hasta(lambda: ("mina", (170, 850)) in s.hizo)
+    time.sleep(0.1)
+    assert s.hizo == [("canal", 4), ("mina", (170, 850))]   # recién terminó: espera por si hay otra, sin ocupar el mouse
+    s.run.stop.set()
+    s.hilo.join(3)
+
+
+def test_la_segunda_cuenta_una_vez_y_despues_sale(monkeypatch, tmp_path):
+    s = segunda(monkeypatch, tmp_path)
+    monkeypatch.setattr(s.bot, "_contar_lagrima", lambda run, evento: s.hizo.append(("cuenta",)))
+    s.hilo.start()                                          # adentro del mundo y sin veta anotada
+    hasta(lambda: len(s.hizo) == 2)
+    time.sleep(0.1)
+    s.run.stop.set()
+    s.hilo.join(3)
+    assert s.hizo == [("cuenta",), ("canal", 0)]

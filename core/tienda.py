@@ -6,7 +6,9 @@ aceptarlo: ante la menor duda se frena y deja todo como está.
 
 El OK que publica se aprieta con `publicar=True` (el botón «Tienda» del panel; Mateo, 18/12). Sin eso es una prueba: carga todo y se
 detiene antes."""
+import re
 import time
+import unicodedata
 from collections import Counter
 from pathlib import Path
 from typing import Callable, Dict, List, NamedTuple, Optional, Tuple
@@ -22,7 +24,12 @@ NOMBRE = "refinados que sirven"         # si cambia, hay que rehacer core_templa
 PRODUCTOS: Tuple[Tuple[str, str, int], ...] = (
     ("lagrima", "Lágrima de Cielo", 8_999_999), ("diamante", "Diamante", 8_888_888),
     ("ebano", "Ébano", 4_888_888), ("oro_blanco", "Oro Blanco", 8_999_999))
-LINDO = {clave: nombre for clave, nombre, _ in PRODUCTOS}
+# Los baúles del rompecabezas de pez (Mateo, 29/12): el dibujo es el mismo y solo el cartelito dice cuál es. clave: (letra, aperturas).
+# El precio sale de config.json, `"tienda": {"precios": {"baul_g": …}}`; el que no tiene precio no se carga.
+BAUL = "baul"
+BAULES: Dict[str, Tuple[str, int]] = {"baul_g": ("g", 3), "baul_m": ("m", 2), "baul_p": ("p", 1)}
+LINDO = {**{clave: nombre for clave, nombre, _ in PRODUCTOS}, **{k: f"Baúl de pez ({l.upper()})" for k, (l, _) in BAULES.items()}}
+DIBUJOS = tuple(clave for clave, _, _ in PRODUCTOS) + (BAUL,)
 PRECIO = {clave: precio for clave, _, precio in PRODUCTOS}
 SLOTS = 40
 
@@ -86,10 +93,10 @@ def centro(esquina: Punto, primera: Punto, columna: int, fila: int) -> Punto:
 
 
 def que_hay(frame, c: Punto) -> Optional[str]:
-    """El producto del casillero con centro `c`: su clave, «apilado:<clave>» si trae una cantidad, o None."""
+    """El dibujo del casillero con centro `c`: uno de `DIBUJOS`, «apilado:<dibujo>» si trae una cantidad, o None."""
     zona = frame[max(0, c[1] - 15):c[1] + 15, max(0, c[0] - 15):c[0] + 15]
     puntos = []
-    for clave in LINDO:
+    for clave in DIBUJOS:
         t = plantilla(clave)
         s, loc = _parecido(zona[:-8], t[2:16, 2:-2])      # sin el borde (halo del ítem recién llegado) ni la franja de la cantidad
         puntos.append((s, clave, loc))
@@ -103,6 +110,38 @@ def que_hay(frame, c: Punto) -> Optional[str]:
         return None
     esquina = np.abs(visto[-8:, -11:].astype(int) - t[-8:, -11:].astype(int)).mean()
     return f"apilado:{clave}" if esquina > UMBRAL_PILA else clave
+
+
+def dibujo(clave: str) -> str:
+    return BAUL if clave in BAULES else clave
+
+
+def que_baul(lineas) -> Optional[str]:
+    """La clave del baúl según su cartelito, o None ante cualquier duda. Tienen que coincidir la letra del nombre y las aperturas: el 27/12 se
+    leyó «Baúl de pez dorado (G) … tres valiosas … Restante:3» y «(M) … dos valiosas … Restante: 2». `lineas`: [(texto, x, y)]."""
+    textos = ["".join(c for c in unicodedata.normalize("NFD", str(l[0]).lower()) if unicodedata.category(c) != "Mn").strip() for l in lineas]
+    letras = {m.group(1) for t in textos if (m := re.fullmatch(r"baul de pez dorado ?\(([a-z0-9])\)", t))}
+    quedan = {m.group(1) for t in textos for m in re.finditer(r"restante ?: ?(\d+)", t)}
+    dichas = {n for n, p in ((3, "tres"), (2, "dos")) if any(re.search(rf"\b{p}\b", t) for t in textos)}
+    for clave, (letra, n) in BAULES.items():
+        if letras == {letra} and quedan == {str(n)} and dichas <= {n}:
+            return clave
+    return None
+
+
+def precios_de_baules(cfg) -> Dict[str, int]:
+    """Los precios puestos en config.json (la sección `tienda`). Vacío o null: sin precio. Uno mal escrito frena: es plata."""
+    d = cfg.get("precios") if isinstance(cfg, dict) else None
+    r = {}
+    for clave, v in (d if isinstance(d, dict) else {}).items():
+        if clave not in BAULES:
+            raise Problema(f"config.json: no conozco el producto «{clave}» en los precios de la tienda")
+        if v in (None, ""):
+            continue
+        if type(v) is not int or v <= 0:
+            raise Problema(f"config.json: el precio de {LINDO[clave]} tiene que ser un número entero, sin puntos ni comillas")
+        r[clave] = v
+    return r
 
 
 def ver_inventario(frame, esquina: Punto, pagina: int = 0) -> Tuple[List[Item], int]:
@@ -119,7 +158,7 @@ def ver_inventario(frame, esquina: Punto, pagina: int = 0) -> Tuple[List[Item], 
 
 
 def ver_tienda(frame, esquina: Punto) -> List[Optional[str]]:
-    """Los 40 slots de la tienda, por filas: la clave del producto, "?" si hay algo que no se reconoce, o None si está vacío."""
+    """Los 40 slots de la tienda, por filas: el dibujo del producto, "?" si hay algo que no se reconoce, o None si está vacío."""
     r: List[Optional[str]] = []
     for i in range(SLOTS):
         x, y = centro(esquina, TIENDA_SLOT, i % COLUMNAS, i // COLUMNAS)
@@ -148,9 +187,15 @@ def pestana_activa(frame, esquina: Punto) -> int:
     return int(np.argmax(luz))
 
 
-# Los números del campo de precio, píxel por píxel (5 px cada uno). Los demás no salieron en el video: un precio que los use no se puede
-# verificar, así que no se acepta.
+# Los números del campo de precio, píxel por píxel (5 px cada uno). El 0, 4, 8 y 9 salen del video del 18/12; los demás, de los yang del
+# inventario, que usan la misma letra (el 0 y el 8 calzan exactos). Si en el campo se vieran distintos, no se lee y no se acepta el precio.
 DIGITOS = {
+    "1": ("..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."),
+    "2": ("###..", "...#.", "...#.", "..#..", ".#...", "#....", "####."),
+    "3": ("###..", "...#.", "...#.", ".##..", "...#.", "...#.", "###.."),
+    "5": ("####.", "#....", "#....", "###..", "...#.", "...#.", "###.."),
+    "6": (".##..", "#....", "#....", "###..", "#..#.", "#..#.", ".##.."),
+    "7": ("####.", "...#.", "..#..", "..#..", ".#...", ".#...", "#...."),
     "0": (".##..", "#..#.", "#..#.", "#..#.", "#..#.", "#..#.", ".##.."),
     "4": ("...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."),
     "8": (".##..", "#..#.", "#..#.", ".##..", "#..#.", "#..#.", ".##.."),
@@ -220,13 +265,17 @@ class Tendero:
                  arrastrar: Callable[[Punto, Punto], None], mover: Callable[[int, int], None], tecla: Callable[[str], None],
                  escribir: Callable[[str], None], avisar: Callable[[str], None] = print,
                  dormir: Callable[[float], None] = time.sleep, reloj: Callable[[], float] = time.time,
-                 frenado: Callable[[], bool] = lambda: False, publicar: bool = False) -> None:
+                 frenado: Callable[[], bool] = lambda: False, publicar: bool = False, baules: Optional[Dict[str, int]] = None,
+                 leer_texto: Optional[Callable[[np.ndarray], list]] = None) -> None:
         self._capturar, self._clic, self._derecho, self._arrastrar = capturar, clic, derecho, arrastrar
         self._mover, self._tecla, self._escribir = mover, tecla, escribir
         self.avisar, self.dormir, self.reloj, self.frenado = avisar, dormir, reloj, frenado
         self.publicar = publicar is True                 # solo un True explícito
+        self.precio = {**PRECIO, **(baules or {})}       # `baules`: solo los que tienen precio (`precios_de_baules`)
+        self.leer_texto = leer_texto                     # imagen → [(texto, x, y)]; sin él, los baúles quedan afuera
         self.cargados: List[Item] = []
         self.apilados = 0
+        self.afuera: Counter = Counter()                 # por qué quedó afuera cada baúl
 
     # -- piezas ------------------------------------------------------------------------------
 
@@ -269,9 +318,6 @@ class Tendero:
 
     def armar(self) -> str:
         """Con el personaje en el mundo, en el canal 1. Devuelve el resumen; levanta Frenado o Problema."""
-        for _, nombre, precio in PRODUCTOS:
-            if set(str(precio)) - set(DIGITOS):
-                raise Problema(f"el precio de {nombre} ({precio}) usa números que todavía no sé verificar")
         f = self.ver()
         if any(titulo(f, v) for v in ("nombre", "tienda", "precio")):
             raise Problema("ya hay una ventana de la tienda abierta: cerrala y probá de nuevo")
@@ -280,25 +326,34 @@ class Tendero:
         self._abrir_inventario()
         plan = self._plan()
         if not plan:
-            raise Problema("no hay nada para vender en el inventario")
+            raise Problema("no hay nada para vender en el inventario" + self._quedaron())
         self.avisar("Tienda: voy a cargar " + self._cuenta(plan) + ".")
         self._abrir_tienda()
-        for n, item in enumerate(plan):
-            self._cargar(item, n)
+        for n, item in enumerate(plan, 1):
+            if item.clave in BAULES and self._leer_baul(item) != item.clave:      # segunda lectura, justo antes de ponerle precio
+                self.afuera["sin poder confirmar cuál es"] += 1
+                continue
+            self._cargar(item, len(self.cargados))
             self.cargados.append(item)
-            if (n + 1) % 5 == 0 or n + 1 == len(plan):
-                self.avisar(f"Tienda: {n + 1} de {len(plan)} cargados.")
-        self._revisar(plan)
-        resumen = self._cuenta(plan) + (f"; dejé afuera {self.apilados} casilleros con ítems apilados" if self.apilados else "")
+            if n % 5 == 0 or n == len(plan):
+                self.avisar(f"Tienda: {n} de {len(plan)} cargados.")
+        if not self.cargados:
+            raise Problema("no quedó nada cargado" + self._quedaron())
+        self._revisar(self.cargados)
+        resumen = self._cuenta(self.cargados) + self._quedaron()
         if not self.publicar:
             return f"PRUEBA lista, sin publicar: {resumen}. Revisala y cerrala con «Cerrar»"
         self._publicar()
         return f"Tienda publicada: {resumen}"
 
-    @staticmethod
-    def _cuenta(items: List[Item]) -> str:
+    def _cuenta(self, items: List[Item]) -> str:
         c = Counter(i.clave for i in items)
-        return ", ".join(f"{c[k]} {LINDO[k]} a {PRECIO[k]:,}".replace(",", ".") for k in LINDO if c[k])
+        return ", ".join(f"{c[k]} {LINDO[k]} a {self.precio[k]:,}".replace(",", ".") for k in LINDO if c[k])
+
+    def _quedaron(self) -> str:
+        r = [f"{self.apilados} casilleros con ítems apilados"] if self.apilados else []
+        r += [f"{n} baúles de pez {por_que}" for por_que, n in self.afuera.items()]
+        return "; dejé afuera " + " y ".join(r) if r else ""
 
     def _inventario(self, f) -> Optional[Punto]:
         return ventanas.titulo(f, "inventario")
@@ -341,8 +396,58 @@ class Tendero:
             sueltos, apilados = ver_inventario(f, p, n)
             todos += sueltos
             self.apilados += apilados
+        baules = [i for i in todos if i.clave == BAUL]
+        todos = [i for i in todos if i.clave != BAUL]
+        todos += self._elegir_baules(baules, SLOTS - len(todos))
         orden = list(LINDO)
         return sorted(todos, key=lambda i: (orden.index(i.clave), i.pagina, i.fila, i.columna))[:SLOTS]
+
+    def _elegir_baules(self, baules: List[Item], lugar: int) -> List[Item]:
+        """Los que tienen precio, con la clave que dice su cartelito, hasta llenar `lugar`. Los demás se cuentan en `afuera`."""
+        self.afuera.clear()
+        if not baules or lugar <= 0:
+            return []
+        if not any(k in self.precio for k in BAULES):
+            self.afuera["sin precio en config.json"] = len(baules)
+            return []
+        if self.leer_texto is None:
+            self.afuera["sin leer (falta el lector de texto)"] = len(baules)
+            return []
+        r: List[Item] = []
+        for i in baules:
+            clave = self._leer_baul(i)
+            if clave is None:
+                self.afuera["que no pude leer"] += 1
+            elif clave not in self.precio:
+                self.afuera[f"({BAULES[clave][0].upper()}) sin precio"] += 1
+            else:
+                r.append(i._replace(clave=clave))
+                if len(r) == lugar:
+                    break
+        return r
+
+    def _leer_baul(self, item: Item) -> Optional[str]:
+        """Apoya el mouse en el baúl y lee su cartelito. Antes lo saca de ahí: que no quede a la vista el cartelito del anterior."""
+        textos: List[str] = []
+        for _ in range(3):
+            if not self._pestana(item.pagina):
+                continue
+            self.reposo()
+            inv = self._inventario(self.ver())
+            if not inv:
+                raise Problema("se cerró el inventario")
+            x, y = centro(inv, INV_CELDA, item.columna, item.fila)
+            self._mover(x, y)
+            self.dormir(0.5)
+            lineas = self.leer_texto(self.ver()[max(0, y - 135):y + 150, max(0, x - 190):x + 150])
+            self.reposo()
+            clave = que_baul(lineas)
+            if clave:
+                return clave
+            textos = [str(l[0]) for l in lineas]
+        self.avisar(f"Tienda: no sé qué baúl es el de la pestaña {item.pagina + 1}, fila {item.fila + 1}, columna {item.columna + 1}: "
+                    f"leí «{' | '.join(textos)[:200]}».")
+        return None
 
     def _abrir_tienda(self) -> None:
         paquete = None
@@ -384,7 +489,7 @@ class Tendero:
             raise Problema("se cerró el inventario o la tienda")
         origen = centro(inv, INV_CELDA, item.columna, item.fila)
         destino = centro(tienda, TIENDA_SLOT, n % COLUMNAS, n // COLUMNAS)
-        if que_hay(f, origen) != item.clave:
+        if que_hay(f, origen) != dibujo(item.clave):
             raise Problema(f"en el casillero ya no está {quien}")
         if ver_tienda(f, tienda)[n] is not None:
             raise Problema(f"el slot {n + 1} de la tienda no está vacío")
@@ -396,7 +501,7 @@ class Tendero:
             p = self.esperar(lambda g: titulo(g, "precio"), 2.5)
         if not p:
             raise Problema(f"no salió el cuadro de precio para {quien}")
-        precio = PRECIO[item.clave]
+        precio = self.precio[item.clave]
         if leer_precio(self.ver(), p) not in (None, 0):
             raise Problema("el cuadro de precio no empezó vacío")
         self.dormir(0.3)
@@ -408,14 +513,14 @@ class Tendero:
         self.reposo()
         if not self.esperar(lambda g: titulo(g, "precio") is None, 3.0):
             raise Problema(f"no se cerró el cuadro de precio de {quien}")
-        if not self.esperar(lambda g: ver_tienda(g, tienda)[n] == item.clave, 3.0):
+        if not self.esperar(lambda g: ver_tienda(g, tienda)[n] == dibujo(item.clave), 3.0):
             raise Problema(f"{quien} no apareció en el slot {n + 1} de la tienda")
 
     def _revisar(self, plan: List[Item]) -> None:
         self.reposo()
         f = self.ver()
         t = titulo(f, "tienda")
-        esperado = [i.clave for i in plan] + [None] * (SLOTS - len(plan))
+        esperado = [dibujo(i.clave) for i in plan] + [None] * (SLOTS - len(plan))
         if not t or ver_tienda(f, t) != esperado or not nombre_bien(f, t):
             raise Problema("la tienda cargada no coincide con lo planeado")
 

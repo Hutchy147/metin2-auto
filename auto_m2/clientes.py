@@ -55,8 +55,9 @@ def que_se_ve(frame, hp_bar=None) -> Dict[str, Any]:
         detalle = ""
         inv = ventanas.titulo(frame, "inventario")
         if inv:                                                          # lo que se vende desaparece del inventario
+            nombres = {**tienda.LINDO, tienda.BAUL: "Baúl de pez"}       # cuál es solo lo dice el cartelito
             quedan = [i.clave for i in tienda.ver_inventario(frame, inv)[0]]
-            detalle = "en el inventario: " + (", ".join(f"{quedan.count(k)} {n}" for k, n in tienda.LINDO.items() if k in quedan)
+            detalle = "en el inventario: " + (", ".join(f"{quedan.count(k)} {n}" for k, n in nombres.items() if k in quedan)
                                               or "nada para vender")
         return {**r, "clase": "ok", "titulo": "Tienda abierta", "detalle": detalle}
     if cc.es_mundo(frame):
