@@ -404,6 +404,7 @@ class Minero:
             if self.reloj() - self._contado >= self.cfg.contar_cada:
                 self._contado = self.reloj()
                 self.contar()
+                self._desde = self.reloj()                 # contar lleva ~14 s sin leer la posición: avisaba en falso (29/12)
                 return
         if self.ritmo and self.veta is not None:
             self.ritmo.trabaja(self.reloj())

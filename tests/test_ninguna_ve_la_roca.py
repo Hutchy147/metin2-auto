@@ -150,3 +150,14 @@ def test_cuenta_la_lagrima_aunque_el_chat_no_diga_que_se_agoto():
         veces(j)
         j.pasos(1.0)
         assert j.motivos("deja_veta") == ["desaparecio"] and len(contó) == int(exito)
+
+
+def test_contar_no_cuenta_como_no_poder_leer_la_posicion():
+    """29/12 17:46 y 18:35: avisó «no puedo leer la posición» por los 14 s que tardó en contar."""
+    j = lagrima().hasta(MINAR)
+    j.contar = lambda: j._pasar(14.0)
+    j._entrar(BUSCAR, "test")
+    j._toca_contar = True
+    antes = j.t
+    j.paso()
+    assert j.t - antes >= 14.0 and j.reloj() - j._desde < 1.0
