@@ -25,6 +25,7 @@ from core.caminante import seccion
 from core.recorrido import Recorrido
 from core.ritmo import Ritmo
 from core.radar import CENTRO, CURSOR_CASA, UNIDADES_POR_PX, _plano, a_mundo, puntos_verdes, valor_de
+from core.tablero import SE_FUE
 
 BUSCAR, IR, EVALUAR, PICAR = "buscar", "ir", "evaluar", "picar"
 CONFIRMAR_INICIO, REUBICAR, MINAR = "confirmar_inicio", "reubicar", "minar"
@@ -61,6 +62,7 @@ class Config:
     tolerancia_base: float = 3.0
     reposo: Tuple[int, int] = (400, 330)           # dónde espera el mouse en el punto medio: sobre la flecha, el cartel tapa vetas
     max_sin_roca: int = 3              # veces seguidas sin ver la roca para creer que se fue, si el minimapa no la mostraba
+    sin_roca_las_dos: int = 2          # con dos cuentas: veces que no la vio cada una para dejarla (29/12: de a una tardaron 2 min y medio)
     radio_pegada: int = 260            # px alrededor del personaje donde se buscan las vetas que tapa la flecha del minimapa (8 u)
     mirar_minimapa: float = 10.0       # s entre miradas al minimapa sin el cartel de la posición, mientras pica
     releer_posicion: float = 20.0      # s entre lecturas de la posición mientras espera quieto
@@ -189,7 +191,9 @@ class Minero:
                  pegan: Callable[[], bool] = lambda: False, aviso: Callable[[str], None] = _nada, rng=random,
                  muestra_roca: Callable[..., object] = _nada, contar: Optional[Callable[[], None]] = None,
                  turno=None, objetivo: Optional[Tuple[float, float, str]] = None,
-                 al_picar: Callable[["Veta"], None] = _nada, al_dejar: Callable[["Veta", str], None] = _nada) -> None:
+                 al_picar: Callable[["Veta"], None] = _nada, al_dejar: Callable[["Veta", str], None] = _nada,
+                 sin_verla: Callable[["Veta", int], int] = lambda v, n: 0) -> None:
+        self.sin_verla = sin_verla                 # con dos cuentas: anota cuántas veces no vi la roca y dice cuántas la otra (core/tablero.py)
         self.turno = turno                         # core.turno.Turno con dos cuentas; None con una
         self.objetivo = objetivo                   # la segunda cuenta: va a esa veta y, cuando no queda ninguna, termina
         self.al_picar, self.al_dejar = al_picar, al_dejar       # la líder anota en el tablero la veta que pica
@@ -453,7 +457,7 @@ class Minero:
             if self._ventana_intentos:
                 self._anotar("ventana_equipamiento", resultado="cerrada", mensaje=f"teclas={self._ventana_intentos}")
             self._ventana_intentos = 0
-            return False
+            return self._cerrar_inventario(f)
         self._ventana_intentos += 1
         if self._ventana_intentos > 5:                     # no la toma: avisa una vez y deja de insistir un rato
             if self._ventana_intentos == 6:
@@ -462,6 +466,18 @@ class Minero:
             self._ventana_intentos = 0
             return False
         self.tecla(self.cfg.tecla_inventario)
+        self.dormir(0.4)
+        return True
+
+    def _cerrar_inventario(self, f) -> bool:
+        """El inventario solo, sin la de equipamiento: quedó abierto después de contar la Lágrima (28 y 29/12). Tapa un cuarto de la pantalla y
+        el final del chat. Se cierra por su cruz: la tecla abriría la otra ventana. True si hizo el clic."""
+        cruz = ventanas.cruz(f, "inventario")
+        if cruz is None:
+            return False
+        self._anotar("ventana_inventario", resultado="cierra")
+        self.clic(*cruz)
+        self._mouse_a_casa()
         self.dormir(0.4)
         return True
 
@@ -613,6 +629,7 @@ class Minero:
         elif clase == chat.NADA:                           # la veta se desvanece: no se vuelve, sea del tipo que sea
             if self.veta:
                 self.veta.agotada = True
+                self.sin_verla(self.veta, SE_FUE)
             self._dejar("agotada")
             self._toca_contar = True
 
@@ -1096,6 +1113,8 @@ class Minero:
         if roca is not None:
             self.clic(*(self.ritmo.clic(roca) if self.ritmo else roca))
             self._ultimo_clic, self._sin_roca = self.reloj(), 0
+            if self.veta:
+                self.sin_verla(self.veta, 0)
             self._abrir_intento(roca)
             if self.caminante is not None:
                 self.caminante.olvidar_rumbo()             # el clic lo hace girar
@@ -1106,21 +1125,24 @@ class Minero:
         elif self.reloj() - self._desde >= self.cfg.sin_roca:
             self.caso("sin_roca", f, veta=self.veta.id if self.veta else "")
             self._sin_roca += 1
-            if self.veta and self._sin_roca >= self.cfg.max_sin_roca and self._sin_roca_salida():
+            otra = self.sin_verla(self.veta, self._sin_roca) if self.veta else 0
+            ninguna = otra >= SE_FUE or min(otra, self._sin_roca) >= self.cfg.sin_roca_las_dos
+            if self.veta and (ninguna or self._sin_roca >= self.cfg.max_sin_roca) and self._sin_roca_salida(ninguna):
                 return
             self._entrar(REUBICAR, "sin_roca")
 
-    def _sin_roca_salida(self) -> bool:
+    def _sin_roca_salida(self, ninguna: bool = False) -> bool:
         """Varias veces seguidas sin ver la roca. Sin esto alternaba PICAR y REUBICAR para siempre: 74 min a 11 u de un Ébano que no
         entraba en la pantalla (13/12, 18:21) y 73 min encima de una Lágrima que otros agotaron (14/12, 01:16), porque la flecha del
-        minimapa tapa el punto y la veta seguía contando como vista. True: ya decidió."""
+        minimapa tapa el punto y la veta seguía contando como vista. `ninguna`: la otra cuenta, al lado, tampoco la ve. True: ya decidió."""
         v, n, cfg = self.veta, self._sin_roca, self.cfg
         d = self.distancia(v)
-        if v.en_pantalla or (d is not None and d <= cfg.ve_roca and n >= 2 * cfg.max_sin_roca):
+        if v.en_pantalla or (d is not None and d <= cfg.ve_roca and (ninguna or n >= 2 * cfg.max_sin_roca)):
             # al lado y sin roca: ya no está. Si sigue, el minimapa la vuelve a mostrar al alejarse; la segunda vez en el mismo lugar
             # es que la roca no se ve desde donde se para (detrás de una columna): se deja de elegir un rato
             ahora, otra_vez = self.reloj(), self._vetada(v, "sin_roca")
-            self._anotar("sin_roca", resultado="vetada" if otra_vez else "se_fue", mensaje=f"veces={n}")
+            self._anotar("sin_roca", resultado="vetada" if otra_vez else "se_fue", mensaje=f"veces={n}" + (" las_dos" if ninguna else ""))
+            self.sin_verla(v, SE_FUE)
             if v.x is not None:
                 self._sin_roca_en.append((v.x, v.y, ahora + cfg.recordar_sin_roca))
                 if otra_vez:
@@ -1128,6 +1150,8 @@ class Minero:
             self._desaparecio(v, "sin_roca")
             self._dejar("desaparecio")
             return True
+        if n < cfg.max_sin_roca:                           # `ninguna`, pero yo estoy lejos: todavía no me consta
+            return False
         if d is not None and d <= cfg.ve_roca:
             if n == cfg.max_sin_roca:                      # un paso corto al costado: puede taparla alguien
                 x = vista.YO[0] + self.rng.choice((-1, 1)) * 90

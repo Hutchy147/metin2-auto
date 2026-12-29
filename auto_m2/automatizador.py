@@ -1153,6 +1153,8 @@ class Bot:
                     pareja.tablero.cerrar(anotada[0], agotada=motivo in ("agotada", "desaparecio"))
             anotada = [None]
             m.al_picar, m.al_dejar = al_picar, al_dejar
+        if pareja:
+            m.sin_verla = lambda v, n: pareja.tablero.sin_verla(pareja.nombre, m.canal, v.x, v.y, n)
         log.info("Minar prendido · registro en %s", os.path.dirname(diario.carpeta))
         self._minero_actual = m
         try:
@@ -1909,12 +1911,20 @@ class Bot:
         if not self._send_keys or not en_el_juego():
             return
 
+        por_que = [""]
+
+        def no(motivo: str, foto) -> None:                 # queda la captura para saber por qué (28 y 29/12: falló todas las veces)
+            import cv2
+            por_que[0] = f" ({motivo})"
+            with contextlib.suppress(Exception):
+                cv2.imwrite(os.path.join(BASE_DIR, "control", "contar_fallo.png"), foto())
+
         def leer(foto):
             paginas = []
             for n in range(4):
                 e = ventanas.titulo(foto(), "inventario")
                 if run.stop.is_set() or e is None:
-                    return None
+                    return no(f"página {n + 1}: no veo el inventario", foto)
                 if tienda.pestana_activa(foto(), e) != n:
                     self._clic_menu(e[0] + tienda.INV_PESTANA[0] + tienda.PASO_PESTANA * n, e[1] + tienda.INV_PESTANA[1])
                 antes = None
@@ -1926,7 +1936,7 @@ class Bot:
                         break
                     antes = p
                 else:
-                    return None
+                    return no(f"página {n + 1}: leí {p}", foto)
                 paginas.append(p)
             e = ventanas.titulo(foto(), "inventario")
             if e and not run.stop.is_set():                # que quede en la primera, como estaba
@@ -1936,7 +1946,7 @@ class Bot:
         try:
             paginas = self.con_inventario(leer, parado=run.stop.is_set, pausa=40.0)
             if not paginas:
-                log.info("Minar: no pude contar la Lágrima esta vez")
+                log.info("Minar: no pude contar la Lágrima esta vez%s", por_que[0])
                 return
             d = lagrima.resumen(paginas, leer_lagrima(), time.time(), time.strftime("%Y-%m-%d"))
             os.makedirs(os.path.dirname(LAGRIMA), exist_ok=True)
