@@ -14,6 +14,10 @@ personaje no se quede sin hacer nada».
 - **Líder:** la ventana donde se prende Minar. Busca la Lágrima y recorre los canales como siempre. Cuando empieza a picar, anota canal y lugar.
 - **Segunda:** espera en «Elegir Servidor», entra a ese canal y va a la misma veta. Cuando se agota espera un rato por si hay otra en el
   mismo canal, y si no, vuelve a salir. Es otro proceso (`auto_m2/pareja.py`), sin ventana propia; se cierra con el bot.
+- **Dos Lágrimas en el mismo canal: una cuenta a cada una** (Mateo, 29/12). La líder anota la otra que ve (`otra` en `tablero.json`) y la segunda va a
+  esa. Cada una anota a cuál va (`control/pareja/voy_*.json`); al elegir se prefiere la que la otra no está picando y, si queda una sola, van
+  las dos. Así, cuando una veta se termina se mueve solo la que estaba ahí. Una Lágrima que aparece cuando las dos ya pican la misma no las separa
+  hasta que terminen. En otro canal no la ven.
 
 ## El mouse, por turnos (`core/turno.py`)
 
@@ -66,6 +70,7 @@ con una sola y avisa.
 
 - Ver en el juego el caso `las_dos` (en el CH3 el chat avisó que estaba agotada, así que no hizo falta).
 - Ver en el juego que el cartel «SALE» se cierre.
+- Ver en el juego una Lágrima para cada una.
 - Ver en el juego que se cuente la Lágrima de la segunda (hecho el 29/12, ver abajo).
 
 ## La Lágrima de las dos

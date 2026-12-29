@@ -1010,12 +1010,23 @@ class Bot:
         self._segunda.prender(suya, mia)
         log.info("Minar con dos cuentas: la segunda espera en «Elegir Servidor» y va a la veta que pique esta.")
 
+    _dejadas: List[Tuple[float, float]] = []               # las vetas que la segunda terminó en su última salida
+
     def _segunda_loop(self, run: Run) -> None:
         """La segunda cuenta: espera afuera, va a la veta que anotó la líder, la pica hasta que se agota y vuelve a esperar."""
         from core.cambio_canal import es_mundo
         from core.canal import leer_canal
         p, vigia = self.pareja, self.vigia
-        hecha, fallas, libre_desde = None, 0, float("-inf")
+        from core.tablero import RECIENTE, destino
+        salteada, fallas, libre_desde = None, 0, float("-inf")
+        hechas: List[tuple] = []                           # (canal, x, y, número de anotación, hasta cuándo) de las que ya terminó
+
+        def falta(t: Optional[dict]) -> Optional[tuple]:
+            """La veta a la que hay que ir, o None. Una terminada no se repite con el mismo número, ni enseguida con otro: la anota la líder
+            cuando se pasa a esta."""
+            if not t or t["id"] == salteada:
+                return None
+            return destino(t, [h[:3] for h in hechas if h[3] == t["id"] or time.monotonic() < h[4]])
         contar = True                                      # la Lágrima: antes de salir, cuando la líder casi no usa el mouse
 
         def listo() -> bool:
@@ -1031,19 +1042,27 @@ class Bot:
                 mundo, t = es_mundo(f), p.tablero.vigente()
                 if not mundo:
                     vigia.cambiando_canal = True           # afuera a propósito: que el vigía no la dé por desconectada
-                if t and t["id"] != hecha:
+                if falta(t):
                     r = t["canal"] if mundo and leer_canal(f) == t["canal"] else self._cambiar_canal(t["canal"], ver, listo, run)
                     if run.stop.is_set():
                         break
                     if r == t["canal"]:
                         vigia.cambiando_canal, fallas = False, 0
-                        fin = self._mineria_loop(run, objetivo=(t["x"], t["y"], t["tipo"]))
+                        ahora = p.tablero.vigente()        # mientras entraba pudo cambiar: aparecer otra Lágrima o agotarse una
+                        t = ahora if ahora and ahora["id"] == t["id"] else t
+                        va = falta(t)
+                        if va is None:
+                            continue
+                        self._dejadas = []
+                        fin = self._mineria_loop(run, objetivo=va)
                         log.info("Segunda cuenta: terminé con la veta (%s).", fin)
-                        hecha, libre_desde, contar = t["id"], time.monotonic(), True
+                        hasta = time.monotonic() + RECIENTE
+                        hechas = hechas[-20:] + [(t["canal"], x, y, t["id"], hasta) for x, y in [va[:2], *self._dejadas]]
+                        libre_desde, contar = time.monotonic(), True
                     else:                                  # lleno, le pegaban o no entró
                         fallas += 1
                         if fallas >= 3:
-                            hecha, fallas = t["id"], 0
+                            salteada, fallas = t["id"], 0
                             vigia.avisar("segunda", f"⛏️ No pude entrar al CH{t['canal']} ({r or 'falló'}): espero la próxima veta.", cooldown=0)
                         run.stop.wait(5.0)
                 elif mundo and time.monotonic() - libre_desde >= 10.0:      # un rato por si la líder encuentra otra en el mismo canal
@@ -1156,10 +1175,19 @@ class Bot:
                    aviso=lambda t: self.vigia.avisar("mineria", f"⛏️ Minar: {t.replace('_', ' ')}.", cooldown=0),
                    muestra_roca=self._muestras_roca(), contar=None if objetivo else lambda: self._contar_lagrima(run, diario.evento),
                    turno=pareja.turno if pareja else None, objetivo=objetivo)
+        if pareja:                                         # cada una dice a qué veta va: si hay dos Lágrimas, la otra elige la que queda
+            def voy(v) -> None:
+                pareja.tablero.voy(pareja.nombre, m.canal, v.x if v else None, v.y if v else None)
+            m.al_elegir = voy
+            m.de_la_otra = lambda v: pareja.tablero.de_la_otra(pareja.nombre, m.canal, v.x, v.y)
+            if objetivo:
+                m.al_picar, m.al_dejar = voy, lambda v, motivo: self._dejadas.append((v.x, v.y))
         if pareja and not objetivo:                        # la líder anota la veta cuando la está picando, no antes: así la otra no va de más
             def al_picar(v) -> None:
                 if m.canal and v.x is not None:
-                    anotada[0] = pareja.tablero.publicar(m.canal, v.x, v.y, v.tipo)
+                    o = m.otra_lagrima()
+                    anotada[0] = pareja.tablero.publicar(m.canal, v.x, v.y, v.tipo, (o.x, o.y, o.tipo) if o else None)
+                    voy(v)
 
             def al_dejar(v, motivo: str) -> None:
                 if anotada[0] is not None:
@@ -1182,6 +1210,7 @@ class Bot:
                 caminante.camino.soltar_todo()
             if pareja:
                 pareja.turno.soltar()
+                pareja.tablero.voy(pareja.nombre, None, None, None)
                 if not objetivo:
                     pareja.tablero.cerrar(agotada=False)
         if objetivo:

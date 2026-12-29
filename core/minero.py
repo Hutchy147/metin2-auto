@@ -197,6 +197,8 @@ class Minero:
         self.turno = turno                         # core.turno.Turno con dos cuentas; None con una
         self.objetivo = objetivo                   # la segunda cuenta: va a esa veta y, cuando no queda ninguna, termina
         self.al_picar, self.al_dejar = al_picar, al_dejar       # la líder anota en el tablero la veta que pica
+        self.al_elegir: Callable[[Optional["Veta"]], None] = _nada      # con dos cuentas: a qué veta voy (None: a ninguna)
+        self.de_la_otra: Callable[["Veta"], bool] = lambda v: False     # y si la otra va a esa o la está picando
         self._nada_desde: Optional[float] = None
         self._arriba: Optional[float] = None       # rad del mapa que quedan hacia arriba en la pantalla; None = no se sabe
         self._media = False
@@ -331,6 +333,7 @@ class Minero:
 
     def _nueva_veta(self, v: Optional[Veta]) -> None:
         self.veta = v
+        self.al_elegir(v)
         self._sin_picar_desde: Optional[float] = None      # None: todavía no llegó, o está picando
         self._ultimo_aviso = float("-inf")
         self._mejor_distancia, self._mejoro = float("inf"), self.reloj()
@@ -718,7 +721,14 @@ class Minero:
             return None
         mejor = max(self._prioridad(v.tipo) for v in sirven)
         sirven = [v for v in sirven if self._prioridad(v.tipo) == mejor]
+        if len(sirven) > 1:                                # con dos cuentas, una a cada una (Mateo, 29/12); si queda una sola, las dos a esa
+            sirven = [v for v in sirven if not self.de_la_otra(v)] or sirven
         return sirven[0] if len(sirven) == 1 else min(sirven, key=self._lejos)
+
+    def otra_lagrima(self) -> Optional[Veta]:
+        """Otra Lágrima a la que se puede ir, además de la que se está picando: la más cercana. La líder se la anota a la segunda."""
+        otras = [v for v in self._sirven() if v is not self.veta and v.lagrima and v.x is not None]
+        return min(otras, key=self._lejos) if otras else None
 
     def _sirven(self) -> List[Veta]:
         """Solo tipos permitidos, a las que se puede ir, sin agotadas ni descartadas."""
