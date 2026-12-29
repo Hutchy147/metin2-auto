@@ -52,8 +52,18 @@ con una sola y avisa.
   «Nada para extraer aquí» no, y no supieron que la veta se había agotado. En 15 de las 65
   capturas de «sin resultado» estaba ese cartel. Ahora se cierra con su cruz apenas aparece (`core/aviso_sale.py`, fila `cartel_sale`).
 
+## Tercera prueba (29/12, desde las 13:31)
+
+- **El bucle que vio Mateo:** la Lágrima del CH1 se agotó sin que el chat lo dijera. Cada cuenta la buscó 6 veces por su lado, pasándose el
+  mouse, y tardaron más de 2 minutos en irse. Ahora cada una anota cuántas veces no vio la roca (`control/pareja/sin_roca_*.json`): si
+  ninguna la ve en 2 búsquedas cada una, la dejan (fila `sin_roca`, mensaje `las_dos`), y si una ya la dejó, a la otra le alcanza con 1. Si la otra la está
+  picando, se insiste 6 veces como antes: en los registros, la roca reapareció 15 veces después de no verla hasta 4 seguidas.
+- **El conteo de Lágrima fallaba siempre:** el mouse quedaba sobre la pestaña II y el cartelito «Inventario 2» tapaba el título. Tampoco se
+  cerraba el inventario. Ahora corre el mouse; si igual falla, queda el motivo en el log y una captura en `control/contar_fallo.png`.
+- **Anduvo:** Lágrima del CH3, de 14:24 a 14:35. Las dos picaron hasta agotarla y la dejaron con 2 s de diferencia. +194 en la líder.
+
 ## Falta
 
+- Ver en el juego el caso `las_dos` (en el CH3 el chat avisó que estaba agotada, así que no hizo falta).
 - Ver en el juego que el cartel «SALE» se cierre.
 - Contar la Lágrima de la segunda: el total del panel es solo de la líder.
-- El conteo de la líder falló las tres veces de hoy y las dos primeras le dejó el inventario abierto.
