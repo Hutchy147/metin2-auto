@@ -89,6 +89,7 @@ class Config:
     sin_roca: float = 3.0              # s en PICAR sin encontrar la roca antes de reubicarse
     ia_lugar: bool = True              # usa `vetas/modelo_lugar.json` para elegir dónde pararse, si ya se entrenó (`core/ia_lugar.py`)
     ve_roca: float = 7.0               # u: más cerca que esto la roca tiene que verse en la pantalla (radio_roca / px_por_unidad, con margen)
+    lagrima_sin_llegar: float = 180.0  # s intentando llegar a una Lágrima, como mínimo, antes de darla por inalcanzable
     descarte_sin_roca: float = 600.0   # s que no se elige una veta que no se vio en la pantalla desde ninguno de los cuatro lados
     recordar_sin_roca: float = 900.0   # s que se recuerda dónde se dejó una veta por no ver la roca: la segunda vez ahí, se veta
     # 6. regla de veta
@@ -1113,10 +1114,15 @@ class Minero:
         if self.caminante is None and d is not None and d < self._mejor_distancia:
             self._mejor_distancia, self._mejoro = d, ahora
         elif ahora - self._mejoro >= self.cfg.inalcanzable:
-            if self.veta.lagrima or (self._firme(self.veta) and self._lado < 3):       # las otras tres, desde los cuatro lados
+            v = self.veta
+            # una Lágrima, dos vueltas enteras: el 25/12 y el 30/12 una pared que no se ve la dejó girando a 6 u de (209,876), sin tope
+            if (self._lado < 8 or ahora - self._elegida_en < self.cfg.lagrima_sin_llegar) if v.lagrima else (self._firme(v) and self._lado < 3):
                 self._lado += 1                            # la próxima, desde otro lado
                 self._anotar("inalcanzable", resultado="reintenta")
                 self._mejor_distancia, self._mejoro = float("inf"), ahora
+            elif v.lagrima:
+                self._vetar(v)
+                self._dejar("inalcanzable")
             else:
                 self._dejar("inalcanzable", descartar=True)
 

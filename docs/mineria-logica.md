@@ -91,7 +91,8 @@ La navegación vieja llegaba bien y se destrababa de las estructuras: se reusa. 
 - Se guarda en `mapas/<mapa>.npy` (o similar) y se recarga al iniciar.
 - **Inalcanzable** (idea de Xian55/WowClassicGrindBot, `StuckDetector`): se compara con la **mejor distancia lograda**
   hacia el destino, no con la última lectura. Si en 20 s no mejora, el destino es inalcanzable desde ese lado. Veta
-  común: se descarta. Lágrima de Cielo: se reintenta desde otro lado del anillo, sin abandonarla.
+  común: se descarta. Lágrima de Cielo: se reintenta desde otro lado del anillo. Desde el 30/12, con 8 intentos y 3 min sin
+  llegar se deja 10 min y se sigue: en (209,876) hay una pared que no se ve (x≈204) y el bot giraba ahí sin tope (25/12 y 30/12).
 - **Teclas** (según Mateo): W/S avanzan y retroceden, **A/D mueven al personaje** y **Q/E giran la cámara**. El
   docstring de `core/camino.py` del tag dice que A/D giran: a confirmar en el juego antes de rescatar esa navegación.
 - **Escalera de destrabe** (ideas de wakopik/metin2-farm-bot, MIT, y de Xian55): W, A, D, S en ese orden, porque W y

@@ -262,3 +262,13 @@ def test_si_conto_hace_poco_queda_pendiente():
     assert len(veces_) == 1 and 139 <= veces_[0] - t <= 145
     j.pasos(400)
     assert len(veces_) == 1
+
+
+def test_una_lagrima_a_la_que_no_se_llega_no_lo_deja_girando():
+    """30/12 02:41, CH2 (209,876): una pared que no se ve y la líder chocando sin tope, sin mirar los otros canales."""
+    j = lagrima(llega=False).pasos(150)
+    assert j.estado == "ir" and j.motivos("deja_veta") == []
+    j.pasos(60)
+    assert j.motivos("deja_veta") == ["inalcanzable"] and len(j.motivos("inalcanzable")) == 8
+    j.pasos(120)
+    assert j.estado == BUSCAR and j.motivos("deja_veta") == ["inalcanzable"]     # no la vuelve a elegir enseguida
