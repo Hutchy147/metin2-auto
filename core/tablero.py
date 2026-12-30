@@ -69,6 +69,11 @@ class Tablero:
         d = self._leer()
         return d if d.get("abierta") and self.reloj() - float(d.get("t", 0)) <= VIGENCIA else None
 
+    def la_pica(self, canal: Optional[int], x: Optional[float], y: Optional[float]) -> bool:
+        """¿La líder tiene abierta esa veta? La anota cuando la pica y la cierra cuando la deja."""
+        d = self.vigente()
+        return d is not None and misma(canal, x, y, d["canal"], d["x"], d["y"])
+
     def voy(self, quien: str, canal: Optional[int], x: Optional[float], y: Optional[float]) -> None:
         """`quien` va a esa veta o la está picando; sin `x`, a ninguna."""
         carpeta = os.path.dirname(self.ruta)

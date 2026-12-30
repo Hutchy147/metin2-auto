@@ -81,6 +81,10 @@ con una sola y avisa.
 
 - Ver en el juego que el cartel «SALE» se cierre.
 - Ver en el juego una Lágrima para cada una.
+- Si la segunda Lágrima aparece cuando las dos ya eligieron, nadie le lee el nombre y las dos siguen en la misma (30/12 02:26, CH1: 13 min).
+  Espera la decisión de Mateo.
+- Ver en el juego que la segunda no suelte en el camino una Lágrima que la líder está picando (`Tablero.la_pica`): el 30/12 03:22 la soltó a 78 u
+  porque no vio el punto en el minimapa durante 3 s.
 
 ## La Lágrima de las dos
 

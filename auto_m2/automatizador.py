@@ -1182,6 +1182,7 @@ class Bot:
             m.al_elegir = voy
             m.de_la_otra = lambda v: pareja.tablero.de_la_otra(pareja.nombre, m.canal, v.x, v.y)
             if objetivo:
+                m.la_pica = lambda v: pareja.tablero.la_pica(m.canal, v.x, v.y)
                 m.al_picar, m.al_dejar = voy, lambda v, motivo: self._dejadas.append((v.x, v.y))
         if pareja and not objetivo:                        # la líder anota la veta cuando la está picando, no antes: así la otra no va de más
             def al_picar(v) -> None:

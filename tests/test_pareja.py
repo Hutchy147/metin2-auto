@@ -544,3 +544,30 @@ def test_picando_33_s_sin_respuesta_vuelve_a_hacer_clic():
     assert len(j.clics) == clics and j.estado == MINAR      # uno largo pero posible: no se corta
     j.pasos(8)
     assert len(j.clics) == clics + 1
+
+
+def test_en_camino_no_la_da_por_terminada_mientras_la_lider_la_pica(tmp_path):
+    """30/12 03:22, CH1: a 78 u no vio el punto en el minimapa 3 s, la soltó y se fue afuera, con la líder picándola."""
+    from core.minero import IR, Minero
+    from core.tablero import Tablero
+    hora = [1000.0]
+    t = Tablero(str(tmp_path), reloj=lambda: hora[0])
+    n = t.publicar(1, 201, 798, LAGRIMA)
+    m = Minero(ver=lambda: None, clic=lambda x, y: None, clic_der=lambda x, y: None, tecla=lambda k: None, parado=lambda: False,
+               reloj=lambda: hora[0], objetivo=(201, 798, LAGRIMA))
+    m.canal, m.posicion = 1, (123, 801)
+    m.la_pica = lambda v: t.la_pica(m.canal, v.x, v.y)
+
+    def sin_el_punto(segundos):
+        for _ in range(segundos):
+            hora[0] += 1
+            m._seguir_vetas([])
+    sin_el_punto(10)                                       # 03:26: leyendo el nombre de otro punto, sin haberla elegido todavía
+    m._en_buscar(None)
+    assert m.estado == IR
+    sin_el_punto(30)
+    assert m.veta in m.vetas
+    t.cerrar(n)                                            # la líder la terminó: ahora sí
+    sin_el_punto(6)
+    assert m.veta not in m.vetas
+    assert not t.la_pica(1, 201, 798)

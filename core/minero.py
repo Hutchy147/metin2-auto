@@ -202,6 +202,7 @@ class Minero:
         self.al_picar, self.al_dejar = al_picar, al_dejar       # la líder anota en el tablero la veta que pica
         self.al_elegir: Callable[[Optional["Veta"]], None] = _nada      # con dos cuentas: a qué veta voy (None: a ninguna)
         self.de_la_otra: Callable[["Veta"], bool] = lambda v: False     # y si la otra va a esa o la está picando
+        self.la_pica: Callable[["Veta"], bool] = lambda v: False        # y si la líder la tiene abierta: la está picando ahora
         self.la_dejo: Callable[["Veta"], Optional[float]] = lambda v: None      # hace cuántos s la otra la dio por terminada
         self._mirar_otra = float("-inf")
         self._nada_desde: Optional[float] = None
@@ -704,8 +705,8 @@ class Minero:
             a_la_vista.append(v)
         for v in [v for v in self.vetas if v not in a_la_vista]:
             d = self.distancia(v)
-            if d is None or d > self.cfg.alcance:          # lejos no se sabe si sigue
-                v.ausente_desde = None
+            if d is None or d > self.cfg.alcance or self.la_pica(v):    # lejos no se sabe si sigue. Si la líder la
+                v.ausente_desde = None                     # está picando, sigue: el 30/12 03:22 la segunda la dio por terminada a 78 u
             elif v.ausente_desde is None:
                 v.ausente_desde = ahora
             elif ahora - v.ausente_desde >= self.cfg.veta_ausente:
