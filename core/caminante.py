@@ -23,6 +23,7 @@ LINEA = ((72, 877), (113, 878), (116, 865), (209, 865), (212, 878), (244, 878)) 
 # en el medio, en una punta, y va derecho a la otra. Las puntas están un poco afuera, donde hay lugar para acomodarse.
 BARANDAS = (158.0, 163.0)
 CABEZA, PIE = (160.5, 860.0), (160.5, 886.0)
+GIRO_REAL = (60.0, 130.0)            # °/s: lo que puede girar la cámara con E o Q
 ESCALERA_DE_TECLAS = "wads"        # en este orden: W y S seguidas lo devuelven al mismo punto trabado
 
 
@@ -95,6 +96,14 @@ class Caminante:
             antes = c.rumbo
             apretada = 0.9                                 # lo que aprieta E `calibrar_giro_imagen`: 0,3 y 0,6 s
             por_imagen = c.calibrar_giro_imagen()
+            if por_imagen and not self._giro_creible():    # se repite una vez; si no, por la posición
+                c.teclas_marcha, c.giro_marcha = None, 0.0
+                if not self._medir_rumbo():
+                    return False
+                antes = c.rumbo
+                por_imagen = c.calibrar_giro_imagen() and self._giro_creible()
+                if not por_imagen:
+                    c.teclas_marcha, c.giro_marcha = None, 0.0
             if por_imagen:
                 c._mantener({"s"}, 1.0)                    # desanda su último tramo
             else:
@@ -112,6 +121,11 @@ class Caminante:
                     return False
                 c.teclas_marcha, c.giro_marcha = ("e", "q"), giro / apretada
         return self.listo
+
+    def _giro_creible(self) -> bool:
+        """El juego gira siempre igual: 138 medidas dieron entre 77 y 102°/s. El 30/12 03:27 una dio 24 y las caminatas a la Lágrima, que llevan
+        unos 8 s, tardaron 79 y 76."""
+        return GIRO_REAL[0] <= abs(math.degrees(self.camino.giro_marcha)) <= GIRO_REAL[1]
 
     def _medir_rumbo(self) -> bool:
         """Con W; si tiene algo adelante, retrocediendo con S; si tampoco, gira la cámara y prueba de nuevo."""

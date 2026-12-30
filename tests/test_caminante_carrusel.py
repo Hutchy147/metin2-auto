@@ -1,4 +1,6 @@
 """Las rutas se abren de los carruseles sin dar una vuelta larga (Mateo, 12/12). Con el mapa real."""
+import math
+
 import pytest
 
 from core.caminante import Caminante, largo
@@ -42,3 +44,26 @@ def test_una_lagrima_adentro_del_carrusel_no_se_elige_aunque_haya_una_esquina_li
     j = Templo(monkeypatch, MEDIO, (195, 825, LAGRIMA), (235, 846, EBANO))
     j.hasta(lambda: j.m.estado == MINAR)
     assert j.m.veta.tipo == EBANO
+
+
+@pytest.mark.parametrize("medidas, por_posicion", [((90,), 0), ((24, 91), 0), ((24, 25), 1)])
+def test_un_giro_imposible_se_mide_de_nuevo(monkeypatch, medidas, por_posicion):
+    """30/12 03:27: la imagen dio 24°/s, el juego gira a ~90, y caminó 76 s para hacer 31 u."""
+    cam, faltan, apretadas = _caminante(), list(medidas), []
+    c = cam.camino
+    c.medir_giro, c.rumbo, c.velocidad = object(), 0.0, 4.0
+
+    def imagen():
+        c.teclas_marcha, c.giro_marcha = ("e", "q"), math.radians(faltan.pop(0))
+        return True
+
+    def mantener(teclas, dur):
+        apretadas.append(teclas)
+        if teclas == {"e"}:
+            c.rumbo += math.radians(90) * dur
+    monkeypatch.setattr(c, "calibrar_giro_imagen", imagen)
+    monkeypatch.setattr(c, "_mantener", mantener)
+    monkeypatch.setattr(cam, "_medir_rumbo", lambda: True)
+    assert cam.calibrar() and not faltan
+    assert math.degrees(c.giro_marcha) == pytest.approx(90, abs=2) and c.teclas_marcha == ("e", "q")
+    assert apretadas.count({"e"}) == por_posicion
