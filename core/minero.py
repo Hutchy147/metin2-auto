@@ -84,6 +84,7 @@ class Config:
     pasitos: int = 3                   # pasos cortos para un costado antes de probar el otro
     max_pasitos: int = 9
     tras_pasito: float = 0.5           # s entre el paso al costado y el clic en la roca
+    insistir: float = 10.0             # s sin encontrar otro lugar, si ya estaba al lado, antes de picar igual desde donde está
     releer_sin_lugar: float = 2.0      # s entre lecturas si no hay ningún punto libre
     sin_roca: float = 3.0              # s en PICAR sin encontrar la roca antes de reubicarse
     ia_lugar: bool = True              # usa `vetas/modelo_lugar.json` para elegir dónde pararse, si ya se entrenó (`core/ia_lugar.py`)
@@ -349,6 +350,7 @@ class Minero:
         self._probados: Dict[int, float] = {}              # punto del anillo que no sirvió -> hasta cuándo
         self._ocupados: Dict[int, float] = {}              # punto del anillo donde se vio a alguien -> hasta cuándo se lo recuerda
         self._trabado, self._trabado_desde = False, None
+        self._insistir: Optional[float] = None             # desde cuándo, si no hay otro lugar libre, pica igual desde donde está
         self._mudos, self._respondio = 0, False            # intentos seguidos sin respuesta, y si alguna vez hubo una en esta veta
         self._pasitos, self._costado = 0, 1                # pasos cortos que lleva, y para qué lado
         self._aro_antes, self._cambio_costado = None, False  # dónde se vio la roca antes del último paso; si ya se probó el otro lado
@@ -609,7 +611,7 @@ class Minero:
                 self._sin_resultado_desde, self._golpeo = ahora, golpeo
         if v and v is self.veta and clase in (chat.SATISFACTORIA, chat.FALLO, chat.NADA):
             v.visto = ahora                                # el chat habla de ella: sigue ahí
-        if clase in (chat.SATISFACTORIA, chat.FALLO) and self.estado in PICANDO:
+        if clase in (chat.SATISFACTORIA, chat.FALLO) and self.estado in PICANDO + (REUBICAR,):
             self._mudos, self._respondio = 0, True
         if clase == chat.SATISFACTORIA and v:
             v.exitos += 1
@@ -627,7 +629,11 @@ class Minero:
                 self._ultimo_fin = ahora
         # el Z apuntó a un mineral ajeno: solo se registra, para saber cuánto pasa
         self._anotar("z_bloqueada_ajeno" if clase == chat.NO_ES_TUYO else "chat", mensaje=clase, resultado=resultado, veta=v)
-        if self.estado not in PICANDO:
+        if self.estado == REUBICAR and clase in (chat.SATISFACTORIA, chat.FALLO):
+            self._trabado, self._insistir = False, None    # 29/12 21:28: se creyó trabado, pero estaba picando
+            self._entrar(PICAR, "respondio")
+            return
+        if self.estado not in PICANDO and not (self.estado == REUBICAR and clase == chat.NADA):
             return
         if resultado == "fin_de_intento":
             if self.ritmo:
@@ -1217,7 +1223,7 @@ class Minero:
         if medida == TRABADO:
             self._anotar_medida(medida)
             self._cerrar_intento(False, medida)
-            self._trabado = True
+            self._trabado, self._insistir = True, self.reloj() + self.cfg.insistir
             self._entrar(REUBICAR, medida)
             return
         if lleva < (self.cfg.confirmar_acercandose if medida == SE_ACERCA else self.cfg.confirmar):
@@ -1246,11 +1252,13 @@ class Minero:
             if self._hacerse_a_un_lado(f):
                 if self._sin_picar_desde is not None:
                     self._sin_picar_desde = self.reloj()   # está buscando por dónde entrar: tiene su propio tope
+                self._insistir = None
                 self._entrar(PICAR, TRABADO)
                 return
-        if self._ir_a_otro_lugar(f) is False:
+        if self._ir_a_otro_lugar(f) is False and (self._insistir is None or self.reloj() < self._insistir):
             self._releer = self.reloj()
-        else:
+        else:                                              # 29/12 21:26 y 21:27: 50 s y más mirando sin picar, con 8 alrededor
+            self._insistir = None
             self._entrar(PICAR)
 
     def _en_minar(self, f) -> None:
@@ -1262,6 +1270,7 @@ class Minero:
             self._anotar_medida(TRABADO)
             self._cerrar_intento(False, TRABADO)
             self._trabado, self._trabado_desde = True, None
+            self._insistir = self.reloj() + self.cfg.insistir
             self._entrar(REUBICAR, TRABADO)
             return
         if self._la_otra_la_termino():
@@ -1301,7 +1310,7 @@ class Minero:
         self._mudos += 1
         if self.al_lado or (self._respondio and self._mudos < 2):
             return False
-        self._trabado = self._mudos % 2 == 1
+        self._trabado, self._insistir = self._mudos % 2 == 1, self.reloj()
         return True
 
     def _la_otra_la_termino(self) -> bool:

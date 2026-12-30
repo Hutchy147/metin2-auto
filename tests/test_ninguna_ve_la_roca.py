@@ -4,7 +4,7 @@ import os
 import cv2
 import numpy as np
 
-from core.minero import BUSCAR, MINAR, PICAR
+from core.minero import BUSCAR, CONFIRMAR_INICIO, GOLPEA, MINAR, PICAR, REUBICAR, TRABADO
 from core.tablero import RECIENTE, SE_FUE, Tablero
 from tests.test_minero import lagrima
 
@@ -189,3 +189,53 @@ def test_sin_ninguna_respuesta_en_la_veta_se_cambia_de_lugar():
 def test_si_ya_le_habia_contestado_prueba_una_vez_mas_ahi():
     j = callado(antes=True)
     assert j.motivos("sin_resultado") == ["sin_causa"] and "reubicar" not in j.estados()
+
+
+def test_si_no_hay_otro_lugar_libre_vuelve_a_picar_donde_esta():
+    """29/12 21:26: con 8 alrededor se quedó 50 s buscando un hueco, sin picar."""
+    j = lagrima()
+    j.cfg.intento_largo = 33.0
+    j.hasta(MINAR)
+    j.otro = False
+    fin = j.t + 45
+    while not j.motivos("sin_resultado") and j.t < fin:
+        j.pasos(j.cfg.cada)
+    clics = len(j.clics)
+    j.pasos(5)
+    assert len(j.clics) == clics + 1 and j.estado == MINAR
+
+
+def buscando_lugar():
+    """Se creyó trabado al lado de la roca y no hay otro lugar libre."""
+    j = lagrima()
+    j.otro = False
+    j.hasta(CONFIRMAR_INICIO)
+    j.medida = TRABADO
+    j.hasta(REUBICAR)
+    j.medida = GOLPEA
+    return j
+
+
+def test_si_responde_mientras_busca_lugar_estaba_picando():
+    """29/12 21:28: «fallo» a los 22 s de creerse trabado, y siguió buscando lugar sin picar."""
+    j = buscando_lugar()
+    j.pasos(3)
+    assert j.estado == REUBICAR
+    j.pasos(0.1, "fallo", "puntos")
+    assert "respondio" in [d.get("resultado") for n, d in j.eventos if n == "estado"] and j.estado != REUBICAR
+
+
+def test_si_se_agota_mientras_busca_lugar_la_deja():
+    j = buscando_lugar()
+    j.pasos(3)
+    j.pasos(0.1, "nada")
+    assert j.motivos("deja_veta") == ["agotada"]
+
+
+def test_trabado_sin_otro_lugar_prueba_de_nuevo_a_los_diez_segundos():
+    j = buscando_lugar()
+    clics = len(j.clics)
+    j.pasos(6)
+    assert j.estado == REUBICAR and len(j.clics) == clics
+    j.pasos(9)
+    assert len(j.clics) == clics + 1 and j.estado == MINAR

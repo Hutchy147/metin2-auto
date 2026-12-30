@@ -71,7 +71,11 @@ con una sola y avisa.
   esperó un minuto: el «Nada para extraer» le salió solo a la segunda. Ahora, picando, también mira si la otra la terminó (`la_otra_la_termino`).
 
 - **Con mucha gente (CH4, 20:35):** la segunda perdió cinco intentos de 33 s en el mismo lugar: tomaba por suyos los golpes de los vecinos. Desde
-  otro punto respondió enseguida. Ahora, si en esa veta nunca hubo respuesta, da un paso al costado y si no busca otro lugar (`_no_es_el`).
+  otro punto respondió enseguida. Ahora, si en esa veta nunca hubo respuesta, da un paso al costado y si no busca otro lugar (`_no_es_el`);
+  si no hay ninguno libre, vuelve a picar desde donde está.
+
+- **Buscando lugar sin picar (CH1, 21:26 a 21:33):** con la roca rodeada se quedaban en `reubicar` hasta 90 s, y una vez el chat le contestó ahí: se
+  creía trabada y estaba picando. Ahora una respuesta la devuelve a picar, y si en 10 s (`insistir`) no hay hueco pica desde donde está.
 
 ## Falta
 
