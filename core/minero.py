@@ -402,13 +402,12 @@ class Minero:
             return
         if self._interrumpido(f) or self._regla_de_veta() or self.terminado:
             return
-        if self._toca_contar and self.estado == BUSCAR and self.contar is not None:
-            self._toca_contar = False
-            if self.reloj() - self._contado >= self.cfg.contar_cada:
-                self._contado = self.reloj()
-                self.contar()
-                self._desde = self.reloj()                 # contar lleva ~14 s sin leer la posición: avisaba en falso (29/12)
-                return
+        # si contó hace poco queda pendiente: el 30/12 01:46 lo olvidó y el total quedó atrasado hasta la veta siguiente
+        if self._toca_contar and self.estado == BUSCAR and self.contar is not None and self.reloj() - self._contado >= self.cfg.contar_cada:
+            self._toca_contar, self._contado = False, self.reloj()
+            self.contar()
+            self._desde = self.reloj()                     # contar lleva ~14 s sin leer la posición: avisaba en falso (29/12)
+            return
         if self.ritmo and self.veta is not None:
             self.ritmo.trabaja(self.reloj())
         if self.estado in (MINAR, REUBICAR) and self._cambiar_por_mejor():

@@ -247,3 +247,18 @@ def test_si_deja_de_ver_la_roca_al_buscar_para_donde_correrse_no_se_rompe():
     j._roca, j._pasitos = (430, 300), 0
     j._alrededor = lambda f: setattr(j, "_roca", None)
     assert Minero._hacerse_a_un_lado(j, np.zeros((600, 800, 3), np.uint8)) is False
+
+
+def test_si_conto_hace_poco_queda_pendiente():
+    """30/12 01:46: contó a las 01:43, sacó uno más en la veta siguiente y no lo sumó."""
+    j, veces_ = lagrima().hasta(MINAR), []
+    j.contar = lambda: veces_.append(j.t)
+    j.puntos, j._contado, j._toca_contar = [], j.t - 160, True
+    j._dejar("test")
+    j._toca_contar, t = True, j.t
+    j.pasos(120)
+    assert veces_ == []
+    j.pasos(40)
+    assert len(veces_) == 1 and 139 <= veces_[0] - t <= 145
+    j.pasos(400)
+    assert len(veces_) == 1
