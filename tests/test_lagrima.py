@@ -183,3 +183,15 @@ def test_los_paneles_muestran_cada_cuenta_y_el_total(monkeypatch, tmp_path):
     assert b.cifras()[1:] == [("1.100", "Lágrima"), ("+256", "hoy")] and b.lagrima_por_cuenta() == " · cuentas: 711 + 389"
     b.pareja = None                                                   # con una sola, como siempre
     assert b.cifras()[1:] == [("711", "Lágrima"), ("+256", "hoy")] and b.lagrima_por_cuenta() == ""
+
+
+def test_lo_primero_despues_de_medianoche_cuenta_para_el_dia_nuevo():
+    """30/12 00:42: 225 y 139 de la primera veta del día, y el panel decía +0."""
+    def r(n, antes, t, dia):
+        return L.resumen([L.Pagina(0, n, 1, 0, ())], antes, t, dia)
+    noche = {"total": 2159, "hoy": 1704, "dia": "2026-12-29", "t": 1000.0}
+    a = r(2384, noche, 1000.0 + 3300, "2026-12-30")
+    assert a["hoy"] == 225
+    assert r(2400, a, 1000.0 + 6000, "2026-12-30")["hoy"] == 241
+    assert r(2384, noche, 1000.0 + 9 * 3600, "2026-12-30")["hoy"] == 0         # estuvo apagado: no se sabe de cuándo es
+    assert r(2384, {k: v for k, v in noche.items() if k != "t"}, 5000.0, "2026-12-30")["hoy"] == 0

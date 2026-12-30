@@ -86,10 +86,16 @@ def juntas(cuentas: List[Tuple[str, Optional[dict]]], dia: str) -> Optional[dict
     return {"cuentas": cs, **{k: sum(c[k] for c in cs) for k in ("total", "hoy", "dudosas")}} if cs else None
 
 
+SEGUIDO = 3 * 3600.0     # s entre dos cuentas para que lo sumado sea del día nuevo; con más, no se sabe de cuándo es
+
+
 def resumen(paginas: List[Pagina], antes: Optional[dict], ahora: float, dia: str) -> dict:
     """Lo que se guarda y se muestra. `hoy`: lo que se fue sumando entre cuentas del mismo día (guardar en el almacén no resta)."""
     total = sum(p.mineral for p in paginas)
-    antes = antes if isinstance(antes, dict) and antes.get("dia") == dia else {}
-    hoy = int(antes.get("hoy", 0)) + (max(0, total - int(antes["total"])) if "total" in antes else 0)
+    antes = antes if isinstance(antes, dict) and "total" in antes else {}
+    mismo = antes.get("dia") == dia
+    # 30/12: la primera veta después de medianoche (+364) no se contaba en ningún día
+    seguido = mismo or 0 <= ahora - float(antes.get("t") or float("-inf")) <= SEGUIDO
+    hoy = (int(antes.get("hoy", 0)) if mismo else 0) + (max(0, total - int(antes["total"])) if antes and seguido else 0)
     return {"total": total, "pilas": sum(p.pilas for p in paginas), "refinadas": sum(p.refinadas for p in paginas),
             "dudosas": sum(len(p.dudosas) for p in paginas), "hoy": hoy, "dia": dia, "t": ahora}
