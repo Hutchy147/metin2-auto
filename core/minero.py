@@ -1578,6 +1578,8 @@ class Minero:
             return False
         if self._pasitos == 0:
             visto = self._alrededor(f)
+            if self._roca is None:                         # 29/12 21:37: al mirar dejó de verla, y el paso cortaba toda la minería
+                return False
             if visto is not None:
                 desde = lugar.mi_k(self._roca)
                 k = lugar.elegir(visto[1], desde, {desde}, self.modelo_lugar)

@@ -4,7 +4,7 @@ import os
 import cv2
 import numpy as np
 
-from core.minero import BUSCAR, CONFIRMAR_INICIO, GOLPEA, MINAR, PICAR, REUBICAR, TRABADO
+from core.minero import BUSCAR, CONFIRMAR_INICIO, GOLPEA, MINAR, PICAR, REUBICAR, TRABADO, Minero
 from core.tablero import RECIENTE, SE_FUE, Tablero
 from tests.test_minero import lagrima
 
@@ -239,3 +239,11 @@ def test_trabado_sin_otro_lugar_prueba_de_nuevo_a_los_diez_segundos():
     assert j.estado == REUBICAR and len(j.clics) == clics
     j.pasos(9)
     assert len(j.clics) == clics + 1 and j.estado == MINAR
+
+
+def test_si_deja_de_ver_la_roca_al_buscar_para_donde_correrse_no_se_rompe():
+    """29/12 21:37: con veinte alrededor se cortó la minería de las dos cuentas por un error."""
+    j = lagrima().hasta(MINAR)
+    j._roca, j._pasitos = (430, 300), 0
+    j._alrededor = lambda f: setattr(j, "_roca", None)
+    assert Minero._hacerse_a_un_lado(j, np.zeros((600, 800, 3), np.uint8)) is False
