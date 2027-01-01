@@ -283,3 +283,9 @@ def test_cerca_de_la_hora_de_corte():
     c = "2026-12-27 19:30"
     assert L.cerca_de_corte(c, t - 5) and L.cerca_de_corte(c, t - 600)
     assert not L.cerca_de_corte(c, t - 3600) and not L.cerca_de_corte(c, t + 5) and not L.cerca_de_corte("", t)
+
+
+def test_de_fabrica_solo_pesca():
+    """Mateo, 1/1/2027: «que solo pesque». Sin nada en config.json no revisa el inventario ni mata o tira; los gusanos sí los repone."""
+    assert L.Config().cada == 0
+    assert L.Config().reponer is True

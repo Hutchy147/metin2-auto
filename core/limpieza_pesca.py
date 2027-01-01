@@ -201,7 +201,7 @@ def se_puede_tirar(texto: str, comunes: Tuple[str, ...] = COMUNES) -> bool:
 
 @dataclass
 class Config:
-    cada: int = 70                      # rondas entre limpiezas (0 = nunca)
+    cada: int = 0                       # rondas entre limpiezas (0 = nunca: solo pesca, pedido de Mateo el 1/1/2027)
     reponer: bool = True                # pasar gusanos a F1 cuando se vacía
     matar: bool = True
     tirar: bool = True

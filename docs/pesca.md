@@ -127,7 +127,7 @@ enteros en 1080p de 16:10–17:35 y 19:40–20:20, con el chat legible. Cuadros 
 
 ## Orden del inventario: gusanos, matar y tirar peces (27/12)
 
-`core/limpieza_pesca.py`, prendido con el modo Pesca. Opciones en `config.json` → `pesca.limpieza`: `cada` (rondas entre limpiezas, 70, y una tras la primera; 0 = nunca),
+`core/limpieza_pesca.py`, prendido con el modo Pesca. Opciones en `config.json` → `pesca.limpieza`: `cada` (rondas entre limpiezas; **0 = nunca, así viene desde el 1/1/2027**: Mateo pidió que solo pesque, sin revisar el inventario ni matar o tirar peces; con 70 limpia tras la primera ronda y cada 70),
 `reponer`, `matar`, `tirar`, `max_tirar` (0 = sin tope), `tambien` (otros peces a matar y tirar, por nombre exacto).
 
 - **Mata y tira** solo los 15 comunes: Lucioperca, Lucioperca Grande, Pez Mandarín, Carpa, Salmón, Carpa Herbívora, Trucha de Arroyo, Trucha de
