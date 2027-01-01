@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import random
+import re
 import sys
 import threading
 import time
@@ -58,7 +59,7 @@ def cuentas_conocidas() -> List[Dict[str, Any]]:
     return [x for x in (c if isinstance(c, list) and c else CUENTAS_DEFECTO) if isinstance(x, dict) and x.get("nombre")]
 
 # Acciones: ("autocaza", "k") abre el auto caza, verifica Atacar y aprieta Empezar;
-# ("tecla", "f4") aprieta una tecla; ("espera", 2) espera segundos.
+# ("preparar", ("1", "2")) toma las pociones y repite esas habilidades hasta ver sus efectos; ("tecla", "f4") aprieta una tecla; ("espera", 2) espera segundos.
 Action = Tuple[str, object]
 
 
@@ -77,16 +78,17 @@ class Mode:
     pesca: bool = False                   # True: corre la pesca (core/pescador.py); con la guardia de foco como el radar
     puzzle: bool = False                  # True: arma el rompecabezas de pez (core/armador_puzzle.py); con la misma guardia
     mineria: bool = False                 # True: corre la minería (core/minero.py); con la misma guardia
+    banderolas: bool = False              # True: junta Banderolas del piso (core/recolector.py); con la misma guardia
 
 
 MODES = {
     "exp": Mode(
         "Autocaza", "8",
-        "Enciende el auto caza (K) · Z sin parar · F4 según la vida · 4 cada 12 s · 3 cada 15 s · F3 cada 60 s · 1 cada 63 s · 2 cada 113 s · F2 (muñecos de nieve) cada 30 min, rodeado de enemigos",
+        "Prepara todo (F3, poción del 4, 1 y 2) y enciende el auto caza (K) · Z sin parar · F4 según la vida · 4 (poción) cada 30 min · 3 cada 15 s · F3 cada 60 s · 1 cada 63 s · 2 cada 113 s · F2 (muñecos de nieve) cada 30 min, rodeado de enemigos",
         zps=(2, 3, 4), jitter=(0.7, 1.3),
-        on_start=[("autocaza", "k"), ("tecla", "1"), ("espera", 2), ("tecla", "2")],
-        timers=[(63, ("tecla", "1")), (113, ("tecla", "2")), (2, ("tecla", "f4")), (60, ("tecla", "f3")), (15, ("tecla", "3")),
-                (12, ("tecla", "4"))],                     # el F2 va aparte: `Bot._invocar_loop`
+        on_start=[("preparar", ("1", "2")), ("autocaza", "k")],        # primero todo activo, y recién ahí a cazar (Mateo, 31/12)
+        timers=[(63, ("tecla", "1")), (113, ("tecla", "2")), (2, ("tecla", "f4")), (60, ("tecla", "f3")), (15, ("tecla", "3"))],
+        # aparte: el F2, en `Bot._invocar_loop`, y la poción del 4, en `Bot._pocion_larga_loop`
     ),
     "pesca": Mode("Pesca", "9", "Cebo (clic der.) → ESPACIO → 3 toques al pez cuando el círculo se pone rosado, en bucle",
                   zps=(1,), jitter=(1.0, 1.0), pesca=True),
@@ -94,6 +96,8 @@ MODES = {
                    zps=(1,), jitter=(1.0, 1.0), puzzle=True),
     "minar": Mode("Minar", "7", "Busca vetas en el minimapa, va, las pica hasta que se agotan y junta con Z. Arrancá arriba del acantilado",
                   zps=(1,), jitter=(1.0, 1.0), mineria=True),
+    "banderolas": Mode("Banderolas", "5", "Va por el mapa de Banderola en Banderola, solo las que no tienen dueño",
+                       zps=(1,), jitter=(1.0, 1.0), banderolas=True),
 }
 
 # La tienda (core/tienda.py) no es un modo con tecla: se lanza desde el HUD («Tienda» publica, «Tienda (prueba)» no) o con `python -m tools.tienda`.
@@ -105,13 +109,14 @@ ESPERAS_RAPIDAS = (5, 30, 60, 120, 300)        # s antes de cada intento: si se 
 ESPERAS_RECONEXION = ESPERAS_RAPIDAS + (600,) * 12     # después, cada 10 min durante 2 h (Mateo, 27/12)
 ESPERAS_AUTOCAZA = (5, 10, 20)                 # s antes de volver a probar si la autocaza del juego no prendió
 ESPERA_FOCO_S, AVISO_FOCO_S = 300.0, 5.0       # cuánto espera a que vuelvas al juego, y cuánto avisa antes de seguir
+ESPERAS_BANDEROLAS = ESPERAS_RAPIDAS + (600,) * 144    # queda solo mucho rato: insiste un día entero (Mateo, 1/1)
 RECONEXIONES_POR_HORA = 5
 
 
 def usa_el_mouse(mode_id: str) -> bool:
     """Los modos que hacen clic: el guardia los frena si el juego pierde el foco."""
     m = MODES.get(mode_id)
-    return mode_id == "tienda" or bool(m and (m.radar or m.pesca or m.puzzle or m.mineria))
+    return mode_id == "tienda" or bool(m and (m.radar or m.pesca or m.puzzle or m.mineria or m.banderolas))
 
 
 HOTKEYS = {mode.hotkey: mode_id for mode_id, mode in MODES.items()}
@@ -254,6 +259,8 @@ class Run:
         self.attacks = threading.Event()  # se limpia mientras el bot usa el mouse (auto caza)
         self.attacks.set()
         self.junta_rapido_hasta = 0.0     # hasta cuándo (time.monotonic) aprieta Z más seguido: los baúles de la invocación
+        self.munecos_hasta = 0.0          # hasta cuándo (time.monotonic) busca los muñecos de nieve de la invocación
+        self.ventana: Dict[str, Any] = {}      # el inventario o el equipamiento abiertos: desde cuándo, y cuándo se movió el mouse
         self.arrancado = threading.Event()  # terminaron las acciones de arranque (prender la autocaza del juego, etc.)
 
 
@@ -273,6 +280,9 @@ class Bot:
         self._ventana_de_cuenta: Dict[str, int] = {}  # las que abrió el bot: así sabe qué ventana es cada cuenta
         self._cuenta_detalle: Dict[str, str] = {}
         self._ultima_tienda = ""
+        self._tienda_tapada = False                                     # ya avisé que la ventana de la tienda publicada está cerrada
+        self._ventana_previa: Optional[Tuple[Optional[int]]] = None      # la que manejaba antes de armar la tienda en otra
+        self._efecto_visto: set = set()              # habilidades cuyo ícono ya se vio puesto alguna vez
         self._item_hp_vivo = False                   # el ítem de vida está activo: no se toman pociones (Mateo, 23/12)
         self._tecla_pocion = "f4"
         from core.ataque import Golpes
@@ -471,7 +481,8 @@ class Bot:
             self._release("space")
 
     def _timer_loop(self, run: Run, interval: float, action: Action) -> None:
-        if action in run.mode.on_start:                    # se toca al arrancar: el tiempo cuenta desde ahí. Antes contaba desde que
+        prepara = any(a[0] == "preparar" for a in run.mode.on_start) and action != ("tecla", self._hp_key())      # la de vida no espera
+        if prepara or action in run.mode.on_start:         # se toca al arrancar: el tiempo cuenta desde ahí. Antes contaba desde que
             while not run.arrancado.is_set():              # se prendía el modo, y la primera repetición caía en plena recarga
                 if run.stop.wait(0.1):
                     return
@@ -518,19 +529,88 @@ class Bot:
     INVOCAR_JUNTA_S, INVOCAR_ZPS = 120.0, (6, 7)   # después de invocar, Z más seguido para los baúles
     INVOCACION_JSON = os.path.join(BASE_DIR, "control", PERFIL or "", "invocacion.json")
 
-    def _ultima_invocacion(self) -> float:
+    @staticmethod
+    def _ultima_vez(ruta: str) -> float:
         try:
-            with open(self.INVOCACION_JSON, encoding="utf-8") as f:
+            with open(ruta, encoding="utf-8") as f:
                 return float(json.load(f)["t"])
         except (OSError, ValueError, KeyError, TypeError):
             return float("-inf")
 
-    def _anotar_invocacion(self) -> None:
+    @staticmethod
+    def _anotar_vez(ruta: str) -> None:
         try:
-            with open(self.INVOCACION_JSON, "w", encoding="utf-8") as f:
+            with open(ruta, "w", encoding="utf-8") as f:
                 json.dump({"t": time.time()}, f)
         except OSError:
-            log.exception("No pude anotar la hora de la invocación")
+            log.exception("No pude anotar la hora en %s", os.path.basename(ruta))
+
+    def _ultima_invocacion(self) -> float:
+        return self._ultima_vez(self.INVOCACION_JSON)
+
+    def _anotar_invocacion(self) -> None:
+        self._anotar_vez(self.INVOCACION_JSON)
+
+    POCION_LARGA_JSON = os.path.join(BASE_DIR, "control", PERFIL or "", "pocion_larga.json")
+    POCION_LARGA_MIRA, POCION_LARGA_REINTENTO, POCION_LARGA_FALLOS, POCION_LARGA_PAUSA = 0.5, 60.0, 3, 300.0
+
+    def _pocion_larga_loop(self, run: Run) -> None:
+        """La poción del 4 (Mateo, 31/12): una apenas arranca la autocaza y otra cada 30 min. Mira que la cantidad de la casilla haya bajado.
+        La hora queda en control/pocion_larga.json: revivir o reiniciar el bot no gasta otra antes de tiempo."""
+        from core import enemigos
+        from core.pesca import acceso_vacio
+        cfg = {"activo": True, "tecla": "4", "cada_min": 30, **(load_config().get("pocion_larga") or {})}
+        if not (cfg["activo"] and self.vigia):
+            return
+        tecla, cada, fallos, no_antes, sin = str(cfg["tecla"]).lower(), float(cfg["cada_min"]) * 60, 0, 0.0, False
+        while not run.arrancado.is_set():
+            if run.stop.wait(0.3):
+                return
+        cap = self.vigia.capture
+        while not run.stop.wait(self.POCION_LARGA_MIRA):
+            falta = max(self._ultima_vez(self.POCION_LARGA_JSON) + cada, no_antes) - time.time()
+            if falta > 0:
+                run.stop.wait(min(falta, 5.0))
+                continue
+            if not game_focused() or self._usuario():
+                continue
+            try:
+                frame = cap.capture()
+                vacia = None if getattr(cap, "covered", False) else acceso_vacio(frame, tecla)
+            except Exception:
+                log.exception("Poción del %s: no pude mirar", tecla)
+                run.stop.wait(5)
+                continue
+            if vacia is None:                              # no se ve la casilla: a ciegas no gasta
+                continue
+            if vacia:
+                if not sin:                                # avisa una vez y sigue mirando: si la repone, la vuelve a tomar sola
+                    self.vigia.avisar("pocion_larga", f"🧪 No quedan pociones en el {tecla.upper()}. Si las reponés, sigo tomando.", cooldown=0, grave=True)
+                sin = True
+                run.stop.wait(self.POCION_LARGA_REINTENTO)
+                continue
+            sin = False
+            antes = enemigos.numero_acceso(frame, tecla)
+            self._do(run, ("tecla", tecla))
+            if run.stop.wait(1.5):
+                self._anotar_vez(self.POCION_LARGA_JSON)   # lo frenaron recién apretada: se da por tomada
+                return
+            despues = cap.capture()
+            if enemigos.se_gasto(antes, enemigos.numero_acceso(despues, tecla)) or acceso_vacio(despues, tecla):
+                self._anotar_vez(self.POCION_LARGA_JSON)
+                log.info("🧪 Poción del %s tomada; la próxima, en %.0f min.", tecla.upper(), cada / 60)
+                fallos = 0
+                continue
+            fallos += 1
+            if fallos >= self.POCION_LARGA_FALLOS:         # la cantidad no baja: que no siga apretando cada minuto
+                # con la anterior todavía activa el juego dice «El efecto ya está activado» (31/12, 10:41): no se tomó, no cuenta la media hora
+                no_antes = time.time() + self.POCION_LARGA_PAUSA
+                self.vigia.avisar("pocion_larga", f"🧪 Apreté el {tecla.upper()} {fallos} veces y la cantidad no bajó: fijate si es la poción. "
+                                  f"Pruebo de nuevo en {self.POCION_LARGA_PAUSA / 60:.0f} min.", cooldown=cada, grave=True)
+                fallos = 0
+                continue
+            log.info("Poción del %s: la apreté y la cantidad no bajó; pruebo de nuevo en %.0f s.", tecla.upper(), self.POCION_LARGA_REINTENTO)
+            run.stop.wait(self.POCION_LARGA_REINTENTO)
 
     def _invocar_loop(self, run: Run) -> None:
         """F2 (Mateo, 28/12): invoca muñecos de nieve, más cuantos más enemigos haya cerca, y dejan un «Baúl de copos de nieve». Cada
@@ -545,7 +625,7 @@ class Bot:
         while not run.arrancado.is_set():
             if run.stop.wait(0.3):
                 return
-        cap, seguidas, esperando, fallos = self.vigia.capture, 0, 0.0, 0
+        cap, seguidas, esperando, fallos, ajeno = self.vigia.capture, 0, 0.0, 0, 0
         while not run.stop.wait(self.INVOCAR_MIRA):
             falta = self._ultima_invocacion() + cada - time.time()
             if falta > 0:
@@ -561,7 +641,14 @@ class Bot:
                 if acceso_vacio(frame, tecla):
                     self.vigia.avisar("invocacion", f"⛄ No queda la invocación en {tecla.upper()}: no tiro más.", cooldown=0, grave=True)
                     return
-                hay = enemigos.encima(frame)
+                if not enemigos.es_invocador(frame, tecla):         # otro objeto: no se gasta; si vuelve a poner el invocador, sigue
+                    if acceso_vacio(frame, tecla) is False:
+                        ajeno += 1
+                        if ajeno == 6:                       # 3 s seguidos: no es la barra tapada un momento
+                            self.vigia.avisar("invocacion", f"⛄ En {tecla.upper()} hay otro objeto, no el invocador de muñecos: no lo uso.", cooldown=0)
+                    seguidas = 0
+                    continue
+                ajeno, hay = 0, enemigos.encima(frame)
             except Exception:
                 log.exception("Invocación: no pude mirar")
                 run.stop.wait(5)
@@ -576,9 +663,10 @@ class Bot:
             if run.stop.wait(1.5):
                 return
             despues = cap.capture()
-            if enemigos.se_gasto(antes, enemigos.numero_acceso(despues, tecla)):
+            if enemigos.se_gasto(antes, enemigos.numero_acceso(despues, tecla)) or acceso_vacio(despues, tecla):      # vacía: era la última
                 self._anotar_invocacion()
                 run.junta_rapido_hasta = time.monotonic() + self.INVOCAR_JUNTA_S
+                run.munecos_hasta = run.junta_rapido_hasta
                 self.vigia.avisar("invocacion", f"⛄ Muñecos de nieve invocados con {hay} enemigos encima. Junto los baúles.", cooldown=0)
                 self.vigia.guardar_captura(despues, "invocacion")
                 esperando, fallos = 0.0, 0
@@ -589,30 +677,240 @@ class Bot:
                              tecla.upper(), hay, self.INVOCAR_REINTENTO)
                 run.stop.wait(self.INVOCAR_REINTENTO)
 
+    MUNECOS_MIRA, MUNECOS_CLIC, MUNECOS_CLICS, MUNECOS_FOTO = 0.7, 4.0, 20, 10.0
+
+    PREPARAR_TOPE, PREPARAR_CORTO = 60.0, 8.0      # lo que falte de recarga se espera; si un efecto no se vio nunca, solo el corto
+    PREPARAR_MIRA, PREPARAR_PULSO = 0.5, 2.0       # entre tecla y tecla, lo que dura el gesto de la habilidad
+    PREPARAR_VIDA = 0.5                            # con menos vida que esto, a pelear: quieto lo matan
+
+    def _preparar(self, run: Run, teclas: Tuple[str, ...]) -> None:
+        """Antes de la autocaza (Mateo, 31/12: arrancaba, se quedaba quieto tirando habilidades y ahí lo mataban): la F3 para tener maná, la
+        poción del 4 si toca y las habilidades, repetidas hasta ver todos los efectos puestos (core/efectos.py)."""
+        from core import efectos, enemigos
+        from core.pesca import acceso_vacio
+        cap, desde, leyo = getattr(self.vigia, "capture", None), time.monotonic(), False
+        if cap is None:
+            for t in teclas:
+                self._do(run, ("tecla", t))
+                run.stop.wait(self.PREPARAR_PULSO)
+            return
+
+        def mirar():
+            try:
+                f = cap.capture()
+                return None if getattr(cap, "covered", False) else f
+            except Exception:
+                log.exception("Preparar: no pude mirar")
+                return None
+        log.info("Preparo todo antes de arrancar la autocaza.")
+        self._do(run, ("tecla", "f3"))
+        if run.stop.wait(self.PREPARAR_MIRA):
+            return
+        cfg = {"activo": True, "tecla": "4", "cada_min": 30, **(load_config().get("pocion_larga") or {})}
+        larga, tomada = str(cfg["tecla"]).lower(), ""
+        # morir no quita su efecto, solo el de las habilidades (31/12, 10:41): sigue contando la media hora
+        if cfg["activo"] and time.time() >= self._ultima_vez(self.POCION_LARGA_JSON) + float(cfg["cada_min"]) * 60:
+            f = mirar()
+            if f is not None and acceso_vacio(f, larga) is False:
+                antes = enemigos.numero_acceso(f, larga)
+                self._do(run, ("tecla", larga))
+                if run.stop.wait(1.5):
+                    return
+                f = mirar()
+                if f is not None and (enemigos.se_gasto(antes, enemigos.numero_acceso(f, larga)) or acceso_vacio(f, larga)):
+                    self._anotar_vez(self.POCION_LARGA_JSON)
+                    tomada = f" · poción del {larga.upper()}"
+        seguidas, ultimo, pulso, faltan = 0, {}, float("-inf"), list(teclas)
+        while not run.stop.wait(self.PREPARAR_MIRA):
+            ahora = time.monotonic()
+            f = mirar()
+            hay = efectos.activos(f) if f is not None else None
+            if hay is not None:
+                leyo = True
+                faltan = [t for t in teclas if not hay.get(t, True)]
+                self._efecto_visto.update(t for t in teclas if hay.get(t))
+                seguidas = 0 if faltan else seguidas + 1
+                if seguidas >= 2:
+                    break
+            tope = self.PREPARAR_TOPE if leyo and (not self._efecto_probado or self._efecto_visto.issuperset(faltan)) else self.PREPARAR_CORTO
+            if ahora - desde >= tope:
+                break
+            vida = self.vigia.hp_actual() if hasattr(self.vigia, "hp_actual") else None
+            if vida is not None and vida < self.PREPARAR_VIDA and ahora - desde > 5:
+                log.info("Preparar: vida %.0f %%, arranco ya para que se defienda.", vida * 100)
+                break
+            if faltan and ahora - pulso >= self.PREPARAR_PULSO and game_focused() and not self._usuario():
+                t = min(faltan, key=lambda k: ultimo.get(k, float("-inf")))
+                ultimo[t] = pulso = ahora
+                self._do(run, ("tecla", t))
+        self._efecto_probado = True
+        if not run.stop.is_set():
+            log.info("Preparado en %.0f s: %s%s. Arranco la autocaza.", time.monotonic() - desde,
+                     "todas las habilidades activas" if not faltan else f"no salió la {' ni la '.join(faltan)}, la sigo probando", tomada)
+
+    _efecto_probado = False
+    ROJAS_MIRA, ROJAS_VACIAS = 1.0, 8              # miradas seguidas con la casilla vacía: el juego pasa solo a la pila siguiente
+
+    def _sin_rojas_loop(self, run: Run) -> None:
+        """Sin pociones rojas no se puede seguir: es lo único (aparte de una persona que lo mate sin parar) que corta la autocaza."""
+        from core.pesca import acceso_vacio
+        tecla, vacias, cap = self._hp_key(), 0, getattr(self.vigia, "capture", None)
+        while cap and tecla and not run.stop.wait(self.ROJAS_MIRA):
+            try:
+                f = cap.capture()
+                vacia = not getattr(cap, "covered", False) and not self._item_hp_vivo and acceso_vacio(f, tecla) is True
+            except Exception:
+                log.exception("Pociones rojas: no pude mirar")
+                run.stop.wait(5)
+                continue
+            vacias = vacias + 1 if vacia else 0
+            if vacias >= self.ROJAS_VACIAS and not run.stop.is_set():
+                k = next((str(a[1]) for a in run.mode.on_start if a[0] == "autocaza"), None)
+                self.parar(f"se terminaron las pociones rojas ({tecla.upper()})")
+                if k:
+                    self._detener_autocaza(k)              # la del juego, que si no sigue sola y sin curarse
+                return
+
+    EFECTOS_MIRA, EFECTOS_CADA, EFECTOS_TOPE = 2.0, 4.0, 40      # la recarga de la 1 dura casi un minuto: 40 intentos la cubren
+
+    def _efectos_loop(self, run: Run) -> None:
+        """Repite la 1 y la 2 mientras no se vea su efecto (core/efectos.py): al morir se pierden, y apretarlas una vez no siempre alcanza. Si en
+        EFECTOS_TOPE intentos no aparece (otro personaje, otra habilidad), deja solo los tiempos fijos hasta volver a verlo."""
+        from core import efectos
+        from core.pesca import acceso_vacio
+        if not self.vigia:
+            return
+        while not run.arrancado.is_set():
+            if run.stop.wait(0.3):
+                return
+        cap, faltas, intentos, ultimo = self.vigia.capture, {}, {}, {}
+        while not run.stop.wait(self.EFECTOS_MIRA):
+            if not (run.attacks.is_set() and game_focused()) or self._usuario():
+                continue
+            try:
+                frame = cap.capture()
+                hay = None if getattr(cap, "covered", False) else efectos.activos(frame)
+                if hay is None:
+                    continue
+                for tecla, puesto in hay.items():
+                    if puesto:
+                        faltas[tecla] = intentos[tecla] = 0
+                        continue
+                    faltas[tecla] = faltas.get(tecla, 0) + 1
+                    if faltas[tecla] < 2 or acceso_vacio(frame, "f4") is None or time.monotonic() - ultimo.get(tecla, 0.0) < self.EFECTOS_CADA:
+                        continue
+                    if intentos.get(tecla, 0) >= self.EFECTOS_TOPE:
+                        continue
+                    intentos[tecla], ultimo[tecla] = intentos.get(tecla, 0) + 1, time.monotonic()
+                    if intentos[tecla] == self.EFECTOS_TOPE:
+                        log.info("Efecto de la %s: no lo veo después de %d intentos; sigo solo con el tiempo fijo.", tecla, self.EFECTOS_TOPE)
+                    self._do(run, ("tecla", tecla))
+            except Exception:
+                log.exception("Efectos: no pude mirar")
+                run.stop.wait(5)
+
+    def _munecos_loop(self, run: Run) -> None:
+        """Después de cada invocación busca los muñecos de nieve (core/munecos.py) y le hace clic al que ve, para que el personaje lo ataque: la
+        autocaza del juego los trata como a cualquier araña (Mateo, 31/12). Primero los baúles. `invocacion.atacar_munecos`: false para solo contarlos."""
+        from auto_m2 import mouse
+        from core import baules, munecos
+        cfg = load_config().get("invocacion") or {}
+        if not (self.vigia and cfg.get("activo", True)):
+            return
+        atacar, cap = cfg.get("atacar_munecos", True), self.vigia.capture
+        tanda, antes, maximo, clics, ultimo, foto = 0.0, [], 0, 0, 0.0, 0.0
+        while not run.stop.wait(self.MUNECOS_MIRA):
+            ahora = time.monotonic()
+            if ahora >= run.munecos_hasta:
+                if tanda:
+                    log.info("⛄ Muñecos de nieve: vi hasta %d a la vez; %d clics para atacarlos.", maximo, clics)
+                    tanda = 0.0
+                continue
+            if tanda != run.munecos_hasta:
+                tanda, antes, maximo, clics, ultimo, foto = run.munecos_hasta, [], 0, 0, 0.0, 0.0
+            if not (run.attacks.is_set() and game_focused()) or self._usuario():
+                continue
+            try:
+                frame = cap.capture()
+                vistos = [] if getattr(cap, "covered", False) else munecos.en_pantalla(frame)
+                maximo = max(maximo, len(vistos))
+                if vistos and ahora - foto >= self.MUNECOS_FOTO:      # hay pocas capturas con muñecos: quedan para afinarlo
+                    self.vigia.guardar_captura(frame, "munecos")
+                    foto = ahora
+                firmes = [p for p in vistos if any(abs(p[0] - q[0]) <= 30 and abs(p[1] - q[1]) <= 30 for q in antes)]      # dos miradas seguidas
+                antes = vistos
+                if not (atacar and firmes) or clics >= self.MUNECOS_CLICS or ahora - ultimo < self.MUNECOS_CLIC or baules.en_el_piso(frame) \
+                        or self._ventana_en_uso(run, frame):
+                    continue
+                with self._mouse_lock:                     # puede haber esperado: mira de nuevo antes del clic
+                    vistos = munecos.en_pantalla(cap.capture())
+                    d = self.vigia.reviver().a_pantalla(*vistos[0]) if vistos else None
+                    if d and not run.stop.is_set() and game_focused():
+                        mouse.clic(*d)
+                        clics, ultimo = clics + 1, time.monotonic()
+            except Exception:
+                log.exception("Muñecos: no pude mirar")
+                run.stop.wait(5)
+
     BAULES_CADA = 1.0                              # los sueltan los muñecos y a veces cualquier enemigo (Mateo, 28/12): mira siempre
+    BANDEROLA_ESPERA, BANDEROLA_CLICS = 3.0, 3     # a las Banderolas les da tiempo a la Z; después va, con pocos clics: puede ser de otro
+    BANDEROLA_LIBRE, BANDEROLA_VUELTA = 1.0, 10.0  # sin dueño va enseguida; recién vuelto al área, primero caza un rato
     BAULES_CLICS, BAULES_PAUSA = 8, 20.0           # si con tantos clics no lo junta (quedó detrás de algo), descansa y prueba de nuevo
 
     def _baules_loop(self, run: Run) -> None:
         """Junta los baúles de copos (en el piso son una bolsa con el nombre «Baúl de copos de nieve») con un clic en su cartel: el personaje va y lo levanta. La Z sola no alcanza: levanta
-        cualquier cosa (28/12, 10:27: pasó por encima de dos, juntó Yang y una poción, y siguió)."""
+        cualquier cosa (28/12, 10:27: pasó por encima de dos, juntó Yang y una poción, y siguió). También va a buscar las Banderolas del aniversario
+        que la Z no levantó (Mateo, 31/12: juntarlas todo el tiempo); se apaga con `juntar_banderolas: false` en config.json."""
         from auto_m2 import mouse
         from core import baules
-        if not (self.vigia and (load_config().get("invocacion") or {}).get("activo", True)):
+        cfg = load_config()
+        copos, banderolas = (cfg.get("invocacion") or {}).get("activo", True), cfg.get("juntar_banderolas", True)
+        if not (self.vigia and (copos or banderolas)):
             return
         while not run.arrancado.is_set():
             if run.stop.wait(0.3):
                 return
         cap, clics, habia = self.vigia.capture, 0, 0
+        tiradas, desde, toques = 0, 0.0, 0                 # Banderolas a la vista, desde cuándo esperan, y clics que ya les dio
+
+        def a_buscar(f):
+            """Las que conviene buscar: las libres (otros bots dejan muchas; Mateo, 1/1), y si no hay, las que tienen dueño."""
+            todas = baules.banderolas(f)
+            libres = [b for b in todas if not baules.con_duenio(f, *b)]
+            return libres or todas, bool(libres)
         while not run.stop.wait(self.BAULES_CADA):
             if not (run.attacks.is_set() and game_focused()) or self._usuario():
                 continue
             try:
                 frame = cap.capture()
-                vistos = [] if getattr(cap, "covered", False) else baules.en_el_piso(frame)
+                vistos = [] if getattr(cap, "covered", False) or not copos else baules.en_el_piso(frame)
+                if not getattr(cap, "covered", False) and baules.inventario_lleno(frame):
+                    self.vigia.avisar("inventario_lleno", "🎒 El inventario está lleno: lo que cae queda en el piso. Hacé lugar cuando puedas.",
+                                      cooldown=1800)
                 if len(vistos) != habia:
                     log.info("Baúles de copos en el piso: %d.", len(vistos))
                     habia, clics = len(vistos), 0
-                if not vistos:
+                if not vistos and banderolas and not getattr(cap, "covered", False):
+                    (cuales, libre), ahora = a_buscar(frame), time.monotonic()
+                    hay, tope = len(cuales), self.BANDEROLA_CLICS * (len(cuales) if libre else 1)
+                    if (hay, libre) != tiradas:
+                        tiradas, desde, toques = (hay, libre), ahora, 0
+                    espera = self.BAULES_PAUSA if toques >= tope else self.BANDEROLA_LIBRE if libre else self.BANDEROLA_ESPERA
+                    if not hay or ahora - desde < espera or ahora - getattr(run, "volvio", float("-inf")) < self.BANDEROLA_VUELTA:
+                        continue
+                    if self._ventana_en_uso(run, frame):
+                        continue
+                    toques = toques if toques < tope else 0
+                    with self._mouse_lock:
+                        cerca, _ = a_buscar(cap.capture())         # si con tres clics no pudo con una, prueba con la que sigue
+                        d = self.vigia.reviver().a_pantalla(*cerca[toques // self.BANDEROLA_CLICS % len(cerca)]) if cerca else None
+                        if d and not run.stop.is_set() and game_focused():
+                            mouse.clic(*d)
+                            self._mouse_del_bot(run)
+                            toques, desde = toques + 1, time.monotonic()
+                            log.info("Banderola %s en el piso (%d a la vista): voy a buscarla.", "sin dueño" if libre else "con dueño", hay)
+                    continue
+                if not vistos or self._ventana_en_uso(run, frame):
                     continue
                 if clics >= self.BAULES_CLICS:
                     clics = 0
@@ -623,6 +921,7 @@ class Bot:
                     d = self.vigia.reviver().a_pantalla(*vistos[0]) if vistos else None
                     if d and not run.stop.is_set() and game_focused():
                         mouse.clic(*d)
+                        self._mouse_del_bot(run)
                         clics += 1
             except Exception:
                 log.exception("Baúles: no pude mirar")
@@ -646,7 +945,7 @@ class Bot:
         from core.radar import CURSOR_CASA
         with self._mouse_lock:
             d = self.vigia.reviver().a_pantalla(*CURSOR_CASA)
-            if not d:
+            if not d or not self._despejar_minimapa(dormir):
                 return None
             mouse.mover(*d)
             for _ in range(5):
@@ -668,7 +967,7 @@ class Bot:
                                dormir=dormir, reloj=time.monotonic, puede=puede, foto=cap.capture, medio=5.0, tope=tope)
         with self._mouse_lock:
             d = rev.a_pantalla(*CURSOR_CASA)
-            if not d or not puede():
+            if not d or not puede() or not self._despejar_minimapa(dormir):
                 return None
             mouse.mover(*d)                                # la posición solo se lee con el mouse sobre la flecha del minimapa
             dormir(0.4)
@@ -683,7 +982,50 @@ class Bot:
                 self.corriendose = False
         return c.posicion
 
+    VENTANA_QUIETO = 15.0          # con el inventario o el equipamiento abiertos, el mouse es tuyo hasta que pase esto sin moverlo
+    VENTANA_CLICS, VENTANA_DESCANSO = 3, 60.0
+
+    def _ventana_en_uso(self, run: Run, frame) -> bool:
+        """Abriste el inventario o el equipamiento y lo estás usando (Mateo, 31/12: el bot movía el mouse adentro y tocaba los objetos)."""
+        from auto_m2 import mouse
+        from core import ventanas
+        v, ahora = run.ventana, time.monotonic()
+        if self._mouse_lock.acquire(blocking=False):       # si otro hilo del bot lo está moviendo, ese movimiento no es tuyo
+            try:
+                p = mouse.posicion()
+                if v.get("pos") not in (None, p):
+                    v["movio"] = ahora
+                v["pos"] = p
+            finally:
+                self._mouse_lock.release()
+        primera, v["mirada"] = "mirada" not in v, True
+        if not (ventanas.abierta(frame, "equipamiento") or ventanas.abierta(frame, "inventario")):
+            v["desde"] = None
+            return False
+        if v.get("desde") is None:
+            v["desde"] = float("-inf") if primera else ahora      # ya estaba al arrancar: no la estás usando
+        return ahora - max(v["desde"], v.get("movio", float("-inf"))) < self.VENTANA_QUIETO
+
+    def _mouse_del_bot(self, run: Run) -> None:
+        """Lo acaba de mover el bot: que no cuente como que lo estás usando."""
+        from auto_m2 import mouse
+        run.ventana["pos"] = mouse.posicion()
+
+    def _despejar_minimapa(self, dormir: Callable[[float], Any]) -> bool:
+        """Cierra por su cruz la ventana de equipamiento si tapa el minimapa (la I abriría y cerraría también el inventario). False si no pudo."""
+        from core import ventanas
+        for _ in range(self.VENTANA_CLICS):
+            c = ventanas.tapa_el_minimapa(self.vigia.capture.capture())
+            if c is None:
+                return True
+            if not self._clic_menu(*c):
+                return False
+            log.info("Cierro la ventana de equipamiento: tapa el minimapa.")
+            dormir(0.5)
+        return ventanas.tapa_el_minimapa(self.vigia.capture.capture()) is None
+
     AREA_CADA, AREA_MOUSE_QUIETO, AREA_DESCANSO = 0.7, 4.0, 10.0
+    AREA_SIN_LEER = 15                     # lecturas vacías seguidas antes de volver a acomodar el mouse
 
     def _area_loop(self, run: Run) -> None:
         """El área de la autocaza (`area_caza` en config.json, core/area_caza.py): si el personaje sale, lo lleva hacia el medio con W/S
@@ -702,22 +1044,42 @@ class Bot:
         rev, base = self.vigia.reviver(), {k: float(cfg[k]) for k in ("medio", "lejos", "tope") if k in cfg}
         visto = [mouse.posicion(), float("-inf")]          # dónde estaba el mouse la última vez, y desde cuándo
         vueltas, fallos, lejos = [0], 0, False
+        puesto, sin_leer = [None], 0                       # dónde lo dejó el bot; lecturas vacías seguidas con el mouse en su lugar
 
         def puede() -> bool:
             return not run.stop.is_set() and run.attacks.is_set() and game_focused() and not self._usuario()
 
+        no_cierra = [float("-inf")]
+
         def en_el_minimapa() -> bool:
+            from core import ventanas
+            f = self.vigia.capture.capture()
+            if self._ventana_en_uso(run, f):
+                return False
             d, ahora, donde = rev.a_pantalla(*CURSOR_CASA), time.monotonic(), mouse.posicion()
             if not d:
                 return False
-            if abs(donde[0] - d[0]) + abs(donde[1] - d[1]) <= 2:
+            if ventanas.tapa_el_minimapa(f):               # con el mouse ahí arriba saldría el cartel de lo que llevás puesto
+                if ahora < no_cierra[0]:
+                    return False
+                if not self._despejar_minimapa(run.stop.wait):
+                    no_cierra[0] = ahora + self.VENTANA_DESCANSO
+                    self.vigia.avisar("minimapa_tapado", "🪟 La ventana de equipamiento tapa el minimapa y no la pude cerrar: cerrala vos.",
+                                      cooldown=600)
+                    return False
+                donde = visto[0] = mouse.posicion()
+                visto[1] = float("-inf")
+                self._mouse_del_bot(run)
+            if donde in (d, puesto[0]):
                 return True
             if donde != visto[0]:
                 visto[:] = [donde, ahora]
-            if ahora - visto[1] < self.AREA_MOUSE_QUIETO:
-                return False
+            if ahora - visto[1] < self.AREA_MOUSE_QUIETO:  # a un par de píxeles todavía se lee, pero después se acomoda justo: el cartel
+                return abs(donde[0] - d[0]) + abs(donde[1] - d[1]) <= 2     # sale corrido (31/12: 6 min sin leerlo, y se fue del área)
             mouse.mover(*d)
             visto[:] = [mouse.posicion(), ahora]
+            puesto[0] = visto[0]
+            self._mouse_del_bot(run)
             return not run.stop.wait(0.3)                  # el cartel tarda un instante en salir
 
         def salio(p) -> None:
@@ -747,13 +1109,30 @@ class Bot:
             try:
                 with self._mouse_lock:                     # mientras lo trae, nadie más mueve el mouse: se quedaría sin posición
                     t0 = time.monotonic()
-                    r = c.revisar(salio) if en_el_minimapa() else None
+                    listo = en_el_minimapa()
+                    r = c.revisar(salio) if listo else None
             except Exception:
                 log.exception("Área: no pude mirar dónde está")
                 espera = 5.0
                 continue
+            if r == area_caza.SIN_LECTURA:
+                sin_leer += 1
+                if sin_leer % self.AREA_SIN_LEER == 0:
+                    log.warning("Área: el mouse está en el minimapa y no puedo leer la posición (%d veces seguidas): lo acomodo.", sin_leer)
+                    d = rev.a_pantalla(*CURSOR_CASA)
+                    if d and puede():
+                        with self._mouse_lock:             # salir y volver a entrar hace que el juego dibuje el cartel de nuevo
+                            mouse.mover(d[0] - 60, d[1] + 60)
+                            puesto[0], visto[:] = None, [mouse.posicion(), float("-inf")]
+                            self._mouse_del_bot(run)
+                if sin_leer == 3 * self.AREA_SIN_LEER:
+                    self.vigia.avisar("area_sin_leer", "📍 No puedo leer la posición en el minimapa: hasta que la lea, no cuido el área de "
+                                                       "caza.", cooldown=600)
+            elif r is not None and r != area_caza.CORTADO:
+                sin_leer = 0
             if r == area_caza.VOLVIO:
                 vueltas[0], fallos = vueltas[0] + 1, 0
+                run.volvio = time.monotonic()
                 log.info("Área: adentro de nuevo en %d, %d (%.0f s).", *c.posicion, time.monotonic() - t0)
             elif r == area_caza.ADENTRO:
                 fallos, lejos = 0, False
@@ -767,6 +1146,70 @@ class Bot:
                 if fallos == 3:
                     self.vigia.avisar("area_trabado", f"📍 No puedo volver al área de caza: estoy en {c.posicion[0]}, {c.posicion[1]}. "
                                                       "Sigo probando.", cooldown=0, grave=True)
+
+    BANDEROLAS_JSON = os.path.join(BASE_DIR, "control", PERFIL or "", "banderolas.json")
+
+    def _recolector_loop(self, run: Run) -> None:
+        """Modo Banderolas: core/recolector.py con la pantalla, el mouse y el teclado reales."""
+        from auto_m2 import mouse
+        from core import posicion, recolector, ventanas
+        from core.radar import CURSOR_CASA
+        if not self.vigia:
+            log.warning("Sin vigía no puedo leer la pantalla")
+            return
+        cap, rev = self.vigia.capture, self.vigia.reviver()
+
+        def puede() -> bool:
+            return not run.stop.is_set() and game_focused() and not self._usuario()
+
+        def leer():
+            """La posición se lee con el mouse sobre la flecha del minimapa."""
+            d = rev.a_pantalla(*CURSOR_CASA)
+            if not d or not puede():
+                return None
+            if mouse.posicion() != d:
+                if ventanas.tapa_el_minimapa(cap.capture()) and not self._despejar_minimapa(run.stop.wait):
+                    return None
+                with self._mouse_lock:
+                    mouse.mover(*d)
+                if run.stop.wait(0.3):
+                    return None
+            return posicion.leer_posicion(cap.capture())
+
+        def clic(p) -> bool:
+            d = rev.a_pantalla(*p)
+            if not d or not puede():
+                return False
+            with self._mouse_lock:
+                mouse.clic(*d)
+            return True
+
+        cfg = load_config().get("banderolas")
+        cfg = cfg if isinstance(cfg, dict) else {}
+        cuenta, meta = recolector.Cuenta(self.BANDEROLAS_JSON), int(cfg.get("meta", 0))
+        r = recolector.Recolector(foto=cap.capture, clic=clic, leer=leer, puede=puede, parar=run.stop.is_set, dormir=run.stop.wait,
+                                  apretar=lambda k: key_down(k) if self._send_keys and puede() else None, soltar=self._release,
+                                  reloj=time.monotonic, radio=float(cfg.get("radio", 0)),
+                                  sumar=cuenta.sumar, llego=lambda: 0 < meta <= cuenta.total,
+                                  avisar=lambda t: self.vigia.avisar("banderolas", f"🚩 {t[:1].upper()}{t[1:]}", cooldown=0))
+        run.contadores = lambda: [(f"{cuenta.total} de {meta}" if meta else str(r.juntadas), "banderolas"), (str(cuenta.dia), "hoy")]
+        try:
+            fin = r.correr()
+        except Exception:
+            log.exception("Banderolas: se cortó por un error")
+            self.vigia.avisar("banderolas", "🚩 Se cortó el recolector de Banderolas por un error.", cooldown=0, grave=True)
+            fin = None
+        log.info("Banderolas: terminé (%s), %d juntadas en %d tramos; %d hoy, %d en total.", fin, r.juntadas, r.tramos, cuenta.dia, cuenta.total)
+        if run.stop.is_set():
+            return
+        if fin == recolector.LLENO:
+            self.vigia.avisar("inventario_lleno", "🎒 El inventario está lleno: freno el recolector de Banderolas.", cooldown=0, grave=True)
+        elif fin == recolector.META:
+            self.vigia.avisar("banderolas", f"🚩 Llegué a la meta: {cuenta.total} Banderolas. Freno el recolector.", cooldown=0, grave=True)
+        elif fin == recolector.OTRO_LADO:
+            self.vigia.avisar("banderolas", "🚩 El personaje apareció en otro lado del mapa: freno el recolector de Banderolas.", cooldown=0,
+                              grave=True)
+        self.stop()
 
     def _pesca_loop(self, run: Run) -> None:
         """Modo Pesca: core/pescador.py con la pantalla, el mouse y el teclado reales. Sin foco no toca nada."""
@@ -1480,10 +1923,12 @@ class Bot:
     def _reconectar_loop(self, run: Run, modo_id: str, canal: int) -> None:
         motivo, entro = "", None
         try:
-            for n, espera in enumerate(ESPERAS_RECONEXION, 1):
-                log.info("Reconexión: intento %d de %d en %d s.", n, len(ESPERAS_RECONEXION), espera)
+            esperas = ESPERAS_BANDEROLAS if modo_id == "banderolas" else ESPERAS_RECONEXION
+            for n, espera in enumerate(esperas, 1):
+                log.info("Reconexión: intento %d de %d en %d s.", n, len(esperas), espera)
                 if n == len(ESPERAS_RAPIDAS) + 1:
-                    self.vigia.avisar("reconexion", "🔌 Sigo sin poder entrar: pruebo cada 10 minutos, hasta 2 horas. Con 0 lo frenás.",
+                    self.vigia.avisar("reconexion", "🔌 Sigo sin poder entrar: pruebo cada 10 minutos, hasta "
+                                      f"{round(sum(esperas[len(ESPERAS_RAPIDAS):]) / 3600)} horas. Con 0 lo frenás.",
                                       cooldown=0, grave=True)
                 if run.stop.wait(espera):
                     return
@@ -1605,34 +2050,103 @@ class Bot:
                 if run.stop.is_set() or not game_focused():
                     return
                 self._escribio = time.time() + 1.0
-                self.tocar("space" if c == " " else c)
+                mayuscula = c.isupper() and self._send_keys      # `keyboard` aprieta la tecla sin Shift: «V» salía «v»
+                try:
+                    if mayuscula:
+                        key_down("shift")
+                        time.sleep(random.uniform(0.04, 0.08))
+                    if c.isascii() or not self._send_keys:
+                        self.tocar("space" if c == " " else c.lower())
+                    else:                                    # «á» no es una tecla: va como texto
+                        vigia_mod.marcar_envio()
+                        with self._lock:
+                            keyboard.write(c)
+                finally:
+                    if mayuscula:
+                        key_up("shift")
                 time.sleep(random.uniform(0.05, 0.11))
         finally:
             self._escribio = time.time() + 1.0
 
     tienda_publica = False
 
-    def tienda(self, publicar: bool = False, ventana: Optional[int] = None) -> str:
+    def tienda(self, publicar: bool = False, ventana: Optional[int] = None, cerrar: bool = False) -> str:
         """Arma la tienda en un hilo. Sin `publicar=True` se detiene antes del OK que la publica. `ventana`: la cuenta de la
-        tienda recién abierta desde el launcher."""
+        tienda recién abierta desde el launcher. `cerrar`: antes cierra la que está publicada (Mateo, 31/12)."""
         if self.active:
             raise Rechazo(f"está prendido «{self.active}»: frenalo primero")
         if self._cambiando_canal or not self.vigia:
             raise Rechazo("ahora no: está cambiando de canal")
+        previa = windows.ventana_fija() if windows.ventana_fija_viva() else None
         self._tomar_ventana(ventana)
+        if ventana and previa != ventana:                  # al terminar vuelve a la de antes: la autocaza no tiene que ir a la tienda
+            self._ventana_previa = (previa,)
         self.tienda_publica = publicar is True             # para pintar la fila que corresponde en el HUD
         run = self._run = Run(TIENDA, "tienda")
         self.vigia.cambiando_canal = True                  # arranca en «Elegir Servidor»: el vigía no tiene que tomarlo por desconexión
         log.info("Tienda: arranco (%s).", "PUBLICA al final" if publicar is True else "prueba, sin publicar")
-        threading.Thread(target=self._tienda_loop, args=(run, publicar is True), daemon=True).start()
+        threading.Thread(target=self._tienda_loop, args=(run, publicar is True, cerrar is True), daemon=True).start()
         return "arrancó la tienda " + ("y la PUBLICA al final" if publicar is True else "en prueba: no la publica")
 
-    def _tienda_loop(self, run: Run, publicar: bool) -> None:
+    RECARGA_CADA, RECARGA_OTRA_VEZ = 3600.0, 3.0       # una mirada por hora (Mateo, 31/12); vacía, dos más seguidas para confirmarlo
+
+    def recargar_tienda_loop(self, stop: threading.Event) -> None:
+        """Cuando la tienda publicada quedó vacía, la cierra, la vuelve a abrir y carga lo que haya (Mateo, 31/12). Solo mira, con una captura por
+        hora, y solo la toca sin ningún modo prendido. `"tienda": {"recargar": false}` en config.json lo apaga."""
+        while not stop.wait(self.RECARGA_CADA):
+            try:
+                self._recargar_si_vacia(stop)
+            except Rechazo as e:
+                log.info("Tienda: no la pude recargar ahora: %s.", e)
+            except Exception:
+                log.exception("Tienda: no pude mirar si quedó vacía")
+
+    def _recargar_si_vacia(self, stop: threading.Event) -> bool:
+        from auto_m2 import clientes
+        from core.tienda import cartel_propio, ver_publicada
+        if not (load_config().get("tienda") or {}).get("recargar", False):
+            return False
+
+        def vacia(h: int) -> bool:
+            f = clientes.foto(GAME_WINDOW, str(h))
+            casilleros = ver_publicada(f) if f is not None else None
+            if casilleros is not None:
+                self._tienda_tapada = False
+            elif f is not None and not self._tienda_tapada and cartel_propio(f):     # publicada pero con la ventana cerrada: no se ve qué queda
+                self._tienda_tapada = True
+                self.vigia.avisar("tienda_tapada", "🛒 La tienda está publicada pero con su ventana cerrada: no veo si se vació. "
+                                                   "Abrila con un clic en su cartel y la sigo mirando.", cooldown=0)
+            return casilleros is not None and not any(casilleros)
+        for h in clientes.ventanas_del_juego(GAME_WINDOW):
+            if not vacia(h) or stop.wait(self.RECARGA_OTRA_VEZ) or not vacia(h) or stop.wait(self.RECARGA_OTRA_VEZ) or not vacia(h):
+                continue
+            if self.active or self._cuenta_en_curso or self._usuario():
+                que = f"está prendido «{self.active}»" if self.active else "la PC está en uso"
+                self.vigia.avisar("tienda_vacia", f"🛒 La tienda quedó vacía. No la recargo porque {que}; vuelvo a mirar en una hora.", cooldown=0)
+                return False
+            log.info("Tienda: quedó vacía, la cierro y la vuelvo a cargar.")
+            self.tienda(publicar=True, ventana=h, cerrar=True)
+            return True
+        return False
+
+    def _soltar_la_tienda(self) -> None:
+        """Después de armar la tienda en otra ventana, el bot vuelve a la que manejaba. Si no tenía, a la única otra que haya; si no, a ninguna."""
+        previa, self._ventana_previa = self._ventana_previa, None
+        if not previa or not GAME_WINDOW:
+            return
+        h = previa[0]
+        if not h or not windows.existe(h):
+            from auto_m2 import clientes
+            otras = [v for v in clientes.ventanas_del_juego(GAME_WINDOW) if v != windows.ventana_fija()]
+            h = otras[0] if len(otras) == 1 else None
+        windows.fijar_ventana(h, GAME_WINDOW)
+
+    def _tienda_loop(self, run: Run, publicar: bool, cerrar: bool = False) -> None:
         from core.tienda import Frenado, Problema
         texto, grave = "", True
         try:
             with self._mouse_lock:
-                texto, grave = self._armar_tienda(run, publicar), False
+                texto, grave = self._armar_tienda(run, publicar, cerrar) if cerrar else self._armar_tienda(run, publicar), False
         except Frenado:
             texto = "la frenaron o el juego perdió el foco; quedó como estaba, sin publicar"
         except Problema as e:
@@ -1650,14 +2164,14 @@ class Bot:
             run.stop.set()
             if self._run is run:
                 self._run = None
+            self._soltar_la_tienda()
             self._ultima_tienda = texto
             self.vigia.avisar("tienda", f"🛒 Tienda: {texto}.", cooldown=0, grave=grave)
 
-    def _armar_tienda(self, run: Run, publicar: bool) -> str:
+    def _armar_tienda(self, run: Run, publicar: bool, cerrar: bool = False) -> str:
         from auto_m2 import mouse
         from core.tienda import Problema, Tendero, precios_de_baules
         baules = precios_de_baules(load_config().get("tienda"))      # antes de tocar nada: un precio mal escrito frena acá
-        leer_texto = self._lector_de_texto() if baules else None
         rev = self.vigia.reviver()
         if not rev.traer_juego():
             raise Problema("no pude traer el juego al frente")
@@ -1673,29 +2187,17 @@ class Bot:
             if not self._clic_menu(x, y):
                 raise Problema("no pude hacer clic: el juego perdió el foco")
 
-        self._llegar_a_la_tienda(run, foto, clic)
+        if not cerrar:                                     # con la tienda abierta ya está en su lugar
+            self._llegar_a_la_tienda(run, foto, clic)
         self.vigia.cambiando_canal = False
         t = Tendero(foto, clic, lambda x, y: mouse.clic_derecho(*en_pantalla((x, y))),
                     lambda a, b: mouse.arrastrar(en_pantalla(a), en_pantalla(b)), lambda x, y: mouse.mover(*en_pantalla((x, y))),
                     self.tocar, lambda s: self._escribir(s, run), lambda s: log.info("%s", s), run.stop.wait,
                     frenado=lambda: run.stop.is_set() or not game_focused(), publicar=publicar,
-                    baules=baules, leer_texto=leer_texto)
+                    baules=baules, solo=("lagrima",) if cerrar else ())      # el nombre de ahora dice Lágrimas (Mateo, 31/12)
+        if cerrar:
+            return t.renovar(lambda f: self.vigia.guardar_captura(f, "tienda_cerrar"))
         return t.armar()
-
-    @staticmethod
-    def _lector_de_texto() -> Optional[Callable]:
-        """Imagen → [(texto, x, y)], o None si no está RapidOCR."""
-        try:
-            from auto_m2.vigia_chat import motor_ocr
-            ocr = motor_ocr()
-        except Exception:
-            log.exception("No pude cargar el lector de texto")
-            return None
-
-        def leer(imagen) -> list:
-            r = ocr(imagen)
-            return [(t, float(b[:, 0].mean()), float(b[:, 1].mean())) for t, b in zip(r.txts or (), r.boxes if r.boxes is not None else ())]
-        return leer if ocr else None
 
     def _llegar_a_la_tienda(self, run: Run, foto, clic) -> None:
         """Deja a hutchyStore en el mundo, en el canal 1, desde la selección de canales, la de personajes o el mundo."""
@@ -1751,7 +2253,9 @@ class Bot:
             for action in run.mode.on_start:
                 if run.stop.is_set():
                     return
-                if action[0] == "autocaza":  # fuera de _do: usa el mouse y toca teclas por su cuenta
+                if action[0] == "preparar":
+                    self._preparar(run, tuple(action[1]))
+                elif action[0] == "autocaza":  # fuera de _do: usa el mouse y toca teclas por su cuenta
                     self._autocaza(run, str(action[1]))
                 else:
                     self._do(run, action)
@@ -1859,15 +2363,18 @@ class Bot:
             threads = [lambda: self._puzzle_loop(run), lambda: self._hp_loop(run), lambda: self._veneno_loop(run)]
         elif run.mode.mineria:
             threads = [lambda: self._segunda_loop(run) if soy_la_segunda() else self._mineria_loop(run), lambda: self._hp_loop(run), lambda: self._veneno_loop(run)]
+        elif run.mode.banderolas:
+            threads = [lambda: self._recolector_loop(run), lambda: self._hp_loop(run), lambda: self._veneno_loop(run)]
         else:
             threads = [lambda: self._attack_loop(run), lambda: self._start_actions(run),
                        lambda: self._hp_loop(run), lambda: self._veneno_loop(run)]
             threads += [lambda i=i, a=a: self._timer_loop(run, i, a) for i, a in run.mode.timers]
             if mode_id == "exp":
                 threads += [lambda: self._area_loop(run), lambda: self._invocar_loop(run),
-                            lambda: self._baules_loop(run)]
+                            lambda: self._baules_loop(run), lambda: self._munecos_loop(run), lambda: self._pocion_larga_loop(run),
+                            lambda: self._efectos_loop(run), lambda: self._sin_rojas_loop(run)]
         self._item_hp_vivo = False
-        if not run.mode.pesca and not run.mode.puzzle and not run.mode.mineria and self._preparar_item_hp(run):
+        if not (run.mode.pesca or run.mode.puzzle or run.mode.mineria or run.mode.banderolas) and self._preparar_item_hp(run):
             threads.append(lambda: self._item_hp_loop(run))
         for target in threads:
             threading.Thread(target=target, daemon=True).start()
@@ -1916,6 +2423,49 @@ class Bot:
             if not ok:
                 raise Rechazo("ahora no: el juego no está adelante o la otra cuenta está usando el mouse")
             return self._con_inventario_ya(hacer, parado, pausa)
+
+    EQUIPO_POSADO = 0.4
+
+    def ver_equipo(self, carpeta: str) -> str:
+        """Lo que lleva puesto, pieza por pieza (Mateo, 31/12): abre el equipamiento, se posa en cada casilla sin hacer clic y guarda una captura
+        con su cartel. Deja las ventanas como estaban. Sirve con la autocaza prendida: las pociones van por otro lado."""
+        import cv2
+        from auto_m2.mouse import mover
+        from core import ventanas
+        if self._cambiando_canal:
+            raise Rechazo("ahora no: está cambiando de canal")
+        with self.turno_prestado() as ok:
+            if not ok or not self.vigia.reviver().traer_juego():
+                raise Rechazo("ahora no: el juego no está adelante o la otra cuenta está usando el mouse")
+            foto = self.vigia.capture.capture
+            with self._mouse_lock:
+                estaba = ventanas.abierta(foto(), "inventario")
+                try:
+                    for _ in range(4):                     # la I abre y cierra las dos: con solo el inventario a la vista, primero lo cierra
+                        if ventanas.abierta(foto(), "equipamiento"):
+                            break
+                        self.tocar("i")
+                        time.sleep(0.7)
+                    t = ventanas.titulo(foto(), "equipamiento")
+                    if t is None:
+                        raise RuntimeError("no se abrió la ventana de equipamiento (probá de nuevo)")
+                    os.makedirs(carpeta, exist_ok=True)
+                    for n, (dx, dy) in enumerate(ventanas.EQUIPO):
+                        d = self.vigia.reviver().a_pantalla(t[0] + dx, t[1] + dy)
+                        if not d or not game_focused():
+                            raise RuntimeError("el juego perdió el foco: no terminé de mirar el equipo")
+                        mover(*d)
+                        time.sleep(self.EQUIPO_POSADO)
+                        cv2.imwrite(os.path.join(carpeta, f"pieza_{n:02d}.png"), foto())
+                finally:
+                    if game_focused():
+                        c = ventanas.cruz(foto(), "equipamiento")
+                        if c:
+                            self._clic_menu(*c)
+                            time.sleep(0.5)
+                        if ventanas.abierta(foto(), "inventario") != estaba:
+                            self.tocar("i")
+        return carpeta
 
     def _con_inventario_ya(self, hacer: Callable, parado: Callable[[], bool], pausa: float):
         """Abre el inventario, cierra la ventana de equipamiento de arriba (con el mouse encima de un ítem su cartel tapaba todo, Mateo
@@ -2116,6 +2666,9 @@ class Bot:
                 return ruta
             return self.con_inventario(guardar)
 
+        def ver_equipo(_a):
+            return self.ver_equipo(os.path.join(BASE_DIR, "control", "equipo"))
+
         def jugar(_a):
             """Si el juego quedó en «Seleccionar personaje» o en «Elegir Servidor» (un cambio de canal cortado a la mitad), vuelve al
             mundo: aprieta «Jugar», o elige el último canal en que estuvo (si está lleno, el siguiente) y entra. En cualquier otra
@@ -2164,7 +2717,15 @@ class Bot:
             return "cerrando"
 
         def tienda(a):
-            """`prueba` (o nada) carga todo y no publica; para publicar hay que pedir `publicar`, con todas las letras."""
+            """`prueba` (o nada) carga todo y no publica; para publicar hay que pedir `publicar`, con todas las letras. `renovar <id>`: en esa
+            ventana del juego, cierra la tienda publicada, arma otra y la publica."""
+            m = re.fullmatch(r"renovar (\d+)", str(a))
+            if m:
+                from auto_m2 import clientes
+                h = int(m.group(1))
+                if h not in clientes.ventanas_del_juego(GAME_WINDOW):
+                    raise Rechazo(f"no encuentro la ventana {h} del juego")
+                return self.tienda(publicar=True, ventana=h, cerrar=True)
             if a not in (None, "prueba", "publicar"):
                 raise ValueError(f"tienda: «prueba» o «publicar», no {a!r}")
             if self._cuenta_en_curso:
@@ -2175,7 +2736,7 @@ class Bot:
             return self.pedir_cuenta(str(a or ""))
 
         return {"salir": salir, "tienda": tienda, "estado": estado, "prender": prender, "apagar": apagar, "panico": panico, "captura": captura,
-                "inventario": inventario, "ver_inventario": ver_inventario,
+                "inventario": inventario, "ver_inventario": ver_inventario, "ver_equipo": ver_equipo,
                 "jugar": jugar, "abrir_cuenta": abrir_cuenta}
 
     # -- cuentas del launcher (Mateo, 23/12: «abrí tal cuenta» desde el celular) ----------------------------------------------
@@ -2402,9 +2963,9 @@ FONDO, PLANO, ALTO, LINEA, TINTA, SUAVE = "#180a0c", "#291417", "#382023", "#332
 JADE, ORO, CORAL = "#74dfb2", "#f2cb7d", "#ff937e"
 FILA_DE = {"run": "#12382c", "pausa": "#40301a", "alerta": "#48201c"}
 ANCHO_HUD = 330
-GRUPOS_HUD = (("Farmear", ("minar", "exp", "pesca")), ("Eventos", ("puzzle",)), ("Tienda", ()), ("Más", ()))
+GRUPOS_HUD = (("Farmear", ("minar", "exp", "pesca")), ("Eventos", ("banderolas", "puzzle")), ("Tienda", ()), ("Más", ()))
 RESUMEN = {"exp": "Pega, junta y usa pociones", "minar": "Busca Lágrima de Cielo", "pesca": "Pesca y limpia el inventario",
-           "puzzle": "Arma los baúles solo"}
+           "puzzle": "Arma los baúles solo", "banderolas": "Junta las del piso"}
 
 
 def _fuente_hud() -> str:
@@ -2759,6 +3320,8 @@ def main() -> None:
         control = Control(bot.manejadores_de_control())
         control.iniciar()
         log.warning("CONTROL POR ARCHIVO ACTIVO: el bot acepta órdenes de control/orden.json (apagalo con control.activo=false).")
+    if vigia and not soy_la_segunda():
+        threading.Thread(target=bot.recargar_tienda_loop, args=(threading.Event(),), daemon=True, name="recarga-tienda").start()
     chat_vigia = None if soy_la_segunda() else iniciar_vigia_chat(bot, vigia, cfg.get("chat_ocr") if isinstance(cfg.get("chat_ocr"), dict) else {})
     sample_requested = threading.Event()
     keyboard.add_hotkey(SAMPLE_HOTKEY, sample_requested.set)

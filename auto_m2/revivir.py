@@ -9,8 +9,9 @@ revivía y lo volvían a matar). Recién ahí se mandan las teclas de
 `revivir.despues` (por ejemplo la «k» del auto caza) y, si `reanudar` está en true,
 se vuelve a prender el modo que estaba andando.
 
-Tope de seguridad: más de `max_muertes_hora` muertes en una hora y deja de revivir
-(morir y revivir en bucle gasta pociones y llama la atención).
+La autocaza no tiene tope de muertes por hora (Mateo, 31/12: a la cuarta quedó parada toda la mañana). Deja de revivir solo si no
+quedan pociones rojas o si una persona lo mata sin parar: `muertes_seguidas` en `en_minutos` (10 en 10), y la mayoría no fueron de
+mobs (core/enemigos.py, `quien_mato`). Los demás modos siguen con `max_muertes_hora`.
 
 config.json:
     "revivir": {"activo": true, "max_muertes_hora": 3, "despues": ["k"], "reanudar": true}
@@ -40,6 +41,7 @@ PLANTILLA = "muerte_iberia.png"
 UMBRAL = 0.85
 DY_AQUI = -30            # «Aquí» está 30 px arriba de «Ciudad»
 TOPE_REINTENTOS_S = 60   # el juego pide esperar unos segundos antes de dejar revivir
+TOPE_REINTENTOS_CAZA_S = 160   # la autocaza insiste casi hasta los 3 min, cuando el juego lo revive solo lejos de ahí (31/12)
 
 # Ventana «Autocaza» (tecla K): su título se busca a píxeles reales y el botón «Empezar» está a
 # un offset fijo del título (medido en el video del 05/12: título en (340,64), Empezar en (399,525)).
@@ -61,14 +63,18 @@ ESPERA_VENTANA_S = 3.5        # recién entrado al juego la ventana tarda; con o
 VIDA_LLENA = 0.97
 LECTURAS_LLENA = 2            # seguidas
 AVISO_CURA_S = 60.0           # si tarda más que esto, avisa una vez y sigue curándose
+VACIAS = 8                    # miradas seguidas (~3 s) con la casilla de la poción vacía
 TOPE_CURA_S = 300.0           # y con esto deja de tirar pociones y no arranca (¿se terminaron?)
 
 # Correrse antes de volver a prender la autocaza (Mateo, 28/12): revive donde lo mataron, con los mismos enemigos encima.
 TRANQUILO = (1, 2)            # con tantos encima y a la vista como mucho, se queda donde está
 CORRIDAS = 2                  # si donde llegó también está lleno, prueba una vez más
 
-DEFECTO: Dict[str, Any] = {"correrse": True, "activo": True, "max_muertes_hora": 3, "despues": [], "reanudar": False,
+DEFECTO: Dict[str, Any] = {"correrse": True, "activo": True, "max_muertes_hora": 3, "muertes_seguidas": 10, "en_minutos": 10, "despues": [], "reanudar": False,
                            "autocaza": False, "tecla_autocaza": "k"}
+
+
+SIN_ROJAS = "🧪 Se terminaron las pociones rojas: no sigo. Cargá más y volvé a prender la autocaza."
 
 
 def clic_real(x: int, y: int, rng=random, dormir: Callable[[float], None] = time.sleep) -> None:
@@ -85,10 +91,14 @@ def clic_real(x: int, y: int, rng=random, dormir: Callable[[float], None] = time
     u.mouse_event(0x0004, 0, 0, 0, 0)  # y arriba
 
 
+SIN_TOPE = ("exp", "banderolas")     # reviven siempre, salvo que una persona los mate sin parar; los demás, hasta `max_muertes_hora`
+
+
 class Reviver:
     def __init__(self, cfg: Dict[str, Any], vigia, bot) -> None:
         self.cfg, self.vigia, self.bot = cfg, vigia, bot
         self.muertes: List[float] = []
+        self.culpas: List[Tuple[float, str]] = []          # cuándo murió en la autocaza y quién lo mató
         self._ocupado = threading.Lock()
         self.rng = random
         self.reloj: Callable[[], float] = time.time
@@ -121,6 +131,9 @@ class Reviver:
         if windows.foreground_hwnd() != hwnd:             # esa ventana: con dos clientes, el otro también se llama METIN2
             ctypes.windll.user32.SetForegroundWindow(hwnd)
             self.dormir(0.4)
+            if windows.foreground_hwnd() != hwnd:        # Windows no lo dejó (31/12, 12:50, con la tienda en el otro monitor)
+                windows.bring_to_front(hwnd)
+                self.dormir(0.4)
         return windows.foreground_hwnd() == hwnd
 
     def puede_tocar(self) -> bool:
@@ -281,9 +294,15 @@ class Reviver:
     def _frenado(self) -> bool:
         return bool(getattr(self.bot, "frenado_hace_poco", lambda: False)())
 
+    def sin_pociones(self, frame) -> bool:
+        """La casilla de la poción de vida está vacía. El juego pasa solo a la pila siguiente, así que vacía es que no quedan."""
+        from core.pesca import acceso_vacio
+        tecla = str((self.cfg.get("pocion_vida") or {}).get("tecla") or "").lower()
+        return bool(tecla) and not getattr(self.bot, "_item_hp_vivo", False) and acceso_vacio(frame, tecla) is True
+
     def curarse(self) -> str:
         """Toma la poción de vida hasta que la vida de verdad esté al máximo; mientras, no arranca nada. Devuelve «llena», «murio» (otra
-        vez el menú), «frenado» (a mano, o prendiste un modo), «no_llego» o «sin_barra» (falta `hp_bar` o `pocion_vida` en config.json)."""
+        vez el menú), «frenado» (a mano, o prendiste un modo), «sin_pociones», «no_llego» o «sin_barra» (falta `hp_bar` o `pocion_vida` en config.json)."""
         pocion, barra = self.cfg.get("pocion_vida") or {}, self.cfg.get("hp_bar")
         if not (barra and pocion.get("tecla")):
             log.info("Revivido: sin `hp_bar` o `pocion_vida` en config.json no puedo curarme antes de seguir.")
@@ -291,6 +310,7 @@ class Reviver:
         tecla, espera = str(pocion["tecla"]).lower(), float(pocion.get("espera", 1.5))
         log.info("Revivido: me curo (%s) hasta tener la vida al máximo antes de seguir.", tecla.upper())
         antes, ultima, pociones, llenas, curando, avisado = self.reloj(), float("-inf"), 0, 0, 0.0, False
+        vacias = 0
         while True:
             if self._frenado() or getattr(self.bot, "active", None):
                 log.info("Revivido: lo frenaron o prendieron un modo mientras me curaba; no sigo.")
@@ -308,6 +328,9 @@ class Reviver:
                 if llenas >= LECTURAS_LLENA:
                     log.info("Revivido: vida al máximo (%d pociones, %.0f s).", pociones, curando)
                     return "llena"
+                vacias = vacias + 1 if self.sin_pociones(frame) else 0
+                if vacias >= VACIAS:
+                    return "sin_pociones"
                 if curando >= TOPE_CURA_S:
                     return "no_llego"
                 if curando >= AVISO_CURA_S and not avisado:
@@ -392,12 +415,15 @@ class Reviver:
 
         def volver() -> bool:
             with turno():
-                return self._volver_a_empezar()
+                return self._volver_a_empezar(modo_id)
         while volver():
             r = self.curarse()
             if r == "llena" and modo_id == "exp" and self.config()["correrse"]:
                 r = self.acomodarse()
-            if r in ("llena", "sin_barra"):
+            if r == "sin_pociones" and modo_id != "banderolas":      # junta sin pelear: sigue aunque no tenga pociones
+                self._avisar(SIN_ROJAS)
+                return False
+            if r in ("llena", "sin_barra", "sin_pociones") or (r == "no_llego" and modo_id in SIN_TOPE):   # con pociones, la autocaza sigue igual
                 self._seguir(modo_id)
                 return True
             if r != "murio":
@@ -407,12 +433,37 @@ class Reviver:
                 return False
         return False
 
-    def _volver_a_empezar(self) -> bool:
-        """El clic en «Volver a Empezar Aquí», con el tope de muertes por hora. True si revivió."""
-        c = self.config()
+    def _lo_matan_sin_parar(self, frame) -> bool:
+        """Anota quién lo mató. True si es una persona que lo mata una y otra vez: ahí no conviene seguir reviviendo."""
+        from core.enemigos import quien_mato
+        c, ahora, quien = self.config(), self.reloj(), quien_mato(frame)
+        minutos, tope = float(c["en_minutos"]), int(c["muertes_seguidas"])
+        self.culpas = [x for x in self.culpas if ahora - x[0] < minutos * 60] + [(ahora, quien)]
+        n, de_mobs = len(self.culpas), sum(q == "mob" for _, q in self.culpas)
+        log.info("Lo mató: %s (muertes en los últimos %.0f min: %d).", quien, minutos, n)
+        if n < tope:
+            return False
+        if de_mobs * 2 > n:
+            log.warning("Murió %d veces en %.0f min, pero fueron mobs: sigo.", n, minutos)
+            return False
+        personas = sum(q == "persona" for _, q in self.culpas)
+        self._avisar(f"☠️ Te mataron {n} veces en {minutos:.0f} min: no revivo más. " + (
+            f"Había otra persona al lado en {personas} de esas muertes." if personas else "No vi mobs encima, así que puede ser una persona."))
+        return True
+
+    def _volver_a_empezar(self, modo_id: Optional[str] = None) -> bool:
+        """El clic en «Volver a Empezar Aquí», con los topes de muertes. True si revivió."""
+        c, caza = self.config(), modo_id in SIN_TOPE
         ahora = self.reloj()
         self.muertes = [t for t in self.muertes if ahora - t < 3600] + [ahora]
-        if len(self.muertes) > int(c["max_muertes_hora"]):
+        if caza:
+            frame = self.capturar()
+            if self._lo_matan_sin_parar(frame):
+                return False
+            if modo_id == "exp" and self.sin_pociones(frame):
+                self._avisar(SIN_ROJAS)
+                return False
+        elif len(self.muertes) > int(c["max_muertes_hora"]):
             self._avisar(f"☠️ Ya moriste {len(self.muertes)} veces en la última hora: no revivo más, "
                          "revisá qué está pasando.")
             return False
@@ -423,11 +474,15 @@ class Reviver:
             self._avisar("☠️ Moriste, pero el bot estaba frenado a mano: no revivo, decidí vos dónde.")
             return False
         self.dormir(humano.espera(2.0, 4.5, self.rng))  # tardás un momento en reaccionar
-        if not self.traer_juego():
+        tope = TOPE_REINTENTOS_CAZA_S if caza else TOPE_REINTENTOS_S
+        hasta = self.reloj() + tope
+        while not (adelante := self.traer_juego()) and caza and self.reloj() < hasta and not self._frenado():
+            self.dormir(3.0)
+        if not adelante:
             self._avisar("☠️ Moriste y no pude poner el juego adelante para revivir.")
             return False
 
-        hecho, clics, fin = False, 0, self.reloj() + TOPE_REINTENTOS_S
+        hecho, clics, fin = False, 0, self.reloj() + tope
         while self.reloj() < fin:
             frame = self.capturar()
             ok, _score, (x, y) = match_template(frame, self.plantilla, UMBRAL)

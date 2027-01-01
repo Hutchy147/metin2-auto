@@ -38,6 +38,7 @@ control/*.png
 control/cam/
 control/orden.json
 control/invocacion.json
+control/pocion_larga.json
 control/zonas_caza.json*
 control/respuesta.json
 datasets/
@@ -74,3 +75,4 @@ runs/
 yolov8n.pt
 dual.log
 control/dual_entrada.txt
+control/**/banderolas.json*

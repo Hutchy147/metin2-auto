@@ -65,7 +65,7 @@ def test_cada_modo_tiene_su_tecla_y_no_se_pisan():
     assert auto.STOP_HOTKEY not in teclas
     assert auto.SAMPLE_HOTKEY not in teclas + [auto.STOP_HOTKEY]
     assert all(m.desc for m in auto.MODES.values()), "el HUD muestra la descripción de cada modo"
-    assert auto.HOTKEYS == {"6": "puzzle", "7": "minar", "8": "exp", "9": "pesca"}
+    assert auto.HOTKEYS == {"5": "banderolas", "6": "puzzle", "7": "minar", "8": "exp", "9": "pesca"}
 
 
 def test_a_pie_enciende_el_autocaza_al_arrancar_y_despues_sigue_con_las_teclas(monkeypatch):
@@ -96,6 +96,7 @@ def test_a_pie_enciende_el_autocaza_al_arrancar_y_despues_sigue_con_las_teclas(m
             return False
 
     monkeypatch.setattr(auto, "GAME_WINDOW", "")
+    monkeypatch.setattr(auto.Bot, "PREPARAR_PULSO", 0.01)
     b = auto.Bot(send_keys=False, vigia=Vig())
     teclas = []
     monkeypatch.setattr(b, "_do", lambda run, action: teclas.append(action))
@@ -103,7 +104,7 @@ def test_a_pie_enciende_el_autocaza_al_arrancar_y_despues_sigue_con_las_teclas(m
     time.sleep(0.5)
     b.stop()
     assert llamadas[0] == ("autocaza", "k") and ("aviso", "autocaza", False) in llamadas
-    assert ("tecla", "1") in teclas      # el resto de on_start sigue después
+    assert ("tecla", "1") in teclas
 
 
 def test_envenenado_toma_la_pocion_con_mas_vida(monkeypatch):
@@ -156,7 +157,8 @@ def test_frenar_a_mano_detiene_tambien_el_autocaza_del_juego(monkeypatch):
 def test_tiempos_de_la_autocaza_que_dio_mateo():
     m = auto.MODES["exp"]
     cada = {a[1]: s for s, a in m.timers}
-    assert (cada["1"], cada["2"], cada["3"], cada["4"]) == (63, 113, 15, 12)      # 28/12
+    assert (cada["1"], cada["2"], cada["3"]) == (63, 113, 15)      # 28/12
+    assert "4" not in cada and ("tecla", "4") not in m.on_start        # es una poción cada 30 min: tests/test_pocion_larga.py
     assert "f2" not in cada and ("tecla", "f2") not in m.on_start      # espera a estar rodeado: tests/test_invocacion.py
 
 

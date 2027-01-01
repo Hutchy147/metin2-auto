@@ -28,10 +28,11 @@ ANCHOR_FILE = "nivel_exp.png"
 ORB_CENTERS = [(17, 18), (48, 18), (79, 18), (110, 18)]
 ORB_RADIUS = 12
 # Interior que se llena (sin el aro), un poco más abajo que el centro del aro.
-FILL_CENTER_DY, FILL_RADIUS = 1.5, 10
+# Son 18 líneas a 800×600 (370 capturas, 31/12). Antes se medían 15 y las tres primeras de cada esfera no se veían.
+FILL_CENTER_DY, FILL_RADIUS = 2.625, 10.9
 
 ANCHOR_THRESHOLD = 0.76   # con la barra en pantalla da ~0.83; sin ella, hasta ~0.66
-FULL_ROWS = 0.94          # una esfera llena da 0.94 de filas doradas (el borde de abajo no cuenta)
+FULL_ROWS = 1.0           # una esfera llena da todas las filas doradas, contando el brillo casi blanco de abajo
 RETRY_SECONDS = 10        # si no la encontró (pantalla de carga, menú), reintenta
 
 
@@ -139,10 +140,13 @@ def orb_levels(frame: np.ndarray, corner: Tuple[int, int], scale: float) -> List
         rows = gold_rows = 0
         for yy in range(int(np.ceil(Y - r)), int(Y + r) + 1):
             half = (r * r - (yy - Y) ** 2) ** 0.5
-            if half < 1 or not 0 <= yy < frame.shape[0]:
+            if not 0 <= yy < frame.shape[0]:
                 continue
+            half = max(half, 3.5 * scale)                  # arriba y abajo de todo el círculo queda de 2 px y no alcanza para decidir
             px = hsv[yy, max(0, int(X - half)):int(X + half) + 1]
-            gold = (px[:, 0] >= 12) & (px[:, 0] <= 38) & (px[:, 1] > 100) & (px[:, 2] > 100)
+            # las primeras filas son un brillo casi blanco: sin ellas, una esfera recién empezada se leía vacía (31/12)
+            color = ((px[:, 1] > 100) & (px[:, 2] > 100)) | ((px[:, 1] > 35) & (px[:, 2] > 200))
+            gold = (px[:, 0] >= 12) & (px[:, 0] <= 38) & color
             rows += 1
             gold_rows += gold.mean() > 0.25
         levels.append(min(1.0, gold_rows / rows / FULL_ROWS) if rows else 0.0)

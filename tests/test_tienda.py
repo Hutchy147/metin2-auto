@@ -1,4 +1,5 @@
 """La tienda (core/tienda.py) contra un juego simulado con las ventanas reales de la demostración del 18/12."""
+import threading
 import time
 from pathlib import Path
 
@@ -17,6 +18,21 @@ F = Path(__file__).parent / "fixtures" / "tienda"
 IM = {p.stem: cv2.imread(str(p)) for p in F.glob("*.png")}
 INV, TIENDA, PRECIO, NOMBRE = (645, 196), (335, 122), (325, 236), (300, 266)
 OK_FINAL = T._mas(TIENDA, T.TIENDA_OK)
+VIEJO = {n: IM[n].copy() for n in ("vacia", "publicada")}      # con el nombre de la demostración, «refinados que sirven»
+
+
+def escribir_nombre(f, x, y, letras=None):
+    """Pone las letras del nombre de ahora en `f`, donde el juego las pondría."""
+    letras = T.plantilla("nombre_tienda")[:, :, 0] if letras is None else letras
+    f[y:y + letras.shape[0], x:x + letras.shape[1]][letras > 0] = 215
+
+
+for _n in ("vacia", "llena"):
+    IM[_n][149:163, 323:469] = 0
+    escribir_nombre(IM[_n], 322, 149)
+_z = IM["publicada"][260:340, 320:480]
+_z[_z.min(axis=2) > 120] = 60                                  # borra el cartel viejo
+escribir_nombre(IM["publicada"], 330, 290)
 
 
 def cerca(a, b, dx=16, dy=9):
@@ -39,6 +55,9 @@ class Juego:
         self.paginas = paginas or [base, [None] * 45, [None] * 45, [None] * 45]
         self.paquete = True
         self.slots, self.clics, self.destino = [None] * 40, [], None
+        self.ventana = self.sin_acentos = self.pregunta = False       # la de la tienda publicada; si el juego no toma la «á»; «¿Deseas cerrar…?»
+        self.pregunta_sale, self.si_perdidos = True, 0
+        self.arrastres, self.no_agarra = 0, ()                       # los arrastres que no agarran el ítem
         self.ok_perdidos, self.cartel = 0, True          # clics en el OK final que no toman; si al publicar sale el cartel
 
     def cuadro(self):
@@ -55,15 +74,29 @@ class Juego:
         if self.tienda:
             z = np.s_[110:488, 308:492]
             f[z] = IM["vacia"][z]
+            if self.texto == T.NOMBRE_SIN:
+                f[149:163, 323:469] = 0
+                escribir_nombre(f, 322, 149, T.plantilla("nombre_tienda_sin")[:, :, 0])
             for i, s in enumerate(self.slots):
                 if s:
                     self.poner(f, T.centro(TIENDA, T.TIENDA_SLOT, i % 5, i // 5), s[0])
         if self.nombre:
             z = np.s_[258:342, 250:550]
             f[z] = IM["nombre"][z]
+            f[290:306, 299:502] = 0
+            for n, dibujo in T.NOMBRES.items():
+                if self.texto == n:
+                    escribir_nombre(f, 299, 290, T.plantilla(dibujo)[:, :, 0])
         if self.publicada and self.cartel:
             z = np.s_[260:340, 320:480]
             f[z] = IM["publicada"][z]
+        if self.ventana:
+            b = T.plantilla("cerrar_tienda")
+            f[333:333 + b.shape[0], 452:452 + b.shape[1]] = b
+        if self.pregunta:                                    # tapa el botón
+            f[254:346, 264:536] = 20
+            q = T.plantilla("cerrar_pregunta")
+            f[277:277 + q.shape[0], 324:324 + q.shape[1]] = q
         if self.precio:
             z = np.s_[225:375, 300:500]
             f[z] = IM["precio"][z]
@@ -81,18 +114,29 @@ class Juego:
     def clic(self, x, y):
         p = (x, y)
         self.clics.append(p)
-        if self.precio:
+        if self.ventana:
+            if self.pregunta and cerca(p, (360, 314), 26) and abs(p[0] - 360) > 8:       # sobre la palabra «Sí» no toma el clic
+                self.si_perdidos -= 1
+                if self.si_perdidos < 0:
+                    self.ventana = self.publicada = self.pregunta = False
+            elif not self.pregunta and cerca(p, (492, 341)):
+                self.pregunta = self.pregunta_sale
+        elif self.publicada and cerca(p, (400, 297), 90, 12):      # el cartel de la propia tienda abre su ventana
+            self.ventana = True
+        elif self.precio:
             if cerca(p, T._mas(PRECIO, T.PRECIO_OK)):
                 self.slots[self.destino] = (self.agarrado, int(self.campo))
                 self.precio, self.campo, self.agarrado = False, "", None
         elif self.nombre:
-            if cerca(p, T._mas(NOMBRE, T.NOMBRE_OK)) and self.texto == T.NOMBRE:
+            if cerca(p, T._mas(NOMBRE, T.NOMBRE_OK)) and self.texto in T.NOMBRES:
                 self.nombre, self.tienda = False, True
         elif self.tienda and cerca(p, OK_FINAL, 30, 10):
             if self.ok_perdidos:
                 self.ok_perdidos -= 1
             else:
                 self.tienda, self.publicada = False, True
+        elif self.tienda and cerca(p, (OK_FINAL[0] + 83, OK_FINAL[1]), 28, 9) and not cerca(p, (OK_FINAL[0] + 83, OK_FINAL[1]), 14, 9):
+            self.tienda, self.slots, self.texto = False, [None] * 40, ""
         elif self.agarrado and self.tienda and casillero(p, TIENDA, T.TIENDA_SLOT, 8) is not None:
             self.soltar(p)
         elif self.inv and abs(y - INV[1] - 35) < 9 and x > INV[0] - 10:
@@ -107,6 +151,9 @@ class Juego:
         self.precio, self.campo = True, ""
 
     def arrastrar(self, a, b):
+        self.arrastres += 1
+        if self.arrastres in self.no_agarra:
+            return
         self.agarrado = self.en(a)
         if not self.pegado:
             self.soltar(b)
@@ -117,7 +164,7 @@ class Juego:
 
     def escribir(self, s):
         if self.nombre:
-            self.texto += s
+            self.texto += s.replace("á", "") if self.sin_acentos else s
         elif self.precio:
             n = sum(x is not None for x in self.slots)
             self.campo += self.come[1] if self.come and self.come[0] == n else s
@@ -125,6 +172,8 @@ class Juego:
     def tecla(self, k):
         if k == "i":
             self.inv = not self.inv
+        if k == "backspace":
+            self.texto = self.texto[:-1]
 
     def dormir(self, s):
         self.t += s
@@ -150,6 +199,97 @@ def test_reconoce_las_ventanas_y_lo_que_hay_en_ellas():
     assert T.ver_tienda(IM["vacia"], TIENDA) == [None] * 40 and T.nombre_bien(IM["vacia"], TIENDA)
 
 
+def test_cierra_la_publicada_y_arma_la_nueva():
+    """Mateo, 31/12: cerrar la tienda, volver a abrirla con otro nombre y cargar todo."""
+    j, fotos = Juego(), []
+    j.publicada = j.ventana = j.inv = True
+    t = j.tendero(publicar=True)
+    t.cerrar(fotos.append)
+    assert not j.publicada and not j.pregunta and len(fotos) == 2 and T.boton_cerrar(fotos[0]) and not T.boton_cerrar(fotos[1])
+    assert "«Refinados de Lágrimas de Cielo» publicada" in t.armar() and j.publicada and j.texto == T.NOMBRE
+
+
+def test_si_cerrar_no_la_cierra_frena_sin_tocar_mas():
+    j = Juego()
+    j.publicada = j.ventana = True
+    j.pregunta_sale = False
+    with pytest.raises(T.Problema, match="no salió la pregunta"):
+        j.tendero().cerrar()
+    assert len(j.clics) == 1
+    j = Juego()
+    j.publicada = j.ventana = j.pregunta = True              # la pregunta había quedado abierta, y el primer «Sí» se pierde
+    j.si_perdidos = 1
+    j.tendero().cerrar()
+    assert not j.publicada and j.clics == [(342, 314)] * 2
+    j = Juego()
+    with pytest.raises(T.Problema, match="no veo el botón"):
+        j.tendero().cerrar()
+    assert not j.clics
+
+
+def test_un_arrastre_que_no_agarra_se_repite():
+    """31/12, 13:07: el 24 de 38 no agarró la Lágrima y quedó todo a medio cargar."""
+    j = Juego()
+    j.no_agarra = (2, 3)
+    j.tendero(publicar=True).armar()
+    assert [s for s in j.slots if s] == ESPERADO and j.publicada
+    j = Juego()
+    j.no_agarra = range(2, 99)
+    with pytest.raises(T.Problema, match="4 ítems seguidos"):
+        j.tendero(publicar=True).armar()
+    assert j.arrastres == 13 and not j.publicada
+
+
+def test_si_no_lo_agarra_sigue_con_los_demas_y_lo_prueba_al_final():
+    j = Juego()
+    j.no_agarra = (2, 3, 4)                                  # el segundo ítem, las tres veces
+    r = j.tendero(publicar=True).armar()
+    assert sorted(s for s in j.slots if s) == sorted(ESPERADO) and j.publicada and "no pude agarrar" not in r
+    j = Juego()
+    j.no_agarra = (2, 3, 4) + tuple(range(len(ESPERADO) + 3, 99))      # tampoco al final: publica el resto y lo dice
+    r = j.tendero(publicar=True).armar()
+    assert sum(x is not None for x in j.slots) == len(ESPERADO) - 1 and j.publicada and "1 baúl" not in r and "no pude agarrar" in r
+
+
+def test_renovar_que_se_traba_empieza_de_cero():
+    j = Juego()
+    j.publicada = j.ventana = True
+    j.no_agarra = range(4, 16)                               # cuatro ítems seguidos: descarta y vuelve a empezar
+    j.tendero(publicar=True).renovar()
+    assert [s for s in j.slots if s] == ESPERADO and j.publicada
+    j = Juego()
+    j.publicada = j.ventana = True
+    j.no_agarra = range(1, 999)
+    with pytest.raises(T.Problema, match="seguidos"):
+        j.tendero(publicar=True).renovar()
+    assert j.arrastres == 36 and not j.publicada
+
+
+def test_descarta_la_que_quedo_a_medio_cargar():
+    j = Juego()
+    j.no_agarra = range(4, 16)
+    with pytest.raises(T.Problema):
+        j.tendero(publicar=True).armar()
+    assert j.tienda and sum(x is not None for x in j.slots) == 3
+    t = j.tendero(publicar=True)
+    t.cerrar()
+    assert not j.tienda and not j.publicada
+    t.armar()
+    assert [s for s in j.slots if s] == ESPERADO and j.publicada
+
+
+def test_solo_lo_que_se_pide():
+    j = Juego(paginas=[["lagrima"] * 6 + ["diamante"] * 3 + [None] * 36] + [[None] * 45] * 3)
+    r = j.tendero(publicar=True, solo=("lagrima",)).armar()
+    assert {s[0] for s in j.slots if s} == {"lagrima"} and "Diamante" not in r
+
+
+def test_si_el_juego_no_toma_la_a_con_acento_va_sin_acento():
+    j = Juego()
+    j.sin_acentos = True
+    assert "«Refinados de Lagrimas de Cielo» publicada" in j.tendero(publicar=True).armar() and j.texto == T.NOMBRE_SIN
+
+
 def test_con_la_tienda_ya_publicada_no_toca_nada():
     assert not any(T.ya_publicada(IM[n]) for n in ("inventario", "nombre", "vacia", "precio", "llena"))
     j = Juego()
@@ -157,6 +297,28 @@ def test_con_la_tienda_ya_publicada_no_toca_nada():
     with pytest.raises(T.Problema, match="abierta al público"):
         j.tendero().armar()
     assert not j.clics and not j.inv
+
+
+def test_el_nombre_tiene_que_quedar_exacto():
+    assert T.nombre_bien(IM["vacia"], TIENDA) and not T.nombre_bien(VIEJO["vacia"], TIENDA)
+    bien = T.plantilla("nombre_tienda")[:, :, 0]
+    sin_la_a = bien.copy()
+    sin_la_a[:, -7:] = 0
+    minuscula = bien.copy()
+    minuscula[:6, :8] = 0                                  # la R pierde lo que sobresale
+    for mal in (sin_la_a, minuscula, bien * 0):
+        f = IM["vacia"].copy()
+        f[149:163, 323:469] = 0
+        escribir_nombre(f, 322, 149, mal)
+        assert not T.nombre_bien(f, TIENDA)
+
+
+def test_reconoce_el_cartel_nuevo_y_el_anterior():
+    assert T.ya_publicada(IM["publicada"]) and T.ya_publicada(VIEJO["publicada"])
+    f = IM["nombre"].copy()                                # el nombre a medio poner no es una tienda publicada
+    f[293:307, 299:397] = 0
+    escribir_nombre(f, 299, 293)
+    assert T._nombre_escrito(f[150:420, 250:550]) >= 0.9 and not T.ya_publicada(f)
 
 
 def test_un_item_con_cantidad_se_deja_afuera():
@@ -199,7 +361,7 @@ def test_prueba_arrastra_todo_con_sus_precios_y_no_publica(pegado):
 def test_si_el_ok_final_no_toma_lo_aprieta_una_vez_mas():
     j = Juego()
     j.ok_perdidos = 1
-    assert "publicada" in j.tendero(publicar=True).armar() and j.publicada and j.clics[-2:] == [OK_FINAL] * 2
+    assert "publicada" in j.tendero(publicar=True).armar() and j.publicada and j.clics[-3:-1] == [OK_FINAL] * 2 and j.ventana
 
 
 @pytest.mark.parametrize("pasa, dice", [("no toma", "no se publicó"), ("sin cartel", "no vi el cartel"), ("frenan", "fijate si quedó")])
@@ -243,7 +405,7 @@ def test_el_panel_tiene_un_solo_boton_de_tienda_y_publica(monkeypatch):
 
 def test_publica_solo_si_se_pide():
     j = Juego()
-    assert "publicada" in j.tendero(publicar=True).armar() and j.publicada and j.clics[-1] == OK_FINAL
+    assert "publicada" in j.tendero(publicar=True).armar() and j.publicada and j.clics[-2] == OK_FINAL and j.ventana
     assert not Juego().tendero(publicar="prueba").publicar                # nada que no sea True
 
 
@@ -330,6 +492,82 @@ def test_la_orden_publica_solo_con_la_palabra_publicar(bot, monkeypatch, arg, pu
     assert bot.active is None and bot.vigia.cambiando_canal is False
 
 
+@pytest.mark.parametrize("previa, abiertas, queda", [(11, [11, 22], 11), (None, [11, 22], 11), (None, [11, 22, 33], None), (22, [11, 22], 22)])
+def test_despues_de_la_tienda_vuelve_a_la_ventana_que_manejaba(bot, monkeypatch, previa, abiertas, queda):
+    """31/12: después de renovar la tienda, prender la autocaza desde el celular habría ido a la ventana de la tienda."""
+    from auto_m2 import clientes
+    fija = [previa]
+    monkeypatch.setattr(auto, "GAME_WINDOW", "metin2")
+    monkeypatch.setattr(clientes, "ventanas_del_juego", lambda t: abiertas)
+    monkeypatch.setattr(auto.windows, "existe", lambda h: h in abiertas)
+    monkeypatch.setattr(auto.windows, "ventana_fija", lambda: fija[0])
+    monkeypatch.setattr(auto.windows, "ventana_fija_viva", lambda: bool(fija[0]))
+    monkeypatch.setattr(auto.windows, "fijar_ventana", lambda h, t: fija.__setitem__(0, h))
+    monkeypatch.setattr(bot, "_armar_tienda", lambda run, publicar, cerrar: f"en {fija[0]}")
+    bot.tienda(publicar=True, ventana=22, cerrar=True)
+    assert "en 22" in _espera(bot)[1] and fija[0] == queda
+
+
+def test_renovar_cierra_y_publica_solo_en_una_ventana_del_juego(bot, monkeypatch):
+    from auto_m2 import clientes
+    pedidos = []
+    monkeypatch.setattr(clientes, "ventanas_del_juego", lambda t: [11, 22])
+    monkeypatch.setattr(bot, "_tomar_ventana", lambda v=None: pedidos.append(v))
+    monkeypatch.setattr(bot, "_armar_tienda", lambda run, publicar, cerrar=False: pedidos.append((publicar, cerrar)) or "listo")
+    with pytest.raises(Rechazo):
+        bot.manejadores_de_control()["tienda"]("renovar 33")
+    bot.manejadores_de_control()["tienda"]("renovar 22")
+    assert _espera(bot)[1] == "🛒 Tienda: listo." and pedidos == [22, (True, True)]
+
+
+def publicada_con(n):
+    """La ventana de la tienda publicada, con `n` ítems sin vender."""
+    f = np.zeros((600, 800, 3), np.uint8)
+    b = T.plantilla("cerrar_tienda")
+    f[333:333 + b.shape[0], 452:452 + b.shape[1]] = b
+    for i in range(n):
+        Juego.poner(f, (428 + 32 * (i % 5), 62 + 32 * (i // 5)), "lagrima")
+    return f
+
+
+@pytest.mark.parametrize("quedan, modo, prendida, recarga, avisa", [
+    (0, None, True, True, False), (1, None, True, False, False), (40, None, True, False, False), (None, None, True, False, False),
+    (0, "exp", True, False, True), (0, None, False, False, False)])
+def test_se_recarga_solo_vacia_y_sin_ningun_modo(bot, monkeypatch, quedan, modo, prendida, recarga, avisa):
+    from auto_m2 import clientes
+    pedidos, fotos = [], []
+    caza = np.zeros((600, 800, 3), np.uint8)
+    monkeypatch.setattr(auto, "load_config", lambda *a, **k: {"tienda": {"recargar": prendida}})
+    monkeypatch.setattr(clientes, "ventanas_del_juego", lambda t: [11, 22])
+    monkeypatch.setattr(clientes, "foto", lambda t, h: fotos.append(h) or (caza if h == "11" or quedan is None else publicada_con(quedan)))
+    monkeypatch.setattr(auto.Bot, "RECARGA_OTRA_VEZ", 0.0)
+    monkeypatch.setattr(bot, "tienda", lambda **k: pedidos.append(k))
+    if modo:
+        bot._run = auto.Run(auto.MODES[modo], modo)
+    assert bot._recargar_si_vacia(threading.Event()) is recarga
+    assert pedidos == ([{"publicar": True, "ventana": 22, "cerrar": True}] if recarga else []) and bool(bot.vigia.avisos) is avisa
+    assert fotos.count("22") == (3 if quedan == 0 and prendida else 1 if prendida else 0)
+
+
+def test_con_la_ventana_de_la_tienda_cerrada_avisa_una_sola_vez(bot, monkeypatch):
+    """31/12, 14:14: la tienda estaba publicada con su ventana cerrada y la mirada de cada hora no vio nada ni lo dijo."""
+    from auto_m2 import clientes
+    cerrada = np.zeros((600, 800, 3), np.uint8)
+    t = T.plantilla(next(iter(T.NOMBRES.values())))
+    cerrada[230:230 + t.shape[0], 330:330 + t.shape[1]] = t
+    ahora = [cerrada]
+    monkeypatch.setattr(auto, "load_config", lambda *a, **k: {"tienda": {"recargar": True}})
+    monkeypatch.setattr(clientes, "ventanas_del_juego", lambda t: [22])
+    monkeypatch.setattr(clientes, "foto", lambda t, h: ahora[0])
+    monkeypatch.setattr(bot, "tienda", lambda **k: pytest.fail("no se sabe si está vacía"))
+    avisos = []
+    monkeypatch.setattr(bot.vigia, "avisar", lambda clave, *a, **k: avisos.append(clave))
+    for f, van in ((cerrada, 1), (cerrada, 1), (publicada_con(3), 1), (cerrada, 2)):     # al abrirla y cerrarla de nuevo, vuelve a avisar
+        ahora[0] = f
+        assert bot._recargar_si_vacia(threading.Event()) is False
+        assert avisos == ["tienda_tapada"] * van
+
+
 def test_otra_palabra_o_un_modo_prendido_se_rechazan(bot, monkeypatch):
     monkeypatch.setattr(bot, "_armar_tienda", lambda *a: pytest.fail("no tenía que arrancar"))
     with pytest.raises(ValueError):
@@ -354,6 +592,16 @@ def test_los_numeros_del_precio_no_prenden_modos(bot):
     assert bot.escribiendo()                               # y por 1 s más: el atajo llega desde otro hilo
     assert auto.usa_el_mouse("tienda") and auto.usa_el_mouse("minar") and not auto.usa_el_mouse("exp")
     assert bot.reanudar("tienda") is False
+
+
+def test_las_mayusculas_van_con_shift(bot, monkeypatch):
+    teclas = []
+    monkeypatch.setattr(auto, "key_down", lambda k: teclas.append("+" + k))
+    monkeypatch.setattr(auto, "key_up", lambda k: teclas.append("-" + k))
+    monkeypatch.setattr(auto, "game_focused", lambda: True)
+    monkeypatch.setattr(bot, "_send_keys", True)
+    bot._escribir("Ve 8", auto.Run(auto.TIENDA, "tienda"))
+    assert teclas == ["+shift", "+v", "-v", "-shift", "+e", "-e", "+space", "-space", "+8", "-8"]
 
 
 def test_el_cambiador_no_entra_si_no_esta_el_personaje():

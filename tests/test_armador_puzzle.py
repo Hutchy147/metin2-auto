@@ -283,6 +283,45 @@ def test_sigue_un_tablero_que_ya_tenia_una_ficha_puesta():
     assert j.ev.cofres and len(res.cofres) == len(j.ev.cofres)
 
 
+def test_cierra_la_lista_de_eventos_que_quedo_encima():
+    """27/12, 19:36: el bot la abrió de más, le tapó el cartel y frenó con 183 cajas sin abrir."""
+    j = Juego(12, semilla=2)
+    tapar, abiertas = j.clic, []
+
+    def eventos():                                         # Ctrl+E la abre y la cierra
+        j.lista_eventos = not j.lista_eventos
+        abiertas.append(j.lista_eventos)
+
+    def clic(x, y):                                        # con la lista encima, los clics no llegan al rompecabezas
+        if j.lista_eventos:
+            return j.mover(x, y)
+        tapar(x, y)
+        if j.ev.comunes == 8 and not abiertas:
+            eventos()
+    j.eventos, j.clic = eventos, clic
+    res = armar(j)[1]
+    assert res.cajas == 12 and j.ev.comunes == 0 and not j.errores and abiertas == [True, False]
+
+
+def test_si_la_lista_de_eventos_no_se_cierra_frena():
+    j = Juego(12, semilla=2)
+    j.lista_eventos, j.clic = True, j.mover
+    j.eventos = lambda: None
+    r = armar(j)[1]
+    assert "3 pasos seguidos" in r.motivo_parada and r.cajas == 0 and j.t < 60
+
+
+def test_si_la_ventana_no_se_lee_un_instante_no_abre_los_eventos():
+    j = Juego(8, semilla=1)
+    leer, veces, abiertas = j.ver, [0], []
+
+    def ver():
+        veces[0] += 1
+        return np.full((600, 800, 3), 90, np.uint8) if veces[0] in (1, 2, 3) else leer()
+    j.ver, j.eventos = ver, lambda: abiertas.append(1)
+    assert armar(j)[1].cajas == 8 and not abiertas
+
+
 def test_si_el_juego_no_toma_el_si_lo_vuelve_a_tocar():
     """27/12: un clic perdido en «Sí» gastaba dos de los tres fallos permitidos."""
     j = Juego(12, semilla=2)

@@ -4,6 +4,21 @@ Investigado el 17/12/2026 con `tools/videos_youtube.py` (busca en YouTube en esp
 calidad, saca cuadros y subtítulos y lo borra). Índice completo y hojas de cuadros en `vetas/videos_evento/pesca/` (local, no va al repo).
 Antes: `docs/pesca.md`, sección 6.
 
+## Próximas fechas en Iberia
+
+Del [calendario oficial](https://board.es.metin2.gameforge.com/index.php?thread/52126-iberia-y-tigerghost-eventos-de-diciembre-y-enero/), en hora
+de la PC de juego (CET menos 4): **1/1/2027, de 16:00 a 19:59**, y **10/1/2027, de 12:00 a 16:00**. Los del 23 y el 31/1 son solo de Tigerghost.
+
+## Qué dejó el evento del 27/12
+
+- **Pesca:** 592 tiros en 149 minutos, uno cada 15 s, casi sin perder peces. Es el cuello de botella: armar lleva 3 s por caja.
+- **Cajas:** 358 abiertas con registro de ficha y 19 baúles en las dos tandas largas. Las seis fichas
+  salieron parejo (50 a 69 cada una), así que la tabla exacta sirve como está.
+- **Frenó con 183 cajas sin abrir (19:36):** una ficha en la mano tapó «Cantidad», el bot creyó que la ventana estaba cerrada, apretó Ctrl+E y
+  la lista de eventos le tapó el cartel. Desde el 31/12 mira durante un segundo antes de darla por cerrada y, si la lista quedó encima, la cierra.
+- **Última caja con la ficha en la mano (17:18 y 19:48):** corregido el mismo 27/12 a la noche, después de la última tanda. Sin ver en el juego.
+- **La hora de corte es una fecha fija** (`pesca.corte_a_baules` en config.json): hay que ponerla de nuevo en cada evento.
+
 ## Cómo se juega
 
 1. Nivel 30, caña y cebo. La caña de fibra de carbono rinde unas 4 veces más; el libro de pesca ayuda.

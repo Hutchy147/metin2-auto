@@ -342,4 +342,4 @@ La tienda no se retoma sola porque volvería a publicar. Tope: 5 reconexiones po
 espera 5 s y lo arranca de nuevo; si no, frena. Con 0 en la cuenta se cancela.
 
 **Autocaza trabada**: con 20 min sin subir la EXP reinicia una vez el auto caza del juego; si sigue igual, avisa. Son 20 porque la barra se
-lee a saltos de 1,66 % y en 30 sesiones una autocaza sana pasó muchas veces 5 a 15 min sin subir (`destrabar_autocaza_min`, 0 lo apaga).
+lee a saltos de 1,39 % y en 30 sesiones una autocaza sana pasó muchas veces 5 a 15 min sin subir (`destrabar_autocaza_min`, 0 lo apaga).

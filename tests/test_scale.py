@@ -37,8 +37,20 @@ def test_sin_la_barra_no_calibra_y_usa_los_recortes_como_estan():
 
 def test_lee_el_porcentaje_de_exp():
     _, percent, levels = read_exp(juego())
-    assert [round(v, 1) for v in levels] == [1.0, 1.0, 0.1, 0.0]
-    assert 50 <= percent <= 53
+    assert [round(v * 18) for v in levels] == [18, 18, 4, 0]
+    assert 50 <= percent <= 57
+
+
+def test_ve_la_esfera_recien_empezada():
+    """31/12, 10:00: la tercera ya tenía dos líneas de 18 y se leía vacía desde las 09:40; la autocaza se reinició de más."""
+    def leer(nombre):
+        frame = np.zeros((600, 800, 3), np.uint8)
+        frame[560:600, 0:300] = cv2.imread(os.path.join(os.path.dirname(__file__), "fixtures", nombre))
+        return read_exp(frame)
+    antes, despues = leer("barra_exp_86.png"), leer("barra_exp_50.png")
+    assert antes[2][1] < 1 and antes[2][2:] == [0, 0]
+    assert despues[2][:2] == [1, 1] and round(despues[2][2] * 18) == 2 and despues[2][3] == 0
+    assert round(antes[2][1] * 18) == 16 and round((despues[1] - antes[1]) * 0.72) == 4
 
 
 def test_detecta_la_muerte_aunque_el_recorte_este_a_otra_escala():

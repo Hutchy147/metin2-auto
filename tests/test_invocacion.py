@@ -6,12 +6,19 @@ import cv2
 import numpy as np
 
 from auto_m2 import automatizador as auto
-from core import enemigos
+from core import enemigos, lagrima, pesca
 
 
 def cartel(f, x, y, nombre=enemigos.NOMBRE, nivel=enemigos.NIVEL):
     cv2.putText(f, "Lv 68", (x, y), cv2.FONT_HERSHEY_PLAIN, 0.7, nivel, 1, cv2.LINE_8)
     cv2.putText(f, "Soldado Veneno", (x + 36, y), cv2.FONT_HERSHEY_PLAIN, 0.7, nombre, 1, cv2.LINE_8)
+
+
+def poner_numero(f, tecla, cantidad):
+    """La cantidad en la casilla, con la letra del juego."""
+    x = pesca.ACCESO_X[tecla] + 22
+    for k, d in enumerate(reversed(str(cantidad))):
+        f[589:594, x - 5 * k:x - 5 * k + 3][lagrima._PATRON[d]] = 255
 
 
 def cuadro(cerca=0, lejos=0, cantidad="12"):
@@ -23,8 +30,8 @@ def cuadro(cerca=0, lejos=0, cantidad="12"):
         cartel(f, 30, 200 + 30 * i)
     f[568:577, 491:504] = 255                                       # el rótulo de la casilla F2
     if cantidad:
-        f[578:584, 500:512] = 200                                   # el dibujo del objeto
-        cv2.putText(f, cantidad, (499, 595), cv2.FONT_HERSHEY_PLAIN, 0.7, (255, 255, 255), 1, cv2.LINE_8)
+        f[575:588, 499:514] = enemigos._dibujo_invocador()
+        poner_numero(f, "f2", cantidad)
     return f
 
 
@@ -202,3 +209,128 @@ def test_si_no_lo_puede_juntar_descansa(monkeypatch, tmp_path):
     h.join(4)
     assert len(clics) == auto.Bot.BAULES_CLICS
 
+
+
+def con_banderolas(*donde):
+    from core import baules
+    f = np.zeros((600, 800, 3), np.uint8)
+    h, w = baules._BANDEROLA.shape
+    for x, y in donde:
+        f[y - h // 2:y - h // 2 + h, x - w // 2:x - w // 2 + w] = baules._BANDEROLA[..., None]
+    return f
+
+
+def test_lee_la_banderola_del_piso_y_no_la_que_tapa_una_ventana():
+    from pathlib import Path
+    from core import baules
+    f = np.zeros((600, 800, 3), np.uint8)
+    f[225:305, 260:400] = cv2.imread(str(Path(__file__).parent / "fixtures" / "banderola_piso.png"))
+    assert baules.banderolas(f) == [(317, 259)] and baules.en_el_piso(f) == []
+    assert baules.banderolas(con_banderolas((200, 300), (700, 300), (420, 310))) == [(420, 310), (200, 300)]
+    assert baules.banderolas(con_baules((450, 310))) == []
+
+
+def _banderolas(monkeypatch, tmp_path, piso, **k):
+    e, h, clics = _baules(monkeypatch, tmp_path, [], **k)
+    e.foto = lambda: con_banderolas(*piso)
+    return e, h, clics
+
+
+def test_va_a_buscar_la_banderola_que_la_z_no_levanto(monkeypatch, tmp_path):
+    monkeypatch.setattr(auto.Bot, "BANDEROLA_LIBRE", 0.5)
+    e, h, clics = _banderolas(monkeypatch, tmp_path, [(200, 300), (420, 310)], responde=False)
+    time.sleep(0.3)
+    assert not clics                                               # primero le da tiempo a la Z
+    assert hasta(lambda: clics)
+    e.cerrar(h)
+    assert clics[0] == (420, 310)
+
+
+def duenio(f, x, y):
+    f[y - 18:y - 12, x - 15:x + 15] = (0, 255, 255)
+    return f
+
+
+def test_ve_si_la_banderola_tiene_duenio():
+    from pathlib import Path
+    from core import baules
+    f = np.zeros((600, 800, 3), np.uint8)
+    f[270:310, 285:345] = cv2.imread(str(Path(__file__).parent / "fixtures" / "banderola_con_duenio.png"))
+    (b,), g = baules.banderolas(f), con_banderolas((420, 310))
+    assert baules.con_duenio(f, *b) and not baules.con_duenio(g, 420, 310)
+
+
+def test_va_primero_a_las_que_no_tienen_duenio_y_enseguida(monkeypatch, tmp_path):
+    monkeypatch.setattr(auto.Bot, "BANDEROLA_LIBRE", 0.05)         # BANDEROLA_ESPERA queda en 3 s
+    e, h, clics = _banderolas(monkeypatch, tmp_path, [], responde=False)
+    e.foto = lambda: duenio(con_banderolas((200, 300), (420, 310)), 420, 310)
+    assert hasta(lambda: clics)
+    e.cerrar(h)
+    assert clics[0] == (200, 300)
+
+
+def test_si_no_puede_con_una_libre_prueba_con_la_otra(monkeypatch, tmp_path):
+    monkeypatch.setattr(auto.Bot, "BANDEROLA_LIBRE", 0.02)
+    e, h, clics = _banderolas(monkeypatch, tmp_path, [(200, 300), (420, 310)], responde=False)
+    time.sleep(1.5)
+    e.cerrar(h)
+    assert clics == [(420, 310)] * 3 + [(200, 300)] * 3
+
+
+def test_recien_vuelto_al_area_no_sale_a_buscar_banderolas(monkeypatch, tmp_path):
+    monkeypatch.setattr(auto.Bot, "BANDEROLA_LIBRE", 0.02)
+    monkeypatch.setattr(auto.Bot, "BANDEROLA_VUELTA", 0.8)
+    e, h, clics = _banderolas(monkeypatch, tmp_path, [], responde=False)
+    e.run.volvio = time.monotonic()
+    e.foto = lambda: con_banderolas((420, 310))
+    time.sleep(0.4)
+    assert not clics
+    assert hasta(lambda: clics)
+    e.cerrar(h)
+
+
+def test_con_una_banderola_que_no_puede_juntar_no_insiste(monkeypatch, tmp_path):
+    monkeypatch.setattr(auto.Bot, "BANDEROLA_LIBRE", 0.05)
+    e, h, clics = _banderolas(monkeypatch, tmp_path, [(420, 310)], responde=False)
+    time.sleep(1.5)
+    e.cerrar(h)
+    assert len(clics) == auto.Bot.BANDEROLA_CLICS
+
+
+def chat_lleno(f):
+    from pathlib import Path
+    f[495:568, 95:420] = cv2.imread(str(Path(__file__).parent / "fixtures" / "chat_inventario_lleno.png"))
+    return f
+
+
+def test_reconoce_el_mensaje_de_inventario_lleno():
+    from core import baules
+    assert baules.inventario_lleno(chat_lleno(con_baules())) and not baules.inventario_lleno(con_baules((450, 310), chat=True))
+    assert not baules.inventario_lleno(np.zeros((10, 10, 3), np.uint8))
+
+
+def test_avisa_que_el_inventario_esta_lleno(monkeypatch, tmp_path):
+    e, h, _ = _baules(monkeypatch, tmp_path, [])
+    claves = []
+    e.avisar = lambda clave, *a, **k: claves.append((clave, k.get("cooldown")))
+    e.foto = lambda: chat_lleno(con_baules())
+    assert hasta(lambda: claves)
+    e.cerrar(h)
+    assert set(claves) == {("inventario_lleno", 1800)}
+
+
+def test_solo_reconoce_el_invocador():
+    for nombre, es in (("invocador", True), ("violeta", False)):    # capturas del 31/12
+        f = np.zeros((600, 800, 3), np.uint8)
+        f[562:600, 440:590] = cv2.imread(f"tests/fixtures/acceso_f2_{nombre}.png")
+        assert enemigos.es_invocador(f, "f2") is es and not enemigos.es_invocador(f, "f4")
+
+
+def test_otro_objeto_en_f2_no_se_gasta_y_avisa_una_vez(monkeypatch, tmp_path):
+    e = Escena(monkeypatch, tmp_path, cerca=6)
+    monkeypatch.setattr(enemigos, "es_invocador", lambda f, t: False)
+    h = e.correr()
+    assert hasta(lambda: e.avisos)
+    time.sleep(0.4)
+    e.cerrar(h)
+    assert not e.tiradas and len(e.avisos) == 1 and "otro objeto" in e.avisos[0]

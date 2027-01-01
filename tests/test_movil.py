@@ -265,3 +265,22 @@ def test_el_panel_sirve_sus_letras_y_nada_mas_de_esa_carpeta(monkeypatch):
             urllib.request.urlopen(base + "/fuentes/OFL.txt")
     finally:
         srv.shutdown()
+
+
+def test_una_orden_no_pisa_la_de_otro_programa(tmp_path):
+    """31/12, 12:58: el panel pregunta el estado cada 5 s y su orden pisó dos veces la de renovar la tienda, que nunca llegó."""
+    from auto_m2.control import Control
+    vistas = []
+    c = Control({"estado": lambda a: vistas.append("estado"), "tienda": lambda a: vistas.append(a)}, carpeta=str(tmp_path))
+    (tmp_path / "orden.json").write_text(json.dumps({"id": "panel", "t": time.time(), "cmd": "estado"}), encoding="utf-8")
+    salida = []
+    h = threading.Thread(target=lambda: salida.append(movil.ordenar("tienda", "renovar 7", espera=5, carpeta=str(tmp_path))))
+    h.start()
+    time.sleep(0.3)
+    assert json.loads((tmp_path / "orden.json").read_text(encoding="utf-8"))["id"] == "panel"
+    fin = time.time() + 4
+    while len(vistas) < 2 and time.time() < fin:
+        c.revisar()
+        time.sleep(0.05)
+    h.join(6)
+    assert vistas == ["estado", "renovar 7"] and salida[0]["ok"]

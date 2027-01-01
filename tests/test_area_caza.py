@@ -306,6 +306,28 @@ def test_no_le_saca_el_mouse_a_quien_lo_esta_usando(monkeypatch):
     h.join(2)
 
 
+def test_si_el_mouse_queda_corrido_un_par_de_pixeles_lo_acomoda(monkeypatch):
+    """31/12, 23:19: quedó a 2 px, se daba por bueno y no leyó nada en 6 min: se fue lejos del área y ahí lo mataron."""
+    m = Mesa(monkeypatch, [(180, 670)])
+    m.run.arrancado.set()
+    h = threading.Thread(target=m.bot._area_loop, args=(m.run,), daemon=True)
+    h.start()
+    time.sleep(0.3)
+    m.mouse[:] = [730, 69]
+    time.sleep(0.9)
+    m.run.stop.set()
+    h.join(2)
+    assert m.movidas == [(731, 68)] * 2 and m.mouse == [731, 68]
+
+
+def test_si_no_puede_leer_la_posicion_saca_el_mouse_lo_vuelve_a_poner_y_avisa(monkeypatch):
+    monkeypatch.setattr(auto.Bot, "AREA_SIN_LEER", 3)
+    m = Mesa(monkeypatch, [None])
+    m.correr(2.5)
+    assert m.movidas[:4] == [(731, 68), (671, 128), (731, 68), (671, 128)]
+    assert [c for c, _ in m.avisos][:1] == ["area_sin_leer"] and not m.vueltas
+
+
 def test_en_otro_mapa_avisa_una_sola_vez(monkeypatch):
     m = Mesa(monkeypatch, [(160, 870)])
     m.correr(1.5)
@@ -323,3 +345,78 @@ def test_sin_area_configurada_no_toca_el_mouse(monkeypatch):
     m = Mesa(monkeypatch, [(155, 670)], cfg={"activo": False, "esquinas": ESQUINAS})
     m.correr(0.3)
     assert not m.movidas and not m.avisos
+
+
+# -- el inventario y el equipamiento abiertos (Mateo, 31/12) --------------------------
+
+def con_ventanas(monkeypatch, abiertas, quieto=0.6, cierra=True):
+    """La Mesa con ventanas del juego: un clic en la cruz de equipamiento la cierra (si `cierra`)."""
+    import numpy as np
+    from core import ventanas
+    m = Mesa(monkeypatch, [(180, 670)])
+    m.abiertas, m.clics = set(abiertas), []
+
+    def foto():
+        f = np.zeros((600, 800, 3), np.uint8)
+        for n, (x, y) in {"equipamiento": (640, 8), "inventario": (645, 196)}.items():
+            if n in m.abiertas:
+                t = ventanas._plantilla(n)
+                f[y:y + t.shape[0], x:x + t.shape[1]] = t
+        return f
+
+    def clic(x, y):
+        m.mouse[:] = [x, y]
+        m.clics.append((x, y))
+        if cierra and abs(x - 782) <= 4 and abs(y - 17) <= 4:
+            m.abiertas.discard("equipamiento")
+        return True
+    m.bot.vigia.capture = type("C", (), {"capture": staticmethod(foto)})
+    monkeypatch.setattr(m.bot, "_clic_menu", clic)
+    monkeypatch.setattr(auto.Bot, "VENTANA_QUIETO", quieto)
+    return m
+
+
+def test_si_el_equipamiento_ya_estaba_abierto_lo_cierra_y_recien_ahi_va_al_minimapa(monkeypatch):
+    m = con_ventanas(monkeypatch, ["equipamiento", "inventario"])
+    m.correr(1.2)
+    assert m.clics == [(782, 17)] and m.abiertas == {"inventario"} and m.movidas == [(731, 68)]
+
+
+def test_no_toca_el_mouse_mientras_usas_el_inventario(monkeypatch):
+    m = con_ventanas(monkeypatch, [])
+    m.run.arrancado.set()
+    h = threading.Thread(target=m.bot._area_loop, args=(m.run,), daemon=True)
+    h.start()
+    time.sleep(0.4)
+    assert m.movidas == [(731, 68)]
+    m.abiertas |= {"equipamiento", "inventario"}                     # la abrís con el mouse todavía en el minimapa
+    time.sleep(0.3)
+    for _ in range(12):                                              # y movés cosas, con pausas
+        m.mouse[:] = [random.randint(650, 780), random.randint(230, 500)]
+        time.sleep(0.12)
+    assert not m.clics and len(m.movidas) == 1
+    time.sleep(1.6)                                                  # la dejaste: cierra la de arriba y vuelve al minimapa
+    assert m.clics == [(782, 17)] and m.movidas[1:] == [(731, 68)] and m.abiertas == {"inventario"}
+    m.run.stop.set()
+    h.join(2)
+
+
+def test_si_no_la_puede_cerrar_no_apoya_el_mouse_encima_y_avisa_una_vez(monkeypatch):
+    m = con_ventanas(monkeypatch, ["equipamiento"], cierra=False)
+    monkeypatch.setattr(auto.Bot, "VENTANA_CLICS", 2)
+    m.run.stop.wait = lambda s, _w=m.run.stop.wait: _w(min(s, 0.02))
+    m.correr(1.0)
+    assert len(m.clics) == 2 and not m.movidas and [c for c, _ in m.avisos] == ["minimapa_tapado"]
+
+
+def test_al_revivir_tambien_despeja_el_minimapa(monkeypatch):
+    m = con_ventanas(monkeypatch, ["equipamiento"])
+    assert m.bot.donde_estoy(lambda s: None) == (180, 670) and m.clics == [(782, 17)]
+
+
+def test_una_ventana_corrida_a_otro_lado_no_tapa_el_minimapa():
+    import numpy as np
+    from core import ventanas
+    f, t = np.zeros((600, 800, 3), np.uint8), ventanas._plantilla("equipamiento")
+    f[300:300 + t.shape[0], 600:600 + t.shape[1]] = t
+    assert ventanas.abierta(f, "equipamiento") and ventanas.tapa_el_minimapa(f) is None

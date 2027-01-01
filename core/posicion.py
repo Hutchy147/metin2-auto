@@ -54,7 +54,7 @@ def leer_roi(roi: np.ndarray) -> Optional[Tuple[int, int, int]]:
     mejor = None
     for dy in (0, -1, 1):          # el cartel baja o sube un píxel si el mouse queda un píxel más arriba o abajo
         filas = slice(FILAS.start + dy, FILAS.stop + dy)
-        for dx in (-2, -1, 0, 1, 2):
+        for dx in (-4, -3, -2, -1, 0, 1, 2, 3, 4):
             def celda(x0):
                 x0 += dx
                 return m[filas, x0:x0 + 4] if x0 >= 0 else np.zeros((7, 4), bool)
@@ -63,6 +63,8 @@ def leer_roi(roi: np.ndarray) -> Optional[Tuple[int, int, int]]:
             err = sum(e for _, e in lx + ly)
             sx = "".join(d for d, _ in lx).strip()
             sy = "".join(d for d, _ in ly).strip()
+            if abs(dx) > 2 and (err > 2 or len(sx) + len(sy) != 6):     # tan corrido, solo si los seis dígitos salen casi perfectos
+                continue
             if sx.replace("?", "0").isdigit() and sy.replace("?", "0").isdigit() and (mejor is None or err < mejor[2]):
                 mejor = (sx, sy, err)
     if mejor is None or "?" in mejor[0] + mejor[1]:        # con un dígito dudoso no hay lectura: sigue valiendo la anterior

@@ -148,7 +148,7 @@ def test_si_la_ventana_nunca_se_abre_avisa():
 
 def test_al_reanudar_el_modo_no_enciende_el_autocaza_dos_veces():
     # el modo, al arrancar, ya hace K → Atacar → Empezar: el revivir solo hace clic en «Aquí»
-    r, v, b, clics = armar({"autocaza": True, "reanudar": True}, [con_menu(), SIN_MENU])
+    r, v, b, clics = armar({"autocaza": True, "reanudar": True}, [con_menu(), con_menu(), SIN_MENU])     # la primera, para ver quién lo mató
     assert r.revivir("exp") is True
     assert b.teclas == [] and len(clics) == 1 and b.reanudado == "exp"
 
@@ -343,16 +343,59 @@ def test_si_lo_matan_mientras_se_cura_revive_y_se_cura_de_nuevo():
     assert len(j.clics) == 3 and len(j.r.muertes) == 3 and len(j.al_reanudar) == 1 and j.al_reanudar[0][1] >= 0.97
 
 
-def test_morir_curandose_respeta_el_tope_por_hora():
+def test_los_demas_modos_siguen_con_el_tope_por_hora():
     j = Juego(lo_matan=[8] * 10)
-    assert j.r.revivir("exp") is False
+    assert j.r.revivir("minar") is False
     assert len(j.clics) == 3 and j.al_reanudar == [] and "no revivo más" in j.v.avisos[-1]
+
+
+def culpable(monkeypatch, quien):
+    from core import enemigos
+    monkeypatch.setattr(enemigos, "quien_mato", lambda f: quien)
+
+
+def test_la_autocaza_no_para_por_muertes_de_mobs(monkeypatch):
+    """Mateo, 31/12: a la cuarta muerte de la hora quedó parada toda la mañana."""
+    culpable(monkeypatch, "mob")
+    j = Juego(lo_matan=[8] * 14)
+    assert j.r.revivir("exp") is True and len(j.clics) == 15 and len(j.al_reanudar) == 1
+
+
+def test_una_persona_que_lo_mata_sin_parar_la_corta(monkeypatch):
+    culpable(monkeypatch, "persona")
+    j = Juego(lo_matan=[8] * 14)
+    assert j.r.revivir("exp") is False and len(j.clics) == 9 and j.al_reanudar == []      # la décima ya no revive
+    assert "10 veces en 10 min" in j.v.avisos[-1] and "otra persona" in j.v.avisos[-1]
+
+
+def test_muertes_espaciadas_por_personas_no_la_cortan(monkeypatch):
+    culpable(monkeypatch, "persona")
+    j = Juego()
+    for _ in range(12):
+        j.muerto = True
+        assert j.r.revivir("exp") is True
+        j.t += 120
+    assert len(j.al_reanudar) == 12
+
+
+def test_sin_pociones_rojas_no_sigue(monkeypatch):
+    j = Juego(pociones=2)
+    monkeypatch.setattr(j.r, "sin_pociones", lambda f: j.quedan == 0)
+    assert j.r.revivir("exp") is False and j.al_reanudar == [] and "pociones rojas" in j.v.avisos[-1] and j.t < 60
+    j.muerto = True
+    assert j.r.revivir("exp") is False and len(j.clics) == 1                                # ya sin ninguna, ni revive
+
+
+def test_con_pociones_la_autocaza_arranca_aunque_no_llegue_al_maximo(monkeypatch):
+    monkeypatch.setattr(revivir, "TOPE_CURA_S", 90.0)
+    j = Juego(cura=0.001)
+    assert j.r.revivir("exp") is True and len(j.al_reanudar) == 1
 
 
 def test_si_no_llega_al_maximo_avisa_y_no_arranca(monkeypatch):
     monkeypatch.setattr(revivir, "TOPE_CURA_S", 90.0)
     j = Juego(pociones=2)
-    assert j.r.revivir("exp") is False and j.al_reanudar == []
+    assert j.r.revivir("minar") is False and j.al_reanudar == []
     assert sum("Me sigo curando" in a for a in j.v.avisos) == 1 and "no arranqué" in j.v.avisos[-1]
     assert revivir.TOPE_CURA_S <= j.t < revivir.TOPE_CURA_S + 40
 
@@ -392,3 +435,19 @@ def test_una_pantalla_sin_la_interfaz_no_vale_como_vida_llena():
 def test_sin_la_barra_calibrada_sigue_como_antes():
     j = Juego(cfg={})
     assert j.r.revivir("exp") is True and len(j.al_reanudar) == 1 and j.b.teclas == []
+
+
+def test_el_recolector_de_banderolas_revive_siempre_y_aunque_no_tenga_pociones(monkeypatch):
+    """Mateo, 1/1: que tenga todas las protecciones de los otros modos, para que no quede parado un día entero."""
+    culpable(monkeypatch, "mob")
+    j = Juego(lo_matan=[8] * 14)
+    assert j.r.revivir("banderolas") is True and len(j.clics) == 15 and len(j.al_reanudar) == 1
+    j = Juego(pociones=0)
+    monkeypatch.setattr(j.r, "sin_pociones", lambda f: True)
+    assert j.r.revivir("banderolas") is True and len(j.al_reanudar) == 1
+
+
+def test_una_persona_que_mata_sin_parar_al_recolector_lo_corta(monkeypatch):
+    culpable(monkeypatch, "persona")
+    j = Juego(lo_matan=[8] * 14)
+    assert j.r.revivir("banderolas") is False and j.al_reanudar == []

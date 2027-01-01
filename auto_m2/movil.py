@@ -36,7 +36,7 @@ CONTROL = os.path.join(BASE_DIR, "control")
 MINERIA = os.path.join(BASE_DIR, "vetas", "mineria")
 REDES = [ipaddress.ip_network(r) for r in ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "::1/128")]
 # Órdenes que acepta desde el celular (el bot además tiene su propia lista cerrada).
-MODOS = {"minar": "Minar", "pesca": "Pesca", "puzzle": "Cajas de pez", "exp": "Autocaza"}
+MODOS = {"minar": "Minar", "pesca": "Pesca", "puzzle": "Cajas de pez", "exp": "Autocaza", "banderolas": "Banderolas"}
 TIPOS = {"text/html": ".html", "application/manifest+json": ".webmanifest", "text/javascript": ".js", "image/png": ".png", "image/svg+xml": ".svg", "font/ttf": ".ttf"}
 FUENTES = os.path.join(BASE_DIR, "ui", "fuentes")
 _orden_lock = threading.Lock()
@@ -78,6 +78,14 @@ def permitida(ip: str) -> bool:
     return any(a in r for r in REDES if r.version == a.version)
 
 
+def _hay_otra_orden(ruta: str, vieja: float = 3.0) -> bool:
+    """Hay una orden recién dejada. Una de hace más de `vieja` segundos quedó huérfana: el bot las levanta en medio segundo."""
+    try:
+        return time.time() - os.path.getmtime(ruta) < vieja
+    except OSError:
+        return False
+
+
 def ordenar(cmd: str, arg: Optional[str] = None, espera: float = 12.0, carpeta: str = CONTROL) -> Dict[str, Any]:
     """Deja la orden para el bot y espera su respuesta. Si el bot no está corriendo, contesta `{"ok": False, "cerrado": True}`."""
     with _orden_lock:
@@ -86,11 +94,13 @@ def ordenar(cmd: str, arg: Optional[str] = None, espera: float = 12.0, carpeta: 
         if arg is not None:
             orden["arg"] = arg
         ruta, resp = os.path.join(carpeta, "orden.json"), os.path.join(carpeta, "respuesta.json")
-        tmp = ruta + ".tmp"
+        tmp = f"{ruta}.{os.getpid()}.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(orden, f)
-        os.replace(tmp, ruta)
         fin = time.time() + espera
+        while time.time() < fin and _hay_otra_orden(ruta):     # la de otro programa que el bot no leyó: pisarla la pierde (31/12, 12:58)
+            time.sleep(0.05)
+        os.replace(tmp, ruta)
         while time.time() < fin:
             time.sleep(0.15)
             try:

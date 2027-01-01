@@ -50,6 +50,7 @@ class Armador:
         self.res = Resultado()
         self.frame = None
         self.tablero: Optional[int] = None       # el último leído sin nada encima
+        self._listas = 0                         # veces seguidas que cerró la lista de eventos
         self.intentos: Optional[int] = None      # del tablero en curso; None si no lo empezó el bot
 
     # -- mirar ----------------------------------------------------------------
@@ -90,7 +91,7 @@ class Armador:
         for _ in range(2):
             if self.parado():
                 return False
-            if self.leer():
+            if self.esperar(lambda l: l is not None, 1.0):     # una ficha en la mano puede tapar «Cantidad» un instante: no está cerrada
                 return True
             if not self._boton("evento") and not self._boton("empezar"):
                 self.abrir_eventos()
@@ -235,6 +236,14 @@ class Armador:
                 self._acomodar()
                 return "bien"
             return "no pude abrir la ventana del rompecabezas (¿sigue el evento?)"
+        if self._boton("evento"):
+            # la lista de eventos (Ctrl+E) quedó abierta encima: tapaba el cartel y frenó con 183 cajas sin abrir (27/12, 19:36)
+            self.evento("lista_de_eventos_encima")
+            self.abrir_eventos()                           # la misma tecla la cierra
+            self.dormir(0.8)
+            self._listas += 1
+            return "bien" if self._listas <= 3 else "fallo"      # no gasta los intentos, salvo que no se cierre
+        self._listas = 0
         if l.dialogo == "ok":
             self._tocar(l.boton)
             self.dormir(0.5)

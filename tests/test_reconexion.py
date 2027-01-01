@@ -65,7 +65,7 @@ def _bot(monkeypatch, juego, canal=5):
     return b
 
 
-def _corre(b, canal=5, frena_en=None):
+def _corre(b, canal=5, frena_en=None, modo="minar"):
     """El bucle sin esperas de verdad. `frena_en`: en qué espera larga lo frenan."""
     run, largas = auto.Run(auto.RECONECTAR, "reconectar"), []
     b._run, b.vigia.cambiando_canal = run, True
@@ -84,7 +84,7 @@ def _corre(b, canal=5, frena_en=None):
         return real(ver, clic, tecla, avisar, lambda s: t.__setitem__(0, t[0] + s), lambda: t[0], **k)
     cc.Cambiador = cambiador
     try:
-        b._reconectar_loop(run, "minar", canal)
+        b._reconectar_loop(run, modo, canal)
     finally:
         cc.Cambiador = real
     assert b.vigia.cambiando_canal is False and b.active is None
@@ -124,6 +124,12 @@ def test_sin_internet_insiste_dos_horas_y_avisa(monkeypatch):
     b = _bot(monkeypatch, Juego(*["conectando"] * 40))
     assert _corre(b) == list(auto.ESPERAS_RECONEXION) and b.prendidos == [] and "No pude" in b.vigia.avisos[-1]
     assert len([a for a in b.vigia.avisos if "cada 10 minutos" in a]) == 1 and sum(auto.ESPERAS_RECONEXION) >= 7200
+
+
+def test_el_recolector_de_banderolas_insiste_un_dia_entero(monkeypatch):
+    b = _bot(monkeypatch, Juego(*["conectando"] * 40))
+    assert len(_corre(b, modo="banderolas")) == 41 and b.prendidos == ["banderolas"]
+    assert sum(auto.ESPERAS_BANDEROLAS) >= 24 * 3600 and any("hasta 24 horas" in a for a in b.vigia.avisos)
 
 
 def test_si_internet_vuelve_en_la_etapa_lenta_sigue(monkeypatch):

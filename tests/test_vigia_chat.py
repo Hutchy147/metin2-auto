@@ -76,3 +76,17 @@ def test_avisa_cuando_aparece_un_icono_de_aviso_una_sola_vez(tmp_path):
     assert a.nuevos(["mensaje_directo"]) == ["mensaje_directo"] and a.nuevos(["mensaje_directo"]) == []
     assert a.nuevos([]) == [] and a.nuevos(["mensaje_directo"]) == ["mensaje_directo"]
     assert "mensaje directo" in iconos.texto("mensaje_directo")
+
+
+def test_el_fragmento_de_piedra_dragon_leido_cortado_no_es_un_gm():
+    from auto_m2.vigia_chat import habla_de_bots as h
+    assert not any(h(t) for t in ("gm. de piedra dragón", "agm. de piedra dragón", "Fragm. de piedra dragón", "gm de piedra dragon"))
+    assert all(h(t) for t in ("ahí viene el gm", "gm: hola", "Pepe : llamen a un GM", "gm. de piedra dragón de un bot"))
+
+
+def test_el_anuncio_del_servidor_sobre_comprar_yang_no_es_un_jugador():
+    from auto_m2.vigia_chat import habla_de_bots as h
+    assert not h("icomprar Yang a bots arruina la economía del") and not h("¡comprar Yang a bots arruina la economía del")
+    assert not h("e irá resultar num ban na tua conta!") and not h("comprar yang a bots arruína a economia do servidor")      # 31/12, 10:00
+    assert h("Pepe : vas a comer un ban en tu conta") and h("Pepe : e irá resultar num ban na tua conta")
+    assert h("Pepe : comprar Yang a bots es de rata") and h("Pepe : ese es un bot")

@@ -171,8 +171,9 @@ def test_traer_juego_quiere_esa_ventana_no_otra_que_se_llame_igual(pc, monkeypat
     pedidas = []
     monkeypatch.setattr(ctypes, "windll", type("W", (), {"user32": type("U", (), {
         "SetForegroundWindow": staticmethod(lambda h: pedidas.append(h))})})(), raising=False)
+    monkeypatch.setattr(windows, "bring_to_front", lambda h: pedidas.append(h))      # el segundo intento, si Windows no dejó
     windows.fijar_ventana(MINADO, "metin2")
     pc["adelante"] = TIENDA
-    assert not r.traer_juego() and pedidas == [MINADO]                  # antes daba True: la tienda también es «METIN2»
+    assert not r.traer_juego() and pedidas == [MINADO] * 2                # antes daba True: la tienda también es «METIN2»
     pc["adelante"] = MINADO
-    assert r.traer_juego() and pedidas == [MINADO]
+    assert r.traer_juego() and pedidas == [MINADO] * 2

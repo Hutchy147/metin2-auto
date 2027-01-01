@@ -10,6 +10,7 @@ import numpy as np
 DIR = Path(__file__).resolve().parent.parent / "core_templates"
 PLANTILLAS = {"equipamiento": "ventana_equipamiento.png", "inventario": "ventana_inventario.png"}
 CRUZ = {"equipamiento": (142, 9), "inventario": (137, 9)}       # de la esquina del título al centro de su cruz
+EQUIPO = [(x, y) for y in (69, 100, 130, 161) for x in (15, 52, 89, 127)]      # de la esquina del título al centro de cada casilla
 ZONA = (560, 0, 800, 600)          # x0, y0, x1, y1: las dos viven a la derecha
 UMBRAL = 0.8                       # medido el 15/12: abiertas 1,0, cerradas o tapadas ≤ 0,36
 _t: Dict[str, Optional[np.ndarray]] = {}
@@ -53,6 +54,12 @@ def recorte_inventario(frame) -> Optional[np.ndarray]:
     x, y = p
     r = frame[max(0, y - 6):min(frame.shape[0], y + 345), max(0, x - 22):min(frame.shape[1], x + 157)]
     return cv2.resize(r, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+
+
+def tapa_el_minimapa(frame) -> Optional[Tuple[int, int]]:
+    """La cruz de la ventana de equipamiento si está arriba, encima del minimapa; None si no está o la corrieron a otro lado."""
+    c = cruz(frame, "equipamiento")
+    return c if c and c[1] < 170 else None
 
 
 def equipamiento_abierto(frame) -> bool:

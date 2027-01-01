@@ -36,10 +36,17 @@ def normalizar(t: str) -> str:
 RECLUTAMIENTO = re.compile(r"aplica|candidat|recrut|reclut|inscri|postula|abert|abiert", re.IGNORECASE)
 FUERTES = re.compile(r"\b(bots?|bote\w*|botting|macros?|hack\w*|cheat\w*|ban(ea\w*|eo|ned)?)\b", re.IGNORECASE)
 
+# El cartel «Fragm. de piedra dragón» de un objeto del piso, leído cortado, empezaba en «gm.» y daba la alarma (31/12, 02:37)
+FRAGMENTO = re.compile(r"^\W*(f?r?a)?gm\W+(de\s+)?piedra", re.IGNORECASE)
+
+# Anuncio automático del servidor: «¡comprar Yang a bots arruina la economía del servidor y tu cuenta será suspendida!» (31/12, 04:00)
+# y su versión en portugués, partida en renglones: «comprar yang a bots arruína a economia do servidor / e irá resultar num ban na tua conta!»
+ANUNCIO = re.compile(r"^\W*[il1]?\s*comprar yang a bots|^\W*e?\s*ira resultar num ban na tua conta", re.IGNORECASE)
+
 
 def habla_de_bots(linea: str) -> bool:
-    t = normalizar(linea)
-    if not PALABRAS.search(t):
+    t = FRAGMENTO.sub("", normalizar(linea))
+    if not PALABRAS.search(t) or ANUNCIO.search(t):
         return False
     return not RECLUTAMIENTO.search(t) or bool(FUERTES.search(t))
 

@@ -293,7 +293,7 @@ class Vigia:
             if not self.rend.activa():
                 self.rend.iniciar(ahora, exp)
             self.rend.muestra(ahora, exp, modo)
-            # La barra se lee a saltos de 1,66 %: en 30 sesiones, una autocaza sana pasó muchas veces 5 a 15 min «sin subir».
+            # La barra se lee a saltos de 1,39 %: en 30 sesiones, una autocaza sana pasó muchas veces 5 a 15 min «sin subir».
             trabada = float(self.cfg.get("destrabar_autocaza_min", 20))
             if exp is not None and trabada > 0 and getattr(self.bot, "active_id", None) == "exp" and ahora - self._exp_cambio >= trabada * 60:
                 if self._destrabada:

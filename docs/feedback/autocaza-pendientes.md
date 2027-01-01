@@ -53,6 +53,28 @@ madrugada murió a las 02:17, 02:20, 02:24:02 y 02:24:50, y a la cuarta frenó p
 - Si lo matan mientras se cura, revive y empieza de nuevo a curarse; cuenta para el tope. Al minuto sin llegar avisa, y a los 5 min
   deja de tomar pociones y no arranca. Con el juego atrás no aprieta nada; si lo frenás o prendés un modo, no sigue.
 
+### Cuándo para y cómo arranca (Mateo, 31/12)
+
+A la noche murió 4 veces en una hora por arañas y quedó parada hasta la mañana. Ahora:
+
+- La autocaza no tiene tope de muertes por hora. Para sola si la casilla de la poción roja queda vacía (8 miradas seguidas; apaga también la del
+  juego) o si muere 10 veces en 10 min y la mayoría no fueron por mobs.
+- Quién lo mató sale de la pantalla de la muerte (`core/enemigos.py`, `quien_mato`): otra persona al lado, por el color de su nombre y sin
+  leerlo, es «persona»; si no, enemigos encima es «mob». En las 84 capturas guardadas: 52 mob, 4 persona, 28 no se sabe (casi todas fuera de Arañas 2).
+- Antes de prender la autocaza, al arrancar y al revivir, `_preparar` toma la F3 y la poción del 4 si toca, y repite la 1 y la 2 hasta ver los
+  dos íconos. Espera hasta 60 s; con menos de 50 % de vida arranca igual, para que se defienda.
+- Morir quita las habilidades 1 y 2, pero no la poción del 4: el juego contesta «El efecto ya está activado» (10:41). Sigue contando la media hora.
+
+Falta verlo en el juego.
+
+### El mouse con el inventario abierto (Mateo, 31/12)
+
+El bot lleva el mouse al minimapa para leer la posición. Con el inventario abierto lo movía mientras Mateo lo usaba, y con la ventana de
+equipamiento encima del minimapa lo apoyaba sobre los objetos puestos. Ahora, con una de las dos abierta, no toca el mouse hasta que pasen 15 s
+sin moverlo (`Bot.VENTANA_QUIETO`); después cierra por su cruz solo la de equipamiento, si tapa el minimapa, y deja el inventario como estaba.
+Si ya estaba abierta al arrancar o al revivir, la cierra enseguida. Si en 3 clics no se cierra, avisa y no apoya el mouse encima. Falta verlo en
+el juego.
+
 ## 4. F2: muñecos de nieve
 
 **28/12: anda en el juego** (10:25, con 4 encima: se vieron 5 baúles y los juntó todos, los dos últimos con el clic). Mateo: F2 es una invocación cada media hora; hay que tirarla rodeado de enemigos, para que
@@ -65,6 +87,14 @@ salgan más muñecos, matarlos y juntar los «baúles de copos de nieve».
 - Después aprieta Z 6 o 7 veces por segundo durante 2 min y, siempre, le hace clic al cartel de cada baúl que ve en el piso (es una bolsa con el nombre)
   (`core/baules.py`). La Z sola dejó dos: levantaba Yang y pociones. Si un cartel queda tapado o fuera de la pantalla, no lo ve.
 
+**31/12: programado, falta verlo en el juego.** Mateo: que identifique bien los muñecos.
+
+- Cada muñeco lleva el cartel de la araña a la que reemplazó, así que por el nombre no se distinguen. `core/munecos.py` los busca por la forma:
+  cinta rosada, galera oscura y cuerpo gris azulado. En 24 capturas marcó 58 (tres, muy tapados, sin confirmar); 1 falso en 414 sin ellos. El 31/12 a la noche se ajustó para las partes oscuras.
+- Por 2 min después de invocar, si no hay baúles en el piso, le hace clic al que ve en dos miradas seguidas: cada 4 s, hasta 20 clics. Guarda una
+  captura cada 10 s (`eventos/*_munecos.png`) para afinarlo. `invocacion.atacar_munecos: false` lo deja solo contando.
+- Falta ver si el clic hace que los ataque sin cortar la autocaza del juego.
+
 ## 5. Correrse antes de volver a arrancar
 
 **28/12: programado, falta verlo en el juego.** Mateo: si muere, ver dónde está parado y, si conviene, moverlo antes de prender la autocaza.
@@ -74,3 +104,8 @@ Revive en el mismo punto donde lo mataron, y 7 de las 10 muertes con posición l
 - Ya curado, si tiene 2 o más encima, o 3 o más a la vista, camina al lugar más tranquilo entre 12 y 45 unidades, tomando F4 en el camino. Se
   cura de nuevo y recién ahí arranca. Prueba hasta 2 lugares. Solo va a donde ya estuvo: no hay mapa de las paredes.
 - La autocaza después lo lleva a donde quiera: esto cambia desde dónde arranca, no dónde caza.
+
+## 6. La poción del 4
+
+**31/12: anda; tomó una cada 30 min desde las 08:59.** Mateo sacó la habilidad del 4 y puso una poción: una al arrancar la autocaza y otra cada 30 min.
+Confirma que bajó la cantidad; si no baja en 3 intentos, avisa y prueba de nuevo a los 5 min, sin dar la media hora por empezada. La hora queda en control/pocion_larga.json (`pocion_larga` en config.json).
