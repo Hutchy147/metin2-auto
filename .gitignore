@@ -75,4 +75,4 @@ runs/
 yolov8n.pt
 dual.log
 control/dual_entrada.txt
-control/**/banderolas.json*
+control/**/banderolas*

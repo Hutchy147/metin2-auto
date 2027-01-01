@@ -334,3 +334,42 @@ def test_otro_objeto_en_f2_no_se_gasta_y_avisa_una_vez(monkeypatch, tmp_path):
     time.sleep(0.4)
     e.cerrar(h)
     assert not e.tiradas and len(e.avisos) == 1 and "otro objeto" in e.avisos[0]
+
+
+def test_la_autocaza_cuenta_las_que_levanta_y_en_la_meta_deja_de_ir(monkeypatch, tmp_path):
+    from core import baules
+    monkeypatch.setattr(auto.Bot, "BANDEROLA_LIBRE", 0.02)
+    recibido = cv2.imread(f"{baules.TEMPLATES_DIR}/invocacion/recibido_banderola.png")
+    e, h, clics = _banderolas(monkeypatch, tmp_path, [], responde=False)
+    e.bot.cuenta_banderolas()._meta_propia = 1
+    time.sleep(0.2)
+    f = con_banderolas((420, 310))
+    f[549:562, 107:197] = recibido
+    e.foto = lambda: f
+    assert hasta(lambda: e.bot.cuenta_banderolas().cuenta.total == 1)
+    time.sleep(0.4)
+    e.cerrar(h)
+    assert e.bot.cuenta_banderolas().cuenta.total == 1 and not clics
+
+
+def test_con_juntar_banderolas_en_false_no_se_desvia_pero_cuenta_las_de_la_z(monkeypatch, tmp_path):
+    from core import baules
+    monkeypatch.setattr(auto.Bot, "BANDEROLA_LIBRE", 0.02)
+    poner = monkeypatch.setattr
+
+    def con_la_config(donde, *a, **k):                             # la Escena pone su config: se le agrega lo de este test
+        if donde is auto and a[0] == "load_config":
+            leer = a[1]
+            a = ("load_config", lambda *x, **y: {**leer(*x, **y), "juntar_banderolas": False})
+        return poner(donde, *a, **k)
+    monkeypatch.setattr = con_la_config
+    recibido = cv2.imread(f"{baules.TEMPLATES_DIR}/invocacion/recibido_banderola.png")
+    e, h, clics = _banderolas(monkeypatch, tmp_path, [(420, 310)], responde=False)
+    assert auto.load_config()["juntar_banderolas"] is False
+    time.sleep(0.3)
+    f = con_banderolas((420, 310))
+    f[549:562, 107:197] = recibido
+    e.foto = lambda: f
+    assert hasta(lambda: e.bot.cuenta_banderolas().cuenta.total == 1)
+    e.cerrar(h)
+    assert not clics

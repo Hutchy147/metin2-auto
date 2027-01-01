@@ -92,7 +92,7 @@ button:disabled{opacity:.5}
 <div class="pan" id="pan" hidden>
   <header class="cab" id="cab"><h2 id="titulo">Inicio</h2><button class="ib" id="bAjustes" aria-label="Ajustes"></button></header>
   <main class="ve" id="ve">
-    <section data-tab="inicio"><div id="falta"></div><div id="hero"></div><div id="usuales"></div><div id="lagrima"></div><div id="ultimo"></div></section>
+    <section data-tab="inicio"><div id="falta"></div><div id="hero"></div><div id="banderolas"></div><div id="usuales"></div><div id="lagrima"></div><div id="ultimo"></div></section>
     <section data-tab="modos" hidden><div id="modos"></div><div class="tit">Rompecabezas a mano</div><div id="eventosJuego"></div></section>
     <section data-tab="juego" hidden>
       <div class="seg"><button id="segPantalla" aria-pressed="false">Pantalla</button><button id="segInventario" aria-pressed="false">Inventario</button></div>
@@ -120,7 +120,7 @@ const TOKEN = localStorage.getItem("token");
 const $ = id => document.getElementById(id);
 
 // Íconos: trazos de Lucide (licencia ISC) y propios, todos en 24 x 24
-const P = {"exp": "M14.5 17.5 3 6V3h3l11.500 11.500M13 19l6-6M16 16l4 4M19 21l2-2", "minar": "M14.531 12.469 6.619 20.380a1 1 0 1 1-3-3l7.912-7.912M15.686 4.314A12.500 12.500 0 0 0 5.461 2.958 1 1 0 0 0 5.580 4.710a22 22 0 0 1 6.318 3.393M17.700 3.700a1 1 0 0 0-1.400 0l-4.600 4.600a1 1 0 0 0 0 1.400l2.600 2.600a1 1 0 0 0 1.400 0l4.600-4.600a1 1 0 0 0 0-1.400zM19.686 8.314a12.500 12.500 0 0 1 1.356 10.225 1 1 0 0 1-1.751-.119 22 22 0 0 0-3.393-6.319", "pesca": "M8 12c2-4 5-6 8-6 3 0 5 2.500 6 6-1 3.500-3 6-6 6-3 0-6-2-8-6zM8 12 2.500 7v10zM17.500 10.500v.1M13 9.500c1 1.600 1 3.400 0 5", "puzzle": "M4 4h8v8H4zM12 12h8v8h-8zM16 4v4M14 6h4M4 16h4v4H4z", "inicio": "M15 21v-8h-6v8M3 10l9-7.500L21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "modos": "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z", "juego": "M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM8 21h8M12 17v4", "avisos": "M10.300 21a2 2 0 0 0 3.400 0M4 17h16c-1.300-1.400-2-3.500-2-9A6 6 0 0 0 6 8c0 5.500-.700 7.600-2 9z", "ajustes": "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4", "ch": "M9 5l7 7-7 7", "stop": "M6 6h12v12H6z", "play": "M7 4l13 8-13 8z", "ok": "M20 6 9 17l-5-5", "power": "M12 3v9M18.400 6.600a9 9 0 1 1-12.800 0", "alerta": "M12 8v5M12 16.500v.1M12 3 2 20h20z", "rep": "M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5"};
+const P = {"banderolas": "M6 3v18M6 4h13l-3 4.500 3 4.500H6", "exp": "M14.5 17.5 3 6V3h3l11.500 11.500M13 19l6-6M16 16l4 4M19 21l2-2", "minar": "M14.531 12.469 6.619 20.380a1 1 0 1 1-3-3l7.912-7.912M15.686 4.314A12.500 12.500 0 0 0 5.461 2.958 1 1 0 0 0 5.580 4.710a22 22 0 0 1 6.318 3.393M17.700 3.700a1 1 0 0 0-1.400 0l-4.600 4.600a1 1 0 0 0 0 1.400l2.600 2.600a1 1 0 0 0 1.400 0l4.600-4.600a1 1 0 0 0 0-1.400zM19.686 8.314a12.500 12.500 0 0 1 1.356 10.225 1 1 0 0 1-1.751-.119 22 22 0 0 0-3.393-6.319", "pesca": "M8 12c2-4 5-6 8-6 3 0 5 2.500 6 6-1 3.500-3 6-6 6-3 0-6-2-8-6zM8 12 2.500 7v10zM17.500 10.500v.1M13 9.500c1 1.600 1 3.400 0 5", "puzzle": "M4 4h8v8H4zM12 12h8v8h-8zM16 4v4M14 6h4M4 16h4v4H4z", "inicio": "M15 21v-8h-6v8M3 10l9-7.500L21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "modos": "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z", "juego": "M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM8 21h8M12 17v4", "avisos": "M10.300 21a2 2 0 0 0 3.400 0M4 17h16c-1.300-1.400-2-3.500-2-9A6 6 0 0 0 6 8c0 5.500-.700 7.600-2 9z", "ajustes": "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4", "ch": "M9 5l7 7-7 7", "stop": "M6 6h12v12H6z", "play": "M7 4l13 8-13 8z", "ok": "M20 6 9 17l-5-5", "power": "M12 3v9M18.400 6.600a9 9 0 1 1-12.800 0", "alerta": "M12 8v5M12 16.500v.1M12 3 2 20h20z", "rep": "M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5"};
 const ic = (n, c = "") => { const t = document.createElement("template"); t.innerHTML = `<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`; return t.content.firstChild; };
 // Arma un elemento. Los textos entran siempre como texto (nunca como HTML): vienen del juego.
 function h(tag, clase, ...hijos) {
@@ -147,6 +147,7 @@ const FICHA = {
   exp: { d: "Pega, junta y usa pociones", g: "Farmear", r: ["Personaje vivo y en la zona"] },
   minar: { d: "Busca Lágrima de Cielo", g: "Farmear", r: ["Arrancá arriba del acantilado"] },
   pesca: { d: "Pesca y limpia el inventario", g: "Farmear", r: ["Caña puesta y agua adelante", "Gusanos en F1", "Inventario abierto en la página I"] },
+  banderolas: { d: "Junta Banderolas por el mapa", g: "Eventos", r: ["Cámara desde arriba", "Lugar en el inventario"] },
   puzzle: { d: "Arma los baúles solo", g: "Eventos", r: ["Evento activo", "Inventario abierto en la página de las cajas"] },
 };
 const GRUPOS = ["Farmear", "Eventos"], USUALES = ["pesca", "minar", "puzzle"];
@@ -235,6 +236,10 @@ function pintarInicio(e) {
   pon("lagrima", lag, () => lag ? [tit("Lágrima de Cielo"), grupo(lag.cuentas.map(c =>
       filaTexto(null, c.nombre, mil(c.total), "+" + mil(c.hoy) + " hoy" + (c.t ? " · contada " + new Date(c.t * 1000).toTimeString().slice(0, 5) : "")))
       .concat(filaTexto(null, "Total", mil(lag.total), "+" + mil(lag.hoy) + " hoy")))] : []);
+  const bd = e.banderolas;
+  pon("banderolas", bd, () => bd ? [tit("Banderolas"), grupo(
+    filaTexto(null, mil(bd.total) + " de " + mil(bd.meta), "+" + mil(bd.hoy) + " hoy", bd.total >= bd.meta ? "¡Meta cumplida!" : "Faltan " + mil(bd.meta - bd.total)),
+    bd.pcs.map(p => filaTexto(null, p.nombre, mil(p.total), "+" + mil(p.hoy) + " hoy" + (p.conectada ? "" : " · sin conexión desde las " + new Date(p.t * 1000).toTimeString().slice(0, 5)))))] : []);
   const lista = id === "minar" ? (m.eventos || []).slice(0, 6).map(ev => [ev.evento === "chat" ? (ev.mensaje === "satisfactoria" ? "Picada con éxito" : "Picada fallida") : (EVENTOS[ev.evento] || ev.evento), ev.hora.slice(0, 5),
       [ev.canal, ev.veta && ev.veta.replace("Veta de ", ""), ev.evento === "recorrido" ? ev.resultado : ""].filter(Boolean).join(" · ")])
     : (e.avisos || []).slice(0, 4).map(a => [limpio(a.texto), a.hora.slice(0, 5), ""]);

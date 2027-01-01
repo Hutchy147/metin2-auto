@@ -12,7 +12,9 @@ import logging
 import math
 import os
 import random
+import threading
 import time
+import uuid
 from typing import Any, Callable, List, Optional, Tuple
 
 from core import area_caza, baules
@@ -42,25 +44,46 @@ class Cuenta:
 
     def __init__(self, ruta: str, hoy: Callable[[], str] = lambda: time.strftime("%Y-%m-%d")) -> None:
         self.ruta, self._hoy, self.total, self.dia, self.fecha = ruta, hoy, 0, 0, hoy()
+        self.ident, self.otras, self.meta = uuid.uuid4().hex[:12], 0, 0      # quién es y qué dijo el panel la última vez (core/cuenta_comun.py)
+        self._lock, guardado = threading.Lock(), False
         try:
             with open(ruta, encoding="utf-8") as f:
                 d = json.load(f)
             self.total = int(d["total"])
             if d["fecha"] == self.fecha:
                 self.dia = int(d["hoy"])
+            self.otras, self.meta = int(d.get("otras", 0)), int(d.get("meta", 0))
+            self.ident, guardado = str(d["id"]), True
         except FileNotFoundError:
             pass
-        except (OSError, ValueError, KeyError, TypeError):
-            log.warning("Banderolas: no pude leer la cuenta guardada en %s; empieza de cero.", ruta)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            if e.args != ("id",):                          # la cuenta de antes del 1/1 a la 1:10 no traía id: vale igual
+                log.warning("Banderolas: no pude leer la cuenta guardada en %s; empieza de cero.", ruta)
+                self.total = self.dia = 0
+        if not guardado:
+            self._guardar()                                # el id tiene que ser el mismo la próxima vez: si no, el panel la cuenta dos veces
 
     def sumar(self, n: int) -> None:
-        if self._hoy() != self.fecha:
-            self.fecha, self.dia = self._hoy(), 0
-        self.total, self.dia = self.total + n, self.dia + n
+        with self._lock:
+            if self._hoy() != self.fecha:
+                self.fecha, self.dia = self._hoy(), 0
+            self.total, self.dia = self.total + n, self.dia + n
+            self._guardar()
+
+    def de_hoy(self) -> int:
+        return self.dia if self.fecha == self._hoy() else 0
+
+    def de_las_otras(self, otras: int, meta: int) -> None:
+        with self._lock:
+            if (otras, meta) != (self.otras, self.meta):
+                self.otras, self.meta = otras, meta
+                self._guardar()
+
+    def _guardar(self) -> None:
         try:
             os.makedirs(os.path.dirname(self.ruta), exist_ok=True)
             with open(self.ruta + ".tmp", "w", encoding="utf-8") as f:
-                json.dump({"total": self.total, "hoy": self.dia, "fecha": self.fecha}, f)
+                json.dump({"id": self.ident, "total": self.total, "hoy": self.dia, "fecha": self.fecha, "otras": self.otras, "meta": self.meta}, f)
             os.replace(self.ruta + ".tmp", self.ruta)
         except OSError:
             log.exception("Banderolas: no pude guardar la cuenta")

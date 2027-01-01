@@ -271,6 +271,7 @@ class Bot:
         self._lock = threading.Lock()  # una secuencia de teclas por vez
         self._mouse_lock = threading.RLock()  # un dueño del mouse por vez (el minero y las órdenes del celular)
         self._run: Optional[Run] = None
+        self._enlace_lock = threading.Lock()
         self._send_keys = send_keys
         self.pareja: Optional[Pareja] = None         # minando con dos cuentas
         self._segunda = Proceso()                    # el bot de la otra cuenta (solo lo usa la líder)
@@ -865,8 +866,9 @@ class Bot:
         from core import baules
         cfg = load_config()
         copos, banderolas = (cfg.get("invocacion") or {}).get("activo", True), cfg.get("juntar_banderolas", True)
-        if not (self.vigia and (copos or banderolas)):
+        if not self.vigia:
             return
+        comun, chat = self.cuenta_banderolas(), None       # cuenta las que levanta la Z aunque no vaya a buscarlas
         while not run.arrancado.is_set():
             if run.stop.wait(0.3):
                 return
@@ -880,9 +882,15 @@ class Bot:
             return libres or todas, bool(libres)
         while not run.stop.wait(self.BAULES_CADA):
             if not (run.attacks.is_set() and game_focused()) or self._usuario():
+                chat = None                                # lo que llegue mientras no mira no se sabe si ya estaba contado
                 continue
             try:
                 frame = cap.capture()
+                ahora_chat = None if getattr(cap, "covered", False) else baules.recibidas(frame)
+                n = baules.nuevas(chat, ahora_chat) if None not in (chat, ahora_chat) else 0
+                chat = ahora_chat
+                if n:
+                    comun.cuenta.sumar(n)
                 vistos = [] if getattr(cap, "covered", False) or not copos else baules.en_el_piso(frame)
                 if not getattr(cap, "covered", False) and baules.inventario_lleno(frame):
                     self.vigia.avisar("inventario_lleno", "🎒 El inventario está lleno: lo que cae queda en el piso. Hacé lugar cuando puedas.",
@@ -890,7 +898,7 @@ class Bot:
                 if len(vistos) != habia:
                     log.info("Baúles de copos en el piso: %d.", len(vistos))
                     habia, clics = len(vistos), 0
-                if not vistos and banderolas and not getattr(cap, "covered", False):
+                if not vistos and banderolas and not comun.llego() and not getattr(cap, "covered", False):
                     (cuales, libre), ahora = a_buscar(frame), time.monotonic()
                     hay, tope = len(cuales), self.BANDEROLA_CLICS * (len(cuales) if libre else 1)
                     if (hay, libre) != tiradas:
@@ -1149,6 +1157,31 @@ class Bot:
 
     BANDEROLAS_JSON = os.path.join(BASE_DIR, "control", PERFIL or "", "banderolas.json")
 
+    _enlace = None
+
+    def cuenta_banderolas(self):
+        """La cuenta de Banderolas, una sola por bot: la de esta PC y, si `banderolas` en config.json dice dónde está el panel, la de todas.
+        En la PC del panel alcanza con `meta_comun`; en las otras van `panel` (la dirección) y `codigo` (control/banderolas_codigo.txt)."""
+        from auto_m2 import movil
+        from core import cuenta_comun, recolector
+        with self._enlace_lock:
+            if self._enlace is None:
+                cfg = load_config().get("banderolas")
+                cfg = cfg if isinstance(cfg, dict) else {}
+                panel, clave = str(cfg.get("panel") or ""), str(cfg.get("codigo") or "")
+                if not panel and int(cfg.get("meta_comun", 0)):
+                    panel, clave = "127.0.0.1", cuenta_comun.codigo(movil.token())
+                if panel and ":" not in panel:
+                    panel += f":{movil.PUERTO}"
+                self._enlace = cuenta_comun.Enlace(
+                    recolector.Cuenta(self.BANDEROLAS_JSON), f"http://{panel}/api/banderolas" if panel else "", clave,
+                    str(cfg.get("nombre") or os.environ.get("COMPUTERNAME") or "PC"), int(cfg.get("meta", 0)), al_llegar=self._meta_banderolas)
+            return self._enlace
+
+    def _meta_banderolas(self) -> None:
+        if self.vigia and self.active_id != "banderolas":      # el recolector avisa solo, cuando frena
+            self.vigia.avisar("banderolas", f"🚩 Entre todas las PC llegamos a la meta: {self.cuenta_banderolas().total()} Banderolas.", cooldown=0, grave=True)
+
     def _recolector_loop(self, run: Run) -> None:
         """Modo Banderolas: core/recolector.py con la pantalla, el mouse y el teclado reales."""
         from auto_m2 import mouse
@@ -1186,13 +1219,14 @@ class Bot:
 
         cfg = load_config().get("banderolas")
         cfg = cfg if isinstance(cfg, dict) else {}
-        cuenta, meta = recolector.Cuenta(self.BANDEROLAS_JSON), int(cfg.get("meta", 0))
+        comun = self.cuenta_banderolas()
+        cuenta = comun.cuenta
         r = recolector.Recolector(foto=cap.capture, clic=clic, leer=leer, puede=puede, parar=run.stop.is_set, dormir=run.stop.wait,
                                   apretar=lambda k: key_down(k) if self._send_keys and puede() else None, soltar=self._release,
                                   reloj=time.monotonic, radio=float(cfg.get("radio", 0)),
-                                  sumar=cuenta.sumar, llego=lambda: 0 < meta <= cuenta.total,
+                                  sumar=cuenta.sumar, llego=comun.llego,
                                   avisar=lambda t: self.vigia.avisar("banderolas", f"🚩 {t[:1].upper()}{t[1:]}", cooldown=0))
-        run.contadores = lambda: [(f"{cuenta.total} de {meta}" if meta else str(r.juntadas), "banderolas"), (str(cuenta.dia), "hoy")]
+        run.contadores = lambda: [(f"{comun.total()} de {comun.meta}" if comun.meta else str(r.juntadas), "banderolas"), (str(cuenta.de_hoy()), "hoy")]
         try:
             fin = r.correr()
         except Exception:
@@ -1205,7 +1239,7 @@ class Bot:
         if fin == recolector.LLENO:
             self.vigia.avisar("inventario_lleno", "🎒 El inventario está lleno: freno el recolector de Banderolas.", cooldown=0, grave=True)
         elif fin == recolector.META:
-            self.vigia.avisar("banderolas", f"🚩 Llegué a la meta: {cuenta.total} Banderolas. Freno el recolector.", cooldown=0, grave=True)
+            self.vigia.avisar("banderolas", f"🚩 Llegamos a la meta: {comun.total()} Banderolas. Freno el recolector.", cooldown=0, grave=True)
         elif fin == recolector.OTRO_LADO:
             self.vigia.avisar("banderolas", "🚩 El personaje apareció en otro lado del mapa: freno el recolector de Banderolas.", cooldown=0,
                               grave=True)
@@ -3321,6 +3355,8 @@ def main() -> None:
         control.iniciar()
         log.warning("CONTROL POR ARCHIVO ACTIVO: el bot acepta órdenes de control/orden.json (apagalo con control.activo=false).")
     if vigia and not soy_la_segunda():
+        if bot.cuenta_banderolas().url:
+            threading.Thread(target=bot.cuenta_banderolas().correr, args=(threading.Event().wait,), daemon=True, name="cuenta-banderolas").start()
         threading.Thread(target=bot.recargar_tienda_loop, args=(threading.Event(),), daemon=True, name="recarga-tienda").start()
     chat_vigia = None if soy_la_segunda() else iniciar_vigia_chat(bot, vigia, cfg.get("chat_ocr") if isinstance(cfg.get("chat_ocr"), dict) else {})
     sample_requested = threading.Event()

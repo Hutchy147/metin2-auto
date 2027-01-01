@@ -33,6 +33,7 @@ def caza_en_tmp(monkeypatch, tmp_path):
     from auto_m2 import automatizador as auto
     monkeypatch.setattr(auto.Bot, "ZONAS_JSON", str(tmp_path / "zonas_caza.json"))
     monkeypatch.setattr(auto.Bot, "INVOCACION_JSON", str(tmp_path / "invocacion.json"))
+    monkeypatch.setattr(auto.Bot, "BANDEROLAS_JSON", str(tmp_path / "banderolas.json"))
 
 
 @pytest.fixture(autouse=True)

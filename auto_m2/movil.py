@@ -26,6 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
+from core import cuenta_comun
 from core.config import BASE_DIR
 
 log = logging.getLogger("movil")
@@ -229,6 +230,27 @@ def foto_ventana(ident: str):
         return None
 
 
+_comun: Optional[cuenta_comun.Comun] = None
+_comun_lock = threading.Lock()
+
+
+def banderolas_comun() -> Optional[cuenta_comun.Comun]:
+    """La cuenta de Banderolas de todas las PC, si en esta se puso la meta (`banderolas.meta_comun` en config.json)."""
+    global _comun
+    try:
+        with open(os.path.join(BASE_DIR, "config.json"), encoding="utf-8") as f:
+            meta = int((json.load(f).get("banderolas") or {}).get("meta_comun", 0))
+    except (OSError, ValueError, TypeError, AttributeError):
+        meta = _comun.meta if _comun else 0                # la están guardando justo ahora: vale la de antes
+    if meta <= 0:
+        return None
+    with _comun_lock:
+        if _comun is None:
+            _comun = cuenta_comun.Comun(os.path.join(CONTROL, "banderolas_comun.json"))
+        _comun.meta = meta
+        return _comun
+
+
 def estado_completo() -> Dict[str, Any]:
     bot = ordenar("estado", espera=3.0)
     e = {"bot": "cerrado" if bot.get("cerrado") else ("ok" if bot.get("ok") else "error"), "detalle": bot.get("detalle"),
@@ -243,6 +265,8 @@ def estado_completo() -> Dict[str, Any]:
     e["ventanas"] = ventanas(e["modo"], d.get("ventana"), bool(d.get("ventana_cerrada")), d.get("ventanas_cuentas"))
     e["cuentas"] = d.get("cuentas") or []
     e["avisos"] = avisos()
+    comun = banderolas_comun()
+    e["banderolas"] = comun.estado() if comun else None
     e["ahora"] = time.time()
     return e
 
@@ -323,15 +347,27 @@ class Manejador(BaseHTTPRequestHandler):
             return self._imagen(os.path.join(CONTROL, "inventario.png"))
         return self._enviar(404, b"{}")
 
+    def _es_otra_pc(self) -> bool:
+        """El código de la cuenta de Banderolas: no abre nada más que `/api/banderolas`."""
+        return permitida(self.client_address[0]) and hmac.compare_digest((self.headers.get("X-Token") or "").encode(), cuenta_comun.codigo(self.clave).encode())
+
     def do_POST(self) -> None:
-        if not self._autorizado():
-            return self._json({"ok": False, "detalle": "falta el código"}, 401)
         camino = urlparse(self.path).path
+        if not (self._autorizado() or camino == "/api/banderolas" and self._es_otra_pc()):
+            return self._json({"ok": False, "detalle": "falta el código"}, 401)
         try:
             largo = min(int(self.headers.get("Content-Length") or 0), 4096)
             cuerpo = json.loads(self.rfile.read(largo) or b"{}")
         except (ValueError, OSError):
             cuerpo = {}
+        if camino == "/api/banderolas":         # el total de cada PC (core/cuenta_comun.py)
+            comun = banderolas_comun()
+            if not comun:
+                return self._json({"ok": False, "detalle": "falta banderolas.meta_comun en la PC del panel"}, 404)
+            try:
+                return self._json(comun.reportar(cuerpo if isinstance(cuerpo, dict) else {}))
+            except ValueError as e:
+                return self._json({"ok": False, "detalle": str(e)}, 400)
         if camino == "/api/inventario":         # {"ventana": id}: el de la ventana que se está mirando (la tienda); si no, el del bot
             ventana = str(cuerpo.get("ventana") or "")
             r = ordenar("ver_inventario", ventana if ventana.isdigit() else None, espera=15.0)
@@ -566,6 +602,9 @@ def main() -> None:
     srv, url = servir()
     with open(os.path.join(CONTROL, "movil_url.txt"), "w", encoding="utf-8") as f:
         f.write(url + "\n")
+    if banderolas_comun():                                 # para copiar en las otras PC: solo sirve para la cuenta
+        with open(os.path.join(CONTROL, "banderolas_codigo.txt"), "w", encoding="utf-8") as f:
+            f.write(cuenta_comun.codigo(Manejador.clave) + "\n")
     log.warning("Panel del celular en %s", url.split("?")[0])
     print(url, flush=True)
     srv.serve_forever()
